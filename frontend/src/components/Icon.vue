@@ -156,6 +156,28 @@
 		<path v-else-if="name === 'arrow-left'" d="M19 12H5M11 6l-6 6 6 6" />
 		<path v-else-if="name === 'grid'" d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />
 		<path v-else-if="name === 'more'" d="M5 12h.01M12 12h.01M19 12h.01" />
+		<path v-else-if="name === 'phone'" d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2" />
+		<path v-else-if="name === 'whatsapp'" d="M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1" />
+		<path v-else-if="name === 'columns'" d="M4 5h16v14H4zM9.5 5v14M14.5 5v14" />
+		<path v-else-if="name === 'eye-off'" d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.4 5.2A9 9 0 0 1 12 5c4.5 0 8 4 9 7a12 12 0 0 1-2.2 3.4M6.6 6.6C4.7 7.9 3.5 9.9 3 12c1 3 4.5 7 9 7a9 9 0 0 0 5.4-1.6" />
+		<path v-else-if="name === 'grip'" d="M9 5h.01M9 12h.01M9 19h.01M15 5h.01M15 12h.01M15 19h.01" />
+		<path v-else-if="name === 'pin'" d="M15 4.5 19.5 9 16 12.5l-1 4-8-8 4-1zM9 15l-4.5 4.5M14.5 4 20 9.5" />
+		<path v-else-if="name === 'truck'" d="M3 6h11v10H3zM14 9h4l3 3v4h-7M7.5 18.5a1.5 1.5 0 1 0 0-.01M17.5 18.5a1.5 1.5 0 1 0 0-.01" />
+		<path v-else-if="name === 'filter'" d="M4 5h16l-6 7.5V19l-4-2v-4.5z" />
+		<path v-else-if="name === 'sort'" d="M4 6h9M4 12h7M4 18h5M17 5v14M14 16l3 3 3-3" />
+		<path v-else-if="name === 'pencil'" d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" />
+		<path v-else-if="name === 'copy'" d="M8 8h12v12H8zM16 8V4H4v12h4" />
+		<path v-else-if="name === 'external'" d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+		<path v-else-if="name === 'user-check'" d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M3 21v-1a6 6 0 0 1 9.5-4.9M15 19l2 2 4-4" />
+		<path v-else-if="name === 'user-share'" d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M3 21v-1a6 6 0 0 1 9-5.2M16 16h6M19 13l3 3-3 3" />
+		<path v-else-if="name === 'chevron-left'" d="M15 6l-6 6 6 6" />
+		<path v-else-if="name === 'chevron-right'" d="M9 6l6 6-6 6" />
+		<path v-else-if="name === 'trash'" d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+		<path v-else-if="name === 'download'" d="M12 4v11M7 10l5 5 5-5M5 20h14" />
+		<path v-else-if="name === 'circle-check'" d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M8.5 12l2.5 2.5 4.5-5" />
+		<path v-else-if="name === 'message'" d="M5 5h14v10H10l-5 4z" />
+		<path v-else-if="name === 'package'" d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12 4 7.5" />
+		<path v-else-if="name === 'undo'" d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
 		<circle v-else-if="!FIRST_CHAIN.has(name)" cx="12" cy="12" r="3" />
 	</svg>
 </template>

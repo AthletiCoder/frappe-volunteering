@@ -1,0 +1,65 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-11-29 10:00:00",
+ "description": "A saved column layout on the Campaign Dashboard.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "view_name",
+  "preset",
+  "event",
+  "is_shared",
+  "columns"
+ ],
+ "fields": [
+  {
+   "fieldname": "view_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "View Name",
+   "reqd": 1
+  },
+  {
+   "description": "Key of the built-in view this one replaces for its owner.",
+   "fieldname": "preset",
+   "fieldtype": "Data",
+   "label": "Replaces Built-in View"
+  },
+  {
+   "description": "Leave empty to offer this view in every campaign.",
+   "fieldname": "event",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Campaign",
+   "options": "NGO Event"
+  },
+  {
+   "default": "0",
+   "fieldname": "is_shared",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Shared with Coordinators"
+  },
+  {
+   "description": "JSON list of column keys, in order.",
+   "fieldname": "columns",
+   "fieldtype": "Long Text",
+   "label": "Columns"
+  }
+ ],
+ "modified": "2026-11-29 10:00:00",
+ "modified_by": "Administrator",
+ "module": "Volunteering",
+ "name": "Campaign Dashboard View",
+ "owner": "Administrator",
+ "permissions": [
+  {"create": 1, "delete": 1, "read": 1, "role": "System Manager", "write": 1},
+  {"create": 1, "delete": 1, "read": 1, "role": "NGO Admin", "write": 1},
+  {"create": 1, "delete": 1, "read": 1, "role": "NGO Coordinator", "write": 1}
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "view_name"
+}

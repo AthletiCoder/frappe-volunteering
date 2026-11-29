@@ -1048,7 +1048,7 @@ def _programs_block():
 	return {
 		"event": event,
 		"registrations": registrations,
-		"workspace_route": "/desk/volunteering",
+		"workspace_route": "/volunteering/campaign-dashboard",
 		"report_route": "/desk/query-report/Generic%20Event%20Participation%20Report",
 	}
 
