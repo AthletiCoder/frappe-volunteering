@@ -11,7 +11,7 @@ test.beforeEach(({ baseURL }) => {
 
 test('parallel employee page loads all render the portal without route-cache errors', async ({ request }) => {
   await loginViaAPI(request, PERSONAS.employee.email, PERSONAS.employee.password);
-  const routes = ['home', 'todos', 'profile', 'expense-claim', 'advances', 'work-logs'];
+  const routes = ['home', 'todos', 'profile', 'expense-claim', 'advances', 'work-logs', 'records'];
   const tokens = await Promise.all(Array.from({ length: 18 }, async (_, index) => {
     const route = `/volunteering/${routes[index % routes.length]}`;
     const response = await request.get(route);
@@ -31,7 +31,7 @@ test('parallel employee page loads all render the portal without route-cache err
 
 test('parallel guest visits retain login protection without route-cache errors', async ({ request }) => {
   await Promise.all(Array.from({ length: 12 }, async (_, index) => {
-    const route = index % 2 ? '/volunteering/home' : '/volunteering/work-logs';
+    const route = ['/volunteering/home', '/volunteering/work-logs', '/volunteering/records'][index % 3];
     const response = await request.get(route);
     expect(response.status(), route).toBe(200);
     expect(new URL(response.url()).pathname, route).toBe('/login');

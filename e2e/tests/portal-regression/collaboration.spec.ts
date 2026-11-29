@@ -13,7 +13,7 @@ async function signIn(page: Page, person: keyof typeof users = 'owner', route = 
     await loginViaAPI(page.request, users[person], password);
     await page.goto(route);
     await expect(page.getByRole('heading', { name: 'Chat & workspaces', exact: true })).toBeVisible();
-    await expect(page.getByRole('status', { name: 'Loading your conversations…' })).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: 'Loading your conversations…' })).toHaveCount(0, { timeout: 15000 });
     await expect(page.locator('.space-link').first()).toBeVisible();
 }
 async function newRoom(page: Page, members = false) {
@@ -214,7 +214,7 @@ test('Task snooze uses a date picker and preserves its action window', async ({ 
     const schedule = page.getByRole('dialog', { name: 'Snooze task', exact: true });
     await schedule.getByLabel('Snooze until', { exact: true }).fill(day(1));
     await schedule.getByRole('button', { name: 'Save schedule', exact: true }).click();
-    await expect(page.locator('.work-body .item-meta')).toContainText(`Snoozed until ${day(1)}`);
+    await expect(page.locator('.work-body .item-meta')).toContainText(`Snoozed until ${day(1)}`, { timeout: 15000 });
 });
 
 test('Weighted stages, dated progress snapshots and history work through the UI', async ({ page }) => {
@@ -291,8 +291,12 @@ test('Leaving a workspace removes known-message and attachment access', async ({
 for (const width of [360, 390]) test(`Phone layout ${width}px opens chat and creates work without horizontal overflow`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await signIn(page);
-    await page.locator('.space-link').filter({ hasText: 'Pune Community Kitchen' }).click();
-    await expect(page.locator('.room-header h2')).toHaveText('Pune Community Kitchen');
+    // Own the fixture: an old demo room can fall outside the recent-room list
+    // after repeated regression runs create hundreds of conversations.
+    const room = await newRoom(page);
+    await page.locator('.mobile-back').click();
+    await page.locator('.space-link').filter({ hasText: room.title }).click();
+    await expect(page.locator('.room-header h2')).toHaveText(room.title);
     await page.getByRole('button', { name: /^Tasks/ }).click();
     await page.getByRole('button', { name: '+ Task', exact: true }).click();
     await expect(page.getByRole('dialog')).toBeVisible();

@@ -192,7 +192,7 @@ const tiles = computed(() => {
 		list.push({ id: "drafts", label: "Drafts to finish", value: resumeItems.value.length, hint: resumeItems.value.length ? "Started but not sent yet" : "Nothing half-done", icon: "document-history", to: "/todos?bucket=resume" });
 	}
 	if (logWork.value) {
-		list.push({ id: "logs", label: "Work logs to fill", value: logWork.value.pending || 0, hint: logWork.value.pending ? "Days without a log" : "Up to date", icon: "clock", to: logWork.value.list_route || "" });
+		list.push({ id: "logs", label: "Work logs to fill", value: logWork.value.pending || 0, hint: logWork.value.pending ? "Days without a log" : "Up to date", icon: "clock", to: "/work-logs" });
 	}
 	const leave = timeActions.value.find((action) => action.id === "leave");
 	if (showProjects.value) {

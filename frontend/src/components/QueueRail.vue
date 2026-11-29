@@ -1,5 +1,5 @@
 <template>
-	<aside class="queue-rail kit-panel" :aria-label="label">
+	<aside class="queue-rail kit-panel flex" :aria-label="label">
 		<header class="queue-rail__head">
 			<div class="min-w-0">
 				<p class="eyebrow">{{ label }}</p>
@@ -67,7 +67,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
 </script>
 
 <style scoped>
-.queue-rail { display: flex; max-height: calc(100vh - 7rem); flex-direction: column; overflow: hidden; }
+.queue-rail { max-height: calc(100vh - 7rem); flex-direction: column; overflow: hidden; }
 .queue-rail__head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; border-bottom: 1px solid var(--line); padding: 0.875rem 1rem; }
 .queue-rail__step { display: inline-flex; width: 2rem; height: 2rem; align-items: center; justify-content: center; border-radius: 10px; border: 1px solid var(--line); color: var(--ink-2); transition: background-color var(--dur-fast) ease; }
 .queue-rail__step:hover:not(:disabled) { background: var(--navy-50); color: var(--navy-900); }

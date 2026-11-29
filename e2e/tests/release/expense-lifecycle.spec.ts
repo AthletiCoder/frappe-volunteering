@@ -130,6 +130,10 @@ test("REL-001: Home claim → receipt reviewer → manager → Accounts classifi
   expect(await field("Expense Claim", name, "workflow_state")).toBe(
     "Pending Receipt Review",
   );
+  await page.goto(`/volunteering/expense-claims?claim=${encodeURIComponent(name)}`);
+  const progress = page.getByRole('list', { name: 'Claim progress', exact: true });
+  await expect(progress.locator('[aria-current="step"]')).toContainText('Receipt review');
+  await expect(progress.getByRole('listitem').filter({ has: page.getByText('Paid', { exact: true }) })).toContainText('(not started)');
 
   const managerContext = await browser.newContext();
   const reviewerContext = await browser.newContext();
@@ -242,6 +246,9 @@ test("REL-001: Home claim → receipt reviewer → manager → Accounts classifi
       "Complete",
     );
     expect(await field("Expense Claim", name, "status")).toBe("Unpaid");
+    await page.goto(`/volunteering/expense-claims?claim=${encodeURIComponent(name)}`);
+    await expect(progress.locator('[aria-current="step"]')).toContainText('Paid');
+    await expect(progress.locator('[aria-current="step"]')).toContainText('(in progress)');
 
     await accounts.goto(
       `/volunteering/expense-claim-workflow?claim=${encodeURIComponent(name)}`,
@@ -282,6 +289,11 @@ test("REL-001: Home claim → receipt reviewer → manager → Accounts classifi
       `/volunteering/expense-claims?claim=${encodeURIComponent(name)}`,
     );
     await expect(page.getByText("Paid", { exact: true }).first()).toBeVisible();
+    await expect(progress.getByRole('listitem')).toHaveCount(5);
+    await expect(progress.locator('[aria-current="step"]')).toHaveCount(0);
+    for (const step of await progress.getByRole('listitem').all()) {
+      await expect(step).toContainText('(completed)');
+    }
   } finally {
     await managerContext.close();
     await reviewerContext.close();

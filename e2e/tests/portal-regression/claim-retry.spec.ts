@@ -29,7 +29,7 @@ test('lost success confirmation recovers one claim and shows pending approval la
   const claims=await portalCall(page,API+'get_my_expense_claims');
   const created=claims.claims.filter((row:any)=>row.purpose.includes(tag));expect(created).toHaveLength(1);
   await page.getByRole('link',{name:'Track this claim'}).click();
-  await expect(page.getByText('Awaiting approval',{exact:true})).toHaveCount(2);
+  await expect(page.locator('dt').filter({ hasText: /^Approved$/ }).locator('..').locator('dd')).toHaveText('Awaiting approval');
   await expect(page.getByRole('button',{name:'Withdraw claim',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Withdraw claim',exact:true}).click();
   await page.getByLabel('Withdrawal reason').fill('QA ONLY duplicate cancellation check');

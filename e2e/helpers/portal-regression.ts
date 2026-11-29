@@ -50,5 +50,8 @@ export function qaReceipt(text: string) {
 
 export async function expectNoDesk(page: Page) {
 	expect(new URL(page.url()).pathname).toMatch(/^\/volunteering\//);
-	await expect(page.locator('.desk-page, .form-layout')).toHaveCount(0);
+	await expect(page.locator('#app')).toBeVisible();
+	// The portal now uses form-layout for its own responsive forms. Check the
+	// actual Desk root instead of treating that shared CSS name as Desk access.
+	await expect(page.locator('.desk-page, .main-section > #body')).toHaveCount(0);
 }

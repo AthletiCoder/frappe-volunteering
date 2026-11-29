@@ -108,3 +108,16 @@ temporarily scopes that Employee restriction using the existing HR validation
 context. Check that preview and adjustments succeed, the saved permissions and
 acting user are unchanged afterward, and ordinary employees still cannot read
 someone else's balance.
+
+The intent-navigation cases exercise New and Records at 320, 390 and 1440 px,
+including role filtering, opening the work-log shortcut and entering text without
+triggering keyboard navigation. AP-003 also covers the desktop approval rail,
+J/K/Escape navigation, typing in decision notes, and hiding the rail on phones.
+REL-001 checks the claim progress tracker before review, before payment and after
+settlement. Portal-only checks inspect the actual Desk root; `form-layout` is
+also a legitimate portal class and must not be used to identify Desk.
+
+When running a disposable test site with workers disabled, lengthy backend runs
+can fill its Redis job queue with contact/index maintenance jobs. Clear only jobs
+belonging to that disposable site before browser testing; never purge shared
+queues or run notification/email workers against copied production data.

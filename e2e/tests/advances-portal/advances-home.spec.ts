@@ -228,6 +228,37 @@ test("AP-003: Multiple portal requests are accepted and assigned first to the im
         }),
       ).toBe(cast.manager.email);
     }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await signIn(page, "manager");
+    await page.goto(`/volunteering/advance-workflow?advance=${first.name}`);
+    const rail = page.locator('.queue-rail');
+    await expect(rail).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(rail).toBeHidden();
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await expect(rail).toBeVisible();
+    const links = rail.getByRole('link');
+    expect(await links.count()).toBeGreaterThanOrEqual(2);
+    const firstHref = (await links.nth(0).getAttribute('href'))!;
+    const secondHref = (await links.nth(1).getAttribute('href'))!;
+    await links.nth(0).click();
+    await expect(page).toHaveURL(new URL(firstHref, page.url()).href);
+    await expect(rail.locator('a[aria-current="true"]')).toHaveAttribute('href', firstHref);
+    await page.keyboard.press('j');
+    await expect(page).toHaveURL(new URL(secondHref, page.url()).href);
+    await expect(rail.locator('a[aria-current="true"]')).toHaveAttribute('href', secondHref);
+    await page.keyboard.press('k');
+    await expect(page).toHaveURL(new URL(firstHref, page.url()).href);
+    await expect(rail.locator('a[aria-current="true"]')).toHaveAttribute('href', firstHref);
+    const note = page.getByLabel('Decision note / reason', { exact: true });
+    await note.fill('QA keyboard isolation ');
+    await note.press('j');
+    await expect(page).toHaveURL(new URL(firstHref, page.url()).href);
+    await expect(note).toHaveValue(/j$/);
+    await note.blur();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('heading', { name: 'Advance work', exact: true })).toBeVisible();
+    await expect(rail).toHaveCount(0);
   } finally {
     await cleanupEmployeeAdvances(request, employee);
   }
