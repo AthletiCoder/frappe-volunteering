@@ -8,13 +8,19 @@
 				<Icon name="plus" size="sm" /><span class="flex-1 text-left">New</span><span class="sidebar-new__kbd" aria-hidden="true">N</span>
 			</button>
 		</div>
-		<div class="sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-1"><AppNav layout="sidebar" :items="items" aria-label="Sections" /></div>
-		<div class="border-t border-line p-3">
-			<RouterLink to="/profile" class="flex items-center gap-3 rounded-xl p-2 transition-colors duration-150 hover:bg-soft">
-				<span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-navy-900 text-xs font-semibold tracking-wide text-white">{{ initials }}</span>
-				<span class="min-w-0"><span class="block truncate text-sm font-semibold text-ink">{{ fullName }}</span><span class="block truncate text-xs text-muted">{{ roleLabel }}</span></span>
-			</RouterLink>
-		</div>
+		<nav aria-label="Sections" class="flex min-h-0 flex-1 flex-col">
+			<div class="sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-1"><AppNav as="div" layout="sidebar" :items="items" /></div>
+			<div class="account">
+				<div class="account__who">
+					<span class="account__avatar" aria-hidden="true">{{ initials }}</span>
+					<span class="min-w-0"><span class="block truncate text-sm font-semibold text-ink">{{ fullName }}</span><span class="block truncate text-xs text-muted">{{ roleLabel }}</span></span>
+				</div>
+				<div class="account__actions">
+					<RouterLink to="/profile" class="account__btn" active-class="account__btn--on"><Icon name="user" size="sm" />Profile</RouterLink>
+					<button type="button" class="account__btn" :disabled="loggingOut" @click="$emit('logout')"><Icon name="logout" size="sm" />{{ loggingOut ? "Logging out…" : "Logout" }}</button>
+				</div>
+			</div>
+		</nav>
 	</aside>
 	<template v-if="open">
 		<div class="app-scrim anim-fade fixed inset-0 z-40 lg:hidden" @click="$emit('close')"></div>
@@ -23,14 +29,19 @@
 				<img :src="'/assets/volunteering/brand/logo-horizontal.png'" alt="Sevamrita Foundation" class="h-8 w-auto" width="138" height="32" />
 				<button type="button" class="btn-ghost" aria-label="Close menu" @click="$emit('close')"><Icon name="close" /></button>
 			</div>
-			<div class="min-h-0 flex-1 overflow-y-auto px-3 py-3"><AppNav layout="sidebar" :items="items" aria-label="Mobile sections" @navigate="$emit('close')" /></div>
-			<div class="flex items-center gap-2 border-t border-line p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-				<RouterLink to="/profile" class="flex min-w-0 flex-1 items-center gap-3 rounded-xl p-2 hover:bg-soft" @click="$emit('close')">
-					<span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-navy-900 text-xs font-semibold text-white">{{ initials }}</span>
-					<span class="min-w-0"><span class="block truncate text-sm font-semibold text-ink">{{ fullName }}</span><span class="block truncate text-xs text-muted">{{ roleLabel }}</span></span>
-				</RouterLink>
-				<button type="button" class="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-[13px] font-medium text-ink hover:bg-soft disabled:opacity-60" :disabled="loggingOut" @click="$emit('logout')"><Icon name="logout" size="sm" />{{ loggingOut ? "Logging out…" : "Logout" }}</button>
-			</div>
+			<nav aria-label="Mobile sections" class="flex min-h-0 flex-1 flex-col">
+				<div class="min-h-0 flex-1 overflow-y-auto px-3 py-3"><AppNav as="div" layout="sidebar" :items="items" @navigate="$emit('close')" /></div>
+				<div class="account pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+					<div class="account__who">
+						<span class="account__avatar" aria-hidden="true">{{ initials }}</span>
+						<span class="min-w-0"><span class="block truncate text-sm font-semibold text-ink">{{ fullName }}</span><span class="block truncate text-xs text-muted">{{ roleLabel }}</span></span>
+					</div>
+					<div class="account__actions">
+						<RouterLink to="/profile" class="account__btn" active-class="account__btn--on" @click="$emit('close')"><Icon name="user" size="sm" />Profile</RouterLink>
+						<button type="button" class="account__btn" :disabled="loggingOut" @click="$emit('logout')"><Icon name="logout" size="sm" />{{ loggingOut ? "Logging out…" : "Logout" }}</button>
+					</div>
+				</div>
+			</nav>
 		</aside>
 	</template>
 </template>
@@ -53,6 +64,15 @@ defineEmits(["close", "logout", "new"]);
 </script>
 
 <style scoped>
+/* Account: the one place for profile and sign-out. */
+.account { border-top: 1px solid var(--line); padding: 0.75rem; }
+.account__who { display: flex; align-items: center; gap: 0.75rem; padding: 0.25rem 0.375rem 0.625rem; }
+.account__avatar { display: inline-flex; width: 2.25rem; height: 2.25rem; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 999px; background: var(--navy-900); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; color: #fff; }
+.account__actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.375rem; }
+.account__btn { display: inline-flex; min-height: 2.25rem; align-items: center; justify-content: center; gap: 0.375rem; border-radius: 10px; border: 1px solid var(--line); font-size: 0.8125rem; font-weight: 600; color: var(--ink-2); transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease; }
+.account__btn:hover:not(:disabled) { background: var(--soft); color: var(--ink); }
+.account__btn:disabled { opacity: 0.6; }
+.account__btn--on { border-color: var(--navy-100); background: var(--navy-50); color: var(--navy-900); }
 .sidebar-new {
 	display: flex;
 	width: 100%;

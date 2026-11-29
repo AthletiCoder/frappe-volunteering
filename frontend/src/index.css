@@ -636,16 +636,9 @@ details[open] > :not(summary) {
 @media (min-width: 640px) {
 	.portal-search-trigger { display: flex !important; }
 }
-@media (min-width: 768px) {
-	.portal-profile-trigger { display: flex !important; }
-}
 @media (min-width: 1024px) {
 	.portal-sidebar { display: flex !important; }
-	.portal-header-logout { display: inline-flex !important; }
 	.portal-mobile-brand { display: none !important; }
-}
-@media (min-width: 1280px) {
-	.portal-profile-details { display: block !important; }
 }
 
 .app-scrim {
