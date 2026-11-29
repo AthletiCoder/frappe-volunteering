@@ -32,6 +32,7 @@ const WorkLogs = () => import("./views/WorkLogs.vue");
 const TimeLeave = () => import("./views/TimeLeave.vue");
 const VendorPurchases = () => import("./views/VendorPurchases.vue");
 const Collaboration = () => import("./views/Collaboration.vue");
+const CampaignDashboard = () => import("./views/CampaignDashboard.vue");
 
 initTheme();
 
@@ -41,6 +42,7 @@ const router = createRouter({
 		{ path: "/", redirect: "/home" },
 		{ path: "/home", component: Home, name: "Home" },
 		{ path: "/collaboration", component: Collaboration, name: "Collaboration" },
+		{ path: "/campaign-dashboard", component: CampaignDashboard, name: "CampaignDashboard" },
 		{ path: "/vendor-purchases", component: VendorPurchases, name: "VendorPurchases", props: { workspaceView: "requests" }, beforeEnter: to => to.query.view === "payments" ? { path: "/purchase-accounts", query: to.query } : undefined },
 		{ path: "/purchase-approvals", component: VendorPurchases, name: "PurchaseApprovals", props: { workspaceView: "approvals" } },
 		{ path: "/purchase-accounts", component: VendorPurchases, name: "PurchaseAccounts", props: { workspaceView: "accounts" } },
