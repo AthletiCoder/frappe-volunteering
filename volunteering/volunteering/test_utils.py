@@ -180,7 +180,7 @@ def make_test_phone(local_number=None):
 def get_or_create_allocatable_leave_type(name=TEST_LEAVE_TYPE):
 	if frappe.db.exists("Leave Type", name):
 		if frappe.db.get_value("Leave Type", name, "is_lwp"):
-			frappe.db.set_value("Leave Type", name, "is_lwp", 0)
+			frappe.throw("Unpaid leave types cannot receive leave allocations.")
 		return name
 
 	frappe.get_doc(
@@ -194,6 +194,8 @@ def get_or_create_allocatable_leave_type(name=TEST_LEAVE_TYPE):
 
 
 def ensure_leave_allocation(employee, leave_type, from_date=None, to_date=None, leaves=10):
+	if frappe.db.get_value("Leave Type", leave_type, "is_lwp"):
+		frappe.throw("Unpaid leave types cannot receive leave allocations.")
 	from_date = from_date or add_days(nowdate(), -60)
 	to_date = to_date or add_days(nowdate(), 365)
 

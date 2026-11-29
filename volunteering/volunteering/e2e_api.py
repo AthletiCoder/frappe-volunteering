@@ -406,7 +406,8 @@ def ensure_fixtures():
 	for alias in ("employee", "employee_b", "associate", "manager", "director", "chair"):
 		emp = _cast_employee(alias)
 		ensure_leave_allocation(emp, get_or_create_allocatable_leave_type(PRIVILEGE_LEAVE))
-	ensure_leave_allocation(_cast_employee("employee"), get_or_create_allocatable_leave_type(LWP_LEAVE))
+	# Leave Without Pay never receives an allocation. Treating it as paid leave
+	# corrupts the shared master and blocks HR policy synchronisation afterwards.
 	frappe.db.set_single_value("Daily Work Log Settings", "backdate_limit_days", 14)
 	frappe.db.set_single_value("Daily Work Log Settings", "present_hours_threshold", 6)
 	try:

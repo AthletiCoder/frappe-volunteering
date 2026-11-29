@@ -130,7 +130,11 @@ def _carry_forward(employee, leave_type, allocation, day):
 
 def paid_balance(employee, day=None):
 	from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
-	return flt(get_leave_balance_on(employee, PAID, getdate(day or nowdate())))
+	from volunteering.volunteering.hr_policy import hr_leave_validation_access
+	# HR staff also have an own-Employee User Permission. Scope only the leave
+	# calculation; preserve the acting user, Company filters and saved permissions.
+	with hr_leave_validation_access():
+		return flt(get_leave_balance_on(employee, PAID, getdate(day or nowdate())))
 
 
 def credit_month(employee, credit_date):

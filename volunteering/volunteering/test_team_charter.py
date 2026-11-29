@@ -176,7 +176,10 @@ class IntegrationTestTeamCharter(IntegrationTestCase):
   stream=BytesIO();writer=PdfWriter();writer.add_blank_page(width=101,height=101);writer.write(stream)
   frappe.set_user(self.hr)
   certificate=special.upload_certificate('hr-private-proof.pdf',base64.b64encode(stream.getvalue()).decode())
-  with self.assertRaises(frappe.PermissionError):self.request(category='Medical',from_date=str(self.today),manager_notified_on=str(self.today),certificate_url=certificate['file_url'])
+  from volunteering.volunteering.employee_calendars import holiday_on
+  day=self.today
+  while holiday_on(self.emp,day):day+=timedelta(days=1)
+  with self.assertRaises(frappe.PermissionError):self.request(category='Medical',from_date=str(day),manager_notified_on=str(self.today),certificate_url=certificate['file_url'])
  def test_pf_and_professional_tax_slabs_and_february(self):
   profile={'pf_enrolled':1,'pt_applicable':1,'payroll_state':'Maharashtra'}
   result=resources.deduction_values(20000,30000,'Male',2,profile,self.rules)

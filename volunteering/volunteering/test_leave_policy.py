@@ -160,7 +160,7 @@ class IntegrationTestLeavePolicy(IntegrationTestCase):
 
 		doc = self._make_leave_application(leave_approver=approver)
 		with self.assertRaises(frappe.ValidationError):
-			validate_director_approval(doc, 10)
+			validate_director_approval(doc, 10, {"director_approval_days": 7})
 
 	def test_long_leave_allows_board_of_directors_grade(self):
 		approver = get_or_create_user("leave-board@example.com", ["Employee"], "Leave Board")
@@ -168,7 +168,7 @@ class IntegrationTestLeavePolicy(IntegrationTestCase):
 		set_employee_grade(employee, "Board of Directors")
 
 		doc = self._make_leave_application(leave_approver=approver)
-		validate_director_approval(doc, 10)
+		validate_director_approval(doc, 10, {"director_approval_days": 7})
 
 	def test_sets_default_leave_type(self):
 		doc = self._make_leave_application(leave_type="")

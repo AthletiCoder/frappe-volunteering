@@ -65,7 +65,8 @@ def hr_leave_validation_access():
 
 	Only the request-local permission cache is scoped; Redis, saved User
 	Permissions, the acting user and other restrictions (e.g. Company) stay intact.
-	The Leave Application controller uses this solely while validating leave.
+	Used only for leave validation and balance calculations authorised by the
+	HR service; ordinary employees retain their normal access checks.
 	"""
 	if not is_policy_manager():
 		yield

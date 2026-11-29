@@ -90,6 +90,7 @@ class IntegrationTestAttendanceDigest(IntegrationTestCase):
 				],
 			}
 		)
+		doc.flags.hr_exception_reason = "Verified historical attendance digest fixture beyond the logging window"
 		doc.insert(ignore_permissions=True)
 		doc.submit()
 
@@ -117,6 +118,7 @@ class IntegrationTestAttendanceDigest(IntegrationTestCase):
 				],
 			}
 		)
+		doc.flags.hr_exception_reason = "Verified historical attendance digest fixture beyond the logging window"
 		doc.insert(ignore_permissions=True)
 		doc.submit()
 

@@ -130,6 +130,7 @@ class IntegrationTestAttendanceService(IntegrationTestCase):
 				],
 			}
 		)
+		doc.flags.hr_exception_reason = "Verified historical attendance fixture beyond the work logging window"
 		doc.insert(ignore_permissions=True)
 		doc.submit()
 		return doc

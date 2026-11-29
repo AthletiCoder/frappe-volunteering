@@ -28,7 +28,10 @@ website_redirects = [
 
 # All authenticated accounts land on Home after login. Explicit login redirect
 # targets may still take precedence; the Desk root has a client-side fallback.
-on_session_creation = "volunteering.volunteering.home_access.set_staff_login_home"
+on_session_creation = [
+	"volunteering.volunteering.home_access.set_staff_login_home",
+	"volunteering.volunteering.session_csrf.mark_new_session",
+]
 on_login = "volunteering.volunteering.login_session.install_session_metadata_isolation"
 get_website_user_home_page = "volunteering.volunteering.home_access.get_staff_home_page"
 
@@ -418,12 +421,14 @@ scheduler_events = {
 	},
 }
 
-# Session activity compatibility and donation-site CORS (also set allow_cors).
+# Framework compatibility and donation-site CORS (also set allow_cors).
 before_request = [
+	"volunteering.volunteering.website_route_cache.install_website_route_cache_guard",
 	"volunteering.volunteering.login_session.install_session_metadata_isolation",
 	"volunteering.volunteering.api.cors.handle_donation_cors_preflight",
 ]
 after_request = [
+	"volunteering.volunteering.session_csrf.initialize_new_session_csrf",
 	"volunteering.volunteering.api.cors.apply_donation_cors_headers",
 ]
 

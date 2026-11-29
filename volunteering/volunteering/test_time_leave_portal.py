@@ -199,6 +199,33 @@ class IntegrationTestTimeLeave(IntegrationTestCase):
         balances.adjust_leave_balance(self.emp, 1.5, 'Verified exceptional leave balance correction', key)
         self.assertEqual(balances.paid_balance(self.emp), before+1.5)
 
+    def test_hr_with_own_employee_permission_can_preview_and_adjust_another_balance(self):
+        from frappe.core.doctype.user_permission.user_permission import get_user_permissions
+        from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
+        balances.ensure_current_balance(self.emp)
+        before=balances.paid_balance(self.emp)
+        hr_employee=get_or_create_employee(self.hr,None,'HR Balance Reviewer')
+        if not frappe.db.exists('User Permission',{'user':self.hr,'allow':'Employee','for_value':hr_employee}):
+            frappe.get_doc({'doctype':'User Permission','user':self.hr,'allow':'Employee',
+                'for_value':hr_employee,'apply_to_all_doctypes':1}).insert(ignore_permissions=True)
+        frappe.clear_cache(user=self.hr)
+        frappe.set_user(self.hr)
+        original=get_user_permissions(self.hr)
+        self.assertFalse(frappe.has_permission('Employee','read',self.emp))
+        with self.assertRaises(frappe.PermissionError):get_leave_balance_on(self.emp,balances.PAID,self.today)
+        preview=balances.preview_leave_adoption(self.emp)
+        self.assertEqual(preview['balance'],before)
+        result=balances.adjust_leave_balance(self.emp,0.5,'Verified restricted HR balance correction',uuid.uuid4().hex)
+        self.assertEqual(result['balance'],before+0.5)
+        self.assertEqual(balances.preview_leave_adoption(self.emp)['balance'],before+0.5)
+        self.assertEqual(get_user_permissions(self.hr),original)
+        self.assertEqual(frappe.session.user,self.hr)
+        self.assertFalse(frappe.has_permission('Employee','read',self.emp))
+        with self.assertRaises(frappe.PermissionError):get_leave_balance_on(self.emp,balances.PAID,self.today)
+        frappe.set_user(self.staff)
+        with self.assertRaises(frappe.PermissionError):balances.preview_leave_adoption(hr_employee)
+        with self.assertRaises(frappe.PermissionError):balances.paid_balance(hr_employee)
+
     def test_year_end_carry_forward_capped_at_fifteen_and_zero_is_supported(self):
         balances.ensure_current_balance(self.emp)
         balances.post_leave(self.emp, balances.PAID, 20, self.today, 'Test verified additional balance', 'HR adjustment', self.hr, 'carry-fixture:'+self.emp)
@@ -339,7 +366,9 @@ class IntegrationTestTimeLeave(IntegrationTestCase):
         doc=frappe.get_doc({'doctype':'Salary Slip','employee':self.emp,'start_date':row['from_date'],'end_date':row['to_date']})
         with self.assertRaises(frappe.ValidationError):validate_salary_policy(doc)
         doc.start_date=self.today;doc.end_date=self.today
-        with self.assertRaises(frappe.ValidationError):validate_salary_policy(doc)
+        # Exercise the logging-window guard independently of today's weekly off.
+        with patch('volunteering.volunteering.employee_calendars.holiday_on',return_value=False):
+            with self.assertRaises(frappe.ValidationError):validate_salary_policy(doc)
 
     def test_direct_manager_cannot_approve_director_routed_extended_leave(self):
         doc=frappe.get_doc({'doctype':'Leave Application','employee':self.emp,'employee_name':'Policy Employee','from_date':str(self.today+timedelta(days=20)),
@@ -395,7 +424,10 @@ class IntegrationTestTimeLeave(IntegrationTestCase):
         finally:self.policy_patch.start();frappe.local.sf_hr_policies=None
 
     def test_saved_leave_policy_reference_cannot_be_replaced(self):
-        row=self.request(balances.PAID,from_date=str(self.today+timedelta(days=7)))
+        from volunteering.volunteering.employee_calendars import holiday_on
+        day=self.today+timedelta(days=7)
+        while holiday_on(self.emp,day):day+=timedelta(days=1)
+        row=self.request(balances.PAID,from_date=str(day))
         doc=frappe.get_doc('Leave Application',row['name']);doc.sf_policy_revision='forged-policy-reference'
         from volunteering.volunteering.overrides.leave_application import prepare_leave_policy
         with self.assertRaises(frappe.PermissionError):prepare_leave_policy(doc)
