@@ -1,7 +1,8 @@
 <template>
-	<nav
+	<component
+		:is="as"
 		:class="cn('flex', layout === 'bottom' ? 'w-full justify-around gap-0.5' : layout === 'sidebar' ? 'w-full flex-col gap-0.5' : 'gap-0.5')"
-		:aria-label="ariaLabel"
+		:aria-label="as === 'nav' ? ariaLabel : undefined"
 	>
 		<template v-for="item in items" :key="itemKey(item)">
 			<p v-if="item.section && layout === 'sidebar'" class="eyebrow px-3 pb-1.5 pt-6 first:pt-2">{{ item.section }}</p>
@@ -60,7 +61,7 @@
 				>
 			</RouterLink>
 		</template>
-	</nav>
+	</component>
 </template>
 
 <script setup>
@@ -72,6 +73,9 @@ const props = defineProps({
 	items: { type: Array, required: true },
 	layout: { type: String, default: "top" },
 	ariaLabel: { type: String, default: "Primary" },
+	// "div" when a parent supplies the navigation landmark (the sidebar wraps
+	// the menu and the account block in one).
+	as: { type: String, default: "nav" },
 });
 const emit = defineEmits(["navigate", "action"]);
 

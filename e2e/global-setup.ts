@@ -25,8 +25,15 @@ export default async function globalSetup(_config: FullConfig): Promise<void> {
 			);
 		}
 
+		// New sessions get their CSRF token at login (session_csrf.py), but it is
+		// not sent as a cookie. Read it from a rendered portal page instead.
+		const portal = await context.get('/volunteering/home');
+		const rendered = portal.ok()
+			? /window\.csrf_token\s*=\s*"([^"]+)"/.exec(await portal.text())?.[1]
+			: undefined;
 		const state = await context.storageState();
 		const csrf =
+			rendered ||
 			state.cookies.find((c) => c.name === 'csrf_token')?.value ||
 			state.cookies.find((c) => c.name === 'sid')?.value ||
 			'';

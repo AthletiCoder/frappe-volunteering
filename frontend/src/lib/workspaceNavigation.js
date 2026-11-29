@@ -81,8 +81,7 @@ export function buildSidebarItems(payload) {
 	addGroup(browse, "organisation", "Organisation resources", "map-pin", organisation);
 	if (browse.length) items.push({ section: "Browse everything" }, ...browse);
 
-	if (items.some((item) => item.section)) items.push({ section: "You" });
-	items.push({ to: "/profile", label: "Profile", icon: "user" });
+	// Profile and sign-out live together in the sidebar's account block.
 	return items;
 }
 

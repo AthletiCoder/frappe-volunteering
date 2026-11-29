@@ -15,12 +15,6 @@
 					<button type="button" class="btn-ghost sm:hidden" aria-label="Search" @click="openSearch"><Icon name="search" /></button>
 					<NotifyMenu />
 					<a href="/help" class="btn-ghost" aria-label="Help"><Icon name="help" /></a>
-					<span class="mx-2 hidden h-6 w-px bg-line md:block" aria-hidden="true"></span>
-					<RouterLink to="/profile" class="portal-profile-trigger hidden items-center gap-2.5 rounded-xl py-1 pl-1 pr-2 transition-colors duration-150 hover:bg-soft">
-						<span class="flex h-8 w-8 items-center justify-center rounded-full bg-navy-900 text-[11px] font-semibold tracking-wide text-white">{{ initials }}</span>
-						<span class="portal-profile-details hidden text-left"><span class="block text-[13px] font-semibold leading-tight text-ink">{{ fullName }}</span><span class="block text-xs leading-tight text-muted">{{ roleLabel }}</span></span>
-					</RouterLink>
-					<button type="button" class="portal-header-logout hidden items-center gap-1.5 rounded-xl px-2.5 py-2 text-[13px] font-medium text-muted transition-colors duration-150 hover:bg-soft hover:text-ink disabled:opacity-60" :disabled="loggingOut" @click="logout"><Icon name="logout" size="sm" />{{ loggingOut ? "Logging out…" : "Logout" }}</button>
 				</div>
 			</div>
 		</header>
@@ -101,7 +95,7 @@ function openNew() {
 	newOpen.value = true;
 }
 const searchCatalog = computed(() => {
-	const entries = sidebarItems.value.flatMap((item) => item.children || (item.to || item.href ? [item] : []))
+	const entries = [...sidebarItems.value, { to: "/profile", label: "Profile", icon: "user" }].flatMap((item) => item.children || (item.to || item.href ? [item] : []))
 		.map((item) => ({ label: item.label, route: item.href || `/volunteering${item.to}`, icon: item.icon || "document-history" }));
 	for (const group of Object.values(actions.value)) for (const action of group || []) {
 		if (action.route) entries.push({ label: action.label, route: action.route, icon: "arrow-right", hint: action.hint });
