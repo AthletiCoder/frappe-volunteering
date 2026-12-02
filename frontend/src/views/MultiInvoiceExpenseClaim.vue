@@ -6,7 +6,7 @@
 			subtitle="Send several dated bills together. Each invoice is reviewed and posted separately in the financial year of its invoice date."
 		>
 			<template #actions>
-				<RouterLink to="/expense-claim" class="btn-secondary">Single invoice form</RouterLink>
+				<RouterLink :to="{ path: '/expense-claim', query: { for: choosingOther ? 'another-employee' : undefined } }" class="btn-secondary">Single invoice form</RouterLink>
 				<RouterLink to="/expense-claims" class="btn-secondary">My claims</RouterLink>
 			</template>
 		</PageHeader>
@@ -16,11 +16,12 @@
 		<section v-else-if="result" class="form-card space-y-4">
 			<h2 class="text-xl font-semibold">Sent for receipt review</h2>
 			<p>{{ result.claims.length }} invoices totalling {{ money(result.total) }} were submitted together. Each now has a separate claim and invoice-date accounting period.</p>
+			<p v-if="result.filed_for" class="text-sm font-medium">Filed for {{ result.filed_for }}.</p>
 			<div class="divide-y divide-line rounded-xl border border-line">
 				<RouterLink
 					v-for="claim in result.claims"
 					:key="claim.name"
-					:to="{ path: '/expense-claims', query: { claim: claim.name } }"
+					:to="{ path: '/expense-claims', query: { claim: claim.name, view: result.filed_for ? 'filed' : undefined } }"
 					class="flex items-center justify-between gap-3 p-4 text-accent hover:bg-bg"
 				>
 					<span>{{ claim.name }}</span><span>{{ money(claim.total) }} →</span>
@@ -32,25 +33,36 @@
 			<div class="min-w-0 space-y-5">
 			<section class="form-card">
 				<h2 class="step-title"><span class="step-num" :class="{ 'step-num--done': form.project }" aria-hidden="true">1</span>Claim context</h2>
-				<div class="mb-4 flex flex-wrap gap-2">
+				<ExpenseClaimantPicker v-if="defaults.can_file_for_others" :key="claimantPickerKey"
+					:model-value="form.claimant" :disabled="submitting || !!readingFiles || switchingClaimant || !!submissionStatus"
+					:start-for-other="!submissionStatus && (route.query.for === 'another-employee' || !defaults.projects.length)"
+					:requires-shared-project="defaults.requires_shared_project"
+					@choosing="choosingOther = $event" @change="changeClaimant" />
+				<div v-if="!claimantPending" class="mb-4 flex flex-wrap gap-2">
 					<span class="person-chip"><Avatar :name="defaults.employee_name" size="sm" /><span class="min-w-0"><span class="block text-[11px] text-muted">Employee</span><span class="block truncate text-sm font-semibold text-ink">{{ defaults.employee_name || "—" }}</span></span></span>
 					<span class="person-chip"><Avatar :name="defaults.approver?.name || '?'" size="sm" tone="slate" /><span class="min-w-0"><span class="block text-[11px] text-muted">Reporting manager</span><span class="block truncate text-sm font-semibold text-ink">{{ defaults.approver?.name || "Not configured" }}</span></span></span>
 				</div>
 				<div class="grid gap-4 sm:grid-cols-2">
 					<label class="field-label sm:col-span-2">Project *
-						<select v-model="form.project" required class="field-input" @change="projectChanged">
-							<option value="" disabled>Select a project you belong to</option>
+						<select v-model="form.project" :disabled="claimantPending" required class="field-input" @change="projectChanged">
+							<option value="" disabled>Select an eligible project</option>
 							<option v-for="project in defaults.projects" :key="project.value" :value="project.value">{{ project.label }} · {{ project.description }}</option>
 						</select>
 					</label>
 				</div>
-				<p v-if="!defaults.projects.length" class="mt-3 text-sm text-muted">No active project with approved expense categories is available to you.</p>
+				<p v-if="claimantPending" class="mt-3 text-sm text-muted">Select the employee to load their eligible projects.</p>
+				<p v-else-if="!defaults.projects.length" class="mt-3 text-sm text-muted">
+					{{ defaults.can_file_for_others && !defaults.requires_shared_project && !form.claimant
+						? 'You have no projects eligible for your own claim. Choose Another employee to file for a colleague.'
+						: 'No active project with approved expense categories is available for this employee.' }}
+				</p>
 			</section>
 
 			<section class="form-card">
 				<h2 class="step-title !mb-2"><span class="step-num step-num--done" aria-hidden="true">2</span>How were these paid?</h2>
 				<p class="text-sm text-muted mb-4">All invoices in this submission must use the same payment source and project.</p>
-				<div class="grid gap-3 sm:grid-cols-3">
+				<p v-if="form.claimant" class="text-sm text-muted">{{ defaults.employee_name }} paid personally and will be reimbursed after approval.</p>
+				<div v-else class="grid gap-3 sm:grid-cols-3">
 					<button v-for="source in sources" :key="source.value" type="button" :disabled="source.disabled"
 						:class="['option-card', form.reimbursement_source === source.value ? 'option-card--on' : '']" :aria-pressed="form.reimbursement_source === source.value"
 						@click="form.reimbursement_source = source.value; form.employee_advance = ''">
@@ -116,14 +128,14 @@
 					<dl class="summary-list">
 						<div v-for="(invoice, index) in form.invoices" :key="invoice.key"><dt>Invoice {{ index + 1 }}<template v-if="invoice.receipt_filename || invoice.receipt_content"> ✓</template></dt><dd>{{ money(invoiceTotal(invoice)) }}</dd></div>
 					</dl>
-					<p class="mt-3 text-xs text-muted">Approval authority is checked against this full amount.</p>
-					<button type="submit" class="btn-primary mt-4 min-h-11 w-full" :disabled="submitting || readingFiles || !form.project || !accountOptions.length || total <= 0">{{ submitting ? 'Submitting…' : 'Submit all invoices for review' }}</button>
+					<p v-if="!defaults.skips_manager_approval" class="mt-3 text-xs text-muted">Approval authority is checked against this full amount.</p>
+					<button type="submit" class="btn-primary mt-4 min-h-11 w-full" :disabled="submitting || readingFiles || claimantPending || !form.project || !accountOptions.length || total <= 0">{{ submitting ? 'Submitting…' : 'Submit all invoices for review' }}</button>
 				</section>
 				<section class="summary-card">
 					<p class="text-sm font-semibold text-ink">What happens next</p>
 					<ol class="next-steps mt-3">
 						<li><span class="next-steps__dot">1</span><span>Each invoice becomes its own claim</span></li>
-						<li><span class="next-steps__dot">2</span><span>Receipt review, then reporting-manager approval</span></li>
+						<li><span class="next-steps__dot">2</span><span>{{ defaults.skips_manager_approval ? 'Receipt review, then Accounts classification' : 'Receipt review, then reporting-manager approval' }}</span></li>
 						<li><span class="next-steps__dot">3</span><span>Posted in the financial year of each invoice date</span></li>
 					</ol>
 				</section>
@@ -139,6 +151,7 @@ import PageHeader from "../components/PageHeader.vue";
 import Avatar from "../components/Avatar.vue";
 import Icon from "../components/Icon.vue";
 import SearchSelect from "../components/SearchSelect.vue";
+import ExpenseClaimantPicker from "../components/ExpenseClaimantPicker.vue";
 import { call } from "../lib/frappe";
 import { ExpenseSubmission } from "../lib/expenseSubmission";
 
@@ -148,7 +161,7 @@ let key = 0;
 const defaults = ref({ employee_name: "", currency: "INR", expense_date: "", projects: [], own_advances: [], manager_advance: {}, approver: {} });
 const blankItem = () => ({ key: ++key, account: "", description: "", amount: null });
 const blankInvoice = () => ({ key: ++key, invoice_date: defaults.value.expense_date || "", invoice_number: "", supplier_name: "", receipt_filename: "", receipt_content: "", items: [blankItem()] });
-const form = reactive({ project: "", reimbursement_source: "PERSONAL", employee_advance: "", is_emergency: false, emergency_date: "", emergency_reason: "", invoices: [blankInvoice(), blankInvoice()] });
+const form = reactive({ claimant: "", project: "", reimbursement_source: "PERSONAL", employee_advance: "", is_emergency: false, emergency_date: "", emergency_reason: "", invoices: [blankInvoice(), blankInvoice()] });
 const accountOptions = ref([]);
 const loading = ref(true);
 const loadingAccounts = ref(false);
@@ -156,6 +169,10 @@ const readingFiles = ref(0);
 const submitting = ref(false);
 const error = ref("");
 const result = ref(null), submissionStatus = ref("");
+const choosingOther = ref(false);
+const switchingClaimant = ref(false);
+const claimantPickerKey = ref(0);
+const claimantPending = computed(() => switchingClaimant.value || (choosingOther.value && !form.claimant));
 let submission;
 async function startAnother() {
     await submission?.reset(); result.value = null; error.value = "";
@@ -190,23 +207,54 @@ onMounted(async () => {
         submission = new ExpenseSubmission({ slot: defaults.value.employee + ":multiple", call, status: value => submissionStatus.value = value });
         result.value = await submission.restore();
         if (!result.value && submission.pending?.draft) {
+            if (submission.pending.draft.claimant) defaults.value = await call(`${API}get_expense_claim_form`, { claimant: submission.pending.draft.claimant });
             Object.assign(form, submission.pending.draft);
             key = Math.max(key, ...form.invoices.flatMap(invoice => [invoice.key, ...invoice.items.map(item => item.key)])) + 1;
-            accountOptions.value = await call(`${API}get_project_accounts`, { project: form.project });
+            accountOptions.value = await call(`${API}get_project_accounts`, { project: form.project, claimant: form.claimant });
             submissionStatus.value ||= "Your previous submission is saved on this device. Retry it safely below.";
         }
 	} catch (e) { error.value = e.message || String(e); }
 	finally { loading.value = false; }
 });
 
+async function changeClaimant(claimant) {
+	if (claimant === form.claimant || switchingClaimant.value) return;
+	const hasDetails = form.invoices.some(invoice => invoice.receipt_content || invoice.supplier_name || invoice.invoice_number
+		|| invoice.items.some(item => item.description || item.amount));
+	if (hasDetails && !window.confirm("Changing the employee will clear the invoice details and receipts. Continue?")) {
+		choosingOther.value = Boolean(form.claimant);
+		claimantPickerKey.value += 1;
+		return;
+	}
+	switchingClaimant.value = true;
+	try {
+		const options = await call(`${API}get_expense_claim_form`, { claimant });
+		defaults.value = options;
+		Object.assign(form, {
+			claimant, reimbursement_source: "PERSONAL", employee_advance: "",
+			is_emergency: false, emergency_date: options.expense_date, emergency_reason: "",
+			project: options.projects.length === 1 ? options.projects[0].value : "",
+			invoices: [blankInvoice(), blankInvoice()],
+		});
+		await projectChanged();
+	} catch (e) {
+		error.value = e.message || String(e);
+		choosingOther.value = Boolean(form.claimant);
+		claimantPickerKey.value += 1;
+	} finally {
+		switchingClaimant.value = false;
+	}
+}
+
 async function projectChanged() {
 	const request = ++accountRequest;
+	error.value = "";
 	accountOptions.value = [];
 	form.invoices.forEach((invoice) => invoice.items.forEach((item) => { item.account = ""; }));
-	if (!form.project) return;
+	if (!form.project) { loadingAccounts.value = false; return; }
 	loadingAccounts.value = true;
 	try {
-		const options = await call(`${API}get_project_accounts`, { project: form.project });
+		const options = await call(`${API}get_project_accounts`, { project: form.project, claimant: form.claimant });
 		if (request !== accountRequest) return;
 		accountOptions.value = options;
 		if (options.length === 1) form.invoices.forEach((invoice) => invoice.items.forEach((item) => { item.account = options[0].value; }));
@@ -241,7 +289,7 @@ async function chooseReceipt(event, invoice) {
 }
 
 async function submit() {
-	if (submitting.value || readingFiles.value) return;
+	if (submitting.value || readingFiles.value || claimantPending.value) return;
 	error.value = "";
 	if (form.invoices.some((invoice) => !invoice.receipt_content)) { error.value = "Attach a receipt for every invoice."; return; }
 	if (form.reimbursement_source === "MANAGER_ADVANCE" && total.value > Number(defaults.value.manager_advance.maximum_available || 0)) { error.value = "The manager’s current advance does not cover this submission."; return; }
@@ -255,7 +303,9 @@ async function submit() {
 			receipt_content: invoice.receipt_content,
 			items: invoice.items.map((item) => ({ account: item.account, description: item.description, amount: item.amount })),
 		}));
-		result.value = await submission.submit(`${API}submit_multi_invoice_expense_claim`, { payload: { ...form, invoices } }, JSON.parse(JSON.stringify(form)));
+		const payload = { ...form, invoices };
+		if (!payload.claimant) delete payload.claimant;
+		result.value = await submission.submit(`${API}submit_multi_invoice_expense_claim`, { payload }, JSON.parse(JSON.stringify(form)));
 		window.scrollTo({ top: 0, behavior: "smooth" });
 	} catch (e) { error.value = e.message || String(e); window.scrollTo({ top: 0, behavior: "smooth" }); }
 	finally { submitting.value = false; }

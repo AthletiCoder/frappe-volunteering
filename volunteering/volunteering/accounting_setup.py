@@ -74,6 +74,7 @@ def after_migrate():
 	remove_obsolete_accounting_custom_fields()
 	ensure_project_types()
 	ensure_accounting_roles()
+	ensure_expense_claim_filer_role()
 	ensure_receipt_reviewer_permissions()
 	ensure_expense_claim_accounts_permissions()
 	ensure_workflow_actions()
@@ -814,6 +815,17 @@ def ensure_accounting_roles():
 		frappe.get_doc({"doctype": "Role", "role_name": role_name, "desk_access": 1}).insert(
 			ignore_permissions=True
 		)
+
+
+def ensure_expense_claim_filer_role():
+	from volunteering.volunteering.expense_claim_permissions import EXPENSE_CLAIM_FILER_ROLE
+
+	if not frappe.db.exists("Role", EXPENSE_CLAIM_FILER_ROLE):
+		frappe.get_doc({
+			"doctype": "Role",
+			"role_name": EXPENSE_CLAIM_FILER_ROLE,
+			"desk_access": 0,
+		}).insert(ignore_permissions=True)
 
 
 def ensure_receipt_reviewer_permissions():

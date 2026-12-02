@@ -10,6 +10,7 @@ from frappe.tests import IntegrationTestCase
 
 from volunteering.volunteering.accounting_setup import (
 	ensure_accounting_roles,
+	ensure_expense_claim_filer_role,
 	ensure_receipt_reviewer_permissions,
 	ensure_workflow_actions,
 	reload_accounting_workflows,
@@ -35,8 +36,14 @@ from volunteering.volunteering.expense_account_classification import (
 	CLASSIFICATION_COMPLETE,
 	PENDING_ACCOUNTS_CLASSIFICATION,
 )
+from volunteering.volunteering.expense_approval_limits_portal import (
+	get_expense_approval_limits,
+	save_expense_approval_limits,
+)
+from volunteering.volunteering.expense_claim_permissions import EXPENSE_CLAIM_FILER_ROLE
 from volunteering.volunteering.expense_claim_portal import (
 	get_project_accounts,
+	submit_expense_claim,
 	submit_multi_invoice_expense_claim,
 )
 from volunteering.volunteering.expense_claim_workflow_portal import (
@@ -166,6 +173,7 @@ class IntegrationTestAccountingApproval(IntegrationTestCase):
 						self.manager_employee,
 						self.director_employee,
 						self.reviewer_employee,
+					self.board_chair_employee,
 					],
 				]
 			},
@@ -412,6 +420,75 @@ class IntegrationTestAccountingApproval(IntegrationTestCase):
 		item = get_expense_claim_work_item(claim.name)
 		self.assertTrue(item["approval_flags"]["can_approve"])
 
+	def _submit_delegated_claim(self, filer, amount):
+		frappe.set_user("Administrator")
+		ensure_expense_claim_filer_role()
+		get_or_create_user(filer, [EXPENSE_CLAIM_FILER_ROLE])
+		allow_project_expense_account(self.project, self.expense_accounts[0], label="Delegated travel")
+		frappe.set_user(filer)
+		category = next(
+			row["value"] for row in get_project_accounts(self.project, self.employee)
+			if row["label"] == "Delegated travel"
+		)
+		result = submit_expense_claim({
+			"project": self.project,
+			"claimant": self.employee,
+			"reimbursement_source": "PERSONAL",
+			"expenses": [{
+				"expense_date": frappe.utils.nowdate(),
+				"account": category,
+				"description": "Project travel",
+				"amount": amount,
+				"receipt_filename": "receipt.png",
+				"receipt_content": (
+					"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlVAAAAAASUVORK5CYII="
+				),
+			}],
+		})
+		return self._review_claim(frappe.get_doc("Expense Claim", result["name"]))
+
+	def test_delegated_claim_escalation_skips_the_filer(self):
+		claim = self._submit_delegated_claim(self.director_email, 5000)
+		self.assertEqual(claim.pending_approver, self.manager_email)
+
+		frappe.set_user(self.manager_email)
+		escalate_document("Expense Claim", claim.name, "Claim exceeds the Manager limit")
+		claim.reload()
+		self.assertEqual(claim.pending_approver, self.board_chair_email)
+
+	def _set_manager_delegated_approval(self, enabled):
+		frappe.set_user(self.accounts_email)
+		limits = get_expense_approval_limits()
+		for row in limits["rows"]:
+			if row["grade"] == "Manager":
+				row["allow_delegated_claim_approval"] = enabled
+		save_expense_approval_limits(limits["rows"], expected_modified=limits["modified"])
+
+	def test_configured_filer_can_approve_within_limit_as_assigned_manager(self):
+		self._set_manager_delegated_approval(True)
+		claim = self._submit_delegated_claim(self.manager_email, 500)
+		self.assertEqual(claim.pending_approver, self.manager_email)
+		frappe.set_user(self.manager_email)
+		decide_expense_claim(claim.name, "approve", {row.name: row.amount for row in claim.expenses})
+		claim.reload()
+		self.assertEqual(claim.workflow_state, PENDING_ACCOUNTS_CLASSIFICATION)
+
+	def test_delegated_approval_obeys_amount_limit_and_revocation(self):
+		self._set_manager_delegated_approval(True)
+		too_large = self._submit_delegated_claim(self.manager_email, 5000)
+		frappe.set_user(self.manager_email)
+		self.assertFalse(get_expense_claim_work_item(too_large.name)["approval_flags"]["can_approve"])
+		claim = self._submit_delegated_claim(self.manager_email, 500)
+		self._set_manager_delegated_approval(False)
+		frappe.set_user(self.manager_email)
+		with self.assertRaises(frappe.ValidationError):
+			apply_workflow(claim, "Approve")
+		claim.reload()
+		self.assertFalse(get_expense_claim_work_item(claim.name)["approval_flags"]["can_approve"])
+		escalate_document("Expense Claim", claim.name, "Delegated approval was disabled")
+		claim.reload()
+		self.assertEqual(claim.pending_approver, self.director_email)
+
 	def test_multi_invoice_submission_uses_combined_approval_amount_and_separate_gl_dates(self):
 		from pypdf import PdfWriter
 
@@ -541,12 +618,17 @@ class IntegrationTestAccountingApproval(IntegrationTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			apply_workflow(claim, "Submit")
 
-	def test_board_of_directors_grade_cannot_create_expense_claim(self):
-		frappe.set_user(self.board_chair_email)
-		with self.assertRaises(frappe.ValidationError):
-			make_expense_claim(
-				self.board_chair_employee,
-				self.project,
-				amount=500,
-				owner=self.board_chair_email,
-			)
+	def test_board_claim_keeps_receipt_review_and_goes_directly_to_accounts(self):
+		claim = self._submit_claim_as(
+			self.board_chair_email, amount=500, employee=self.board_chair_employee, review=False,
+		)
+		self.assertEqual(claim.workflow_state, PENDING_RECEIPT_REVIEW)
+		self.assertFalse(claim.pending_approver)
+		claim = self._review_claim(claim)
+		self.assertEqual(claim.receipt_review_status, REVIEW_STATUS_VERIFIED)
+		self.assertEqual(claim.workflow_state, PENDING_ACCOUNTS_CLASSIFICATION)
+		self.assertFalse(claim.pending_approver)
+		self.assertEqual(claim.docstatus, 0)
+		claim = self._classify_claim(claim)
+		self.assertEqual(claim.workflow_state, "Approved")
+		self.assertEqual(claim.docstatus, 1)

@@ -10,6 +10,7 @@ from frappe.tests import IntegrationTestCase, UnitTestCase
 
 from volunteering.volunteering.accounting_setup import (
 	ensure_expense_claim_field_visibility,
+	ensure_expense_claim_filer_role,
 	setup_accounting_custom_fields,
 )
 from volunteering.volunteering.approval_routing import get_document_approval_amount
@@ -28,6 +29,7 @@ from volunteering.volunteering.expense_claim_portal import (
 	_generated_invoice_claim_context,
 	_normalise_expenses,
 	get_expense_claim_form,
+	get_expense_claimants,
 	get_my_expense_claim,
 	get_my_expense_claims,
 	get_project_accounts,
@@ -35,6 +37,10 @@ from volunteering.volunteering.expense_claim_portal import (
 	submit_expense_claim,
 	submit_generated_invoice_expense_claim,
 	submit_multi_invoice_expense_claim,
+)
+from volunteering.volunteering.expense_claim_permissions import (
+	EXPENSE_CLAIM_FILER_ROLE,
+	validate_expense_claim_employee_self_only,
 )
 from volunteering.volunteering.expense_claim_workflow_portal import (
 	get_expense_claim_work_item,
@@ -60,6 +66,7 @@ class IntegrationTestExpenseClaimPortal(IntegrationTestCase):
 		cls._email_patcher = mute_accounting_test_emails()
 		setup_accounting_custom_fields()
 		ensure_expense_claim_field_visibility()
+		ensure_expense_claim_filer_role()
 		cls.user = get_or_create_user(
 			"expense-portal-employee@example.com", ["Employee", "Projects User"], "Portal Employee"
 		)
@@ -161,6 +168,179 @@ class IntegrationTestExpenseClaimPortal(IntegrationTestCase):
 		)
 		self.assertEqual(file_row.is_private, 1)
 		self.assertEqual(file_row.file_url, claim.expenses[0].receipt_attachment)
+
+	def test_staff_file_for_project_member_and_keep_claimant_and_filer_separate(self):
+		filer = get_or_create_user(
+			"expense-portal-filer@example.com", ["Employee", "HR Manager", "Expense Receipt Reviewer"],
+			"Portal Filer",
+		)
+		filer_employee = get_or_create_employee(filer, self.department, "Portal Filer")
+		approver = get_or_create_user("expense-portal-independent@example.com", ["Employee"], "Independent Approver")
+		approver_employee = get_or_create_employee(approver, self.department, "Independent Approver")
+		reviewer = get_or_create_user(
+			"expense-portal-independent-receipt@example.com", ["Employee", "Expense Receipt Reviewer"],
+			"Independent Reviewer",
+		)
+		frappe.db.set_value("Employee", self.employee, "reports_to", filer_employee)
+		frappe.db.set_value("Employee", filer_employee, "reports_to", approver_employee)
+		payload = self._payload(claimant=self.employee)
+
+		frappe.set_user(filer)
+		self.assertNotIn(self.project, [row["value"] for row in get_expense_claim_form()["projects"]])
+		self.assertIn(self.employee, [row["value"] for row in get_expense_claimants()])
+		options = get_expense_claim_form(self.employee)
+		self.assertIn(self.project, [row["value"] for row in options["projects"]])
+		self.assertEqual(options["own_advances"], [])
+		self.assertIn(
+			payload["expenses"][0]["account"],
+			[row["value"] for row in get_project_accounts(self.project, self.employee)],
+		)
+
+		key = frappe.generate_hash(length=32)
+		result = submit_expense_claim(payload, request_key=key)
+		self.assertEqual(submit_expense_claim(payload, request_key=key), result)
+		name = result["name"]
+		doc = frappe.get_doc("Expense Claim", name)
+		self.assertEqual((doc.employee, doc.owner), (self.employee, filer))
+		self.assertEqual(doc.workflow_state, "Pending Receipt Review")
+		self.assertTrue(doc.expenses[0].receipt_attachment.startswith("/private/files/"))
+		self.assertNotIn(name, [row["name"] for row in get_my_expense_claims()["claims"]])
+		self.assertIn(name, [row["name"] for row in get_my_expense_claims("filed")["claims"]])
+		self.assertFalse(get_my_expense_claim(name)["can_withdraw"])
+		self.assertNotIn(name, [row["name"] for row in get_expense_claim_work_queue()["queues"]["receipt_review"]])
+		with self.assertRaisesRegex(frappe.ValidationError, "filed for someone else"):
+			review_receipts(name, "verify")
+
+		frappe.set_user(reviewer)
+		review_receipts(name, "verify")
+		doc.reload()
+		self.assertEqual(doc.pending_approver, approver)
+		frappe.set_user(self.user)
+		detail = get_my_expense_claim(name)
+		self.assertFalse(detail["filed_for_other"])
+		self.assertEqual(detail["timeline"][0]["by"], filer)
+
+	def test_project_filer_can_only_delegate_on_shared_projects(self):
+		filer = get_or_create_user(
+			"expense-portal-bundle-filer@example.com", ["Employee", EXPENSE_CLAIM_FILER_ROLE]
+		)
+		get_or_create_employee(filer, self.department)
+		accounts_user = get_or_create_user(
+			"expense-portal-accounts-filer@example.com", ["Employee", "Accounts User"]
+		)
+		get_or_create_employee(accounts_user, self.department)
+		item = self._payload()["expenses"][0]
+		invoices = [
+			{
+				"invoice_date": item["expense_date"],
+				"invoice_number": f"DELEGATED-{index}",
+				"supplier_name": item["supplier_name"],
+				"receipt_filename": f"invoice-{index}.pdf",
+				"receipt_content": base64.b64encode(_valid_pdf()).decode(),
+				"items": [{"account": item["account"], "amount": 125, "description": item["description"]}],
+			}
+			for index in (1, 2)
+		]
+		bundle = {
+			"project": self.project,
+			"claimant": self.employee,
+			"reimbursement_source": "PERSONAL",
+			"invoices": invoices,
+		}
+		payload = self._payload(claimant=self.employee)
+		frappe.set_user(filer)
+		self.assertTrue(get_expense_claim_form()["can_file_for_others"])
+		self.assertTrue(get_expense_claim_form()["requires_shared_project"])
+		self.assertNotIn(self.employee, [row["value"] for row in get_expense_claimants()])
+		with self.assertRaisesRegex(frappe.PermissionError, "shares an eligible project"):
+			get_expense_claim_form(self.employee)
+		for request in (
+			lambda: get_project_accounts(self.project, self.employee),
+			lambda: submit_expense_claim(payload),
+			lambda: submit_multi_invoice_expense_claim(bundle),
+		):
+			with self.assertRaisesRegex(frappe.PermissionError, "listed member"):
+				request()
+		desk_draft = frappe.new_doc("Expense Claim", employee=self.employee)
+		with self.assertRaisesRegex(frappe.ValidationError, "only create Expense Claims for yourself"):
+			validate_expense_claim_employee_self_only(desk_draft)
+
+		frappe.set_user(accounts_user)
+		self.assertFalse(get_expense_claim_form()["projects"])
+		self.assertFalse(get_expense_claim_form()["requires_shared_project"])
+		self.assertIn(self.employee, [row["value"] for row in get_expense_claimants()])
+		self.assertIn(self.project, [row["value"] for row in get_expense_claim_form(self.employee)["projects"]])
+		self.assertTrue(get_project_accounts(self.project, self.employee))
+
+		frappe.set_user("Administrator")
+		project = frappe.get_doc("Project", self.project)
+		other_project = save_test_project(frappe.get_doc({
+			"doctype": "Project",
+			"project_name": "Portal project outside filer membership",
+			"company": self.company,
+			"cost_center": project.cost_center,
+			"project_setup_version": 1,
+			"project_purpose": "Test claims for employees in more than one project",
+			"project_owner": self.user,
+			"operational_status": "Active",
+			"budget_status": "Active",
+			"project_participants": [{"user": self.user, "access_level": "Basic"}],
+		})).name
+		allow_project_expense_account(other_project, self.account, label="Other project costs")
+		project.append("project_participants", {"user": filer, "access_level": "Basic"})
+		save_test_project(project)
+		frappe.set_user(filer)
+		self.assertIn(self.employee, [row["value"] for row in get_expense_claimants()])
+		self.assertEqual([self.project], [row["value"] for row in get_expense_claim_form(self.employee)["projects"]])
+		with self.assertRaisesRegex(frappe.PermissionError, "listed member"):
+			submit_expense_claim({**payload, "project": other_project})
+		result = submit_multi_invoice_expense_claim(bundle)
+		self.assertEqual(len(result["claims"]), 2)
+		for claim in result["claims"]:
+			doc = frappe.get_doc("Expense Claim", claim["name"])
+			self.assertEqual((doc.employee, doc.owner), (self.employee, filer))
+			self.assertEqual(doc.expense_submission_id, result["submission_id"])
+			self.assertEqual(doc.workflow_state, "Pending Receipt Review")
+		queues = get_expense_claim_work_queue()
+		self.assertFalse(queues["can_review_receipts"])
+		self.assertFalse(queues["can_classify"])
+		self.assertFalse(queues["can_reimburse"])
+		frappe.set_user(accounts_user)
+		self.assertEqual(
+			{self.project, other_project},
+			{row["value"] for row in get_expense_claim_form(self.employee)["projects"]},
+		)
+
+	def test_claimant_selection_cannot_be_used_by_ordinary_employee(self):
+		colleague = get_or_create_user(
+			"expense-portal-colleague@example.com", ["Employee"], "Portal Colleague"
+		)
+		colleague_employee = get_or_create_employee(colleague, self.department, "Portal Colleague")
+		payload = self._payload(claimant=colleague_employee)
+		frappe.set_user(self.user)
+		for request in (
+			get_expense_claimants,
+			lambda: get_expense_claim_form(colleague_employee),
+			lambda: get_project_accounts(self.project, colleague_employee),
+			lambda: submit_expense_claim(payload),
+			lambda: get_my_expense_claims("filed"),
+		):
+			with self.assertRaises(frappe.PermissionError):
+				request()
+
+	def test_delegate_must_use_claimant_project_and_personal_reimbursement(self):
+		filer = get_or_create_user("expense-portal-limits@example.com", ["Employee", "HR Manager"], "Portal Staff")
+		get_or_create_employee(filer, self.department, "Portal Staff")
+		other = get_or_create_user("expense-portal-outsider@example.com", ["Employee"], "Outside Project")
+		nonmember = get_or_create_employee(other, self.department, "Outside Project")
+		payload = self._payload()
+		frappe.set_user(filer)
+		with self.assertRaisesRegex(frappe.PermissionError, "listed member"):
+			submit_expense_claim({**payload, "claimant": nonmember})
+		with self.assertRaisesRegex(frappe.ValidationError, "personal reimbursement"):
+			submit_expense_claim({**payload, "claimant": self.employee, "reimbursement_source": "OWN_ADVANCE"})
+		with self.assertRaisesRegex(frappe.ValidationError, "existing invoice"):
+			submit_generated_invoice_expense_claim({**payload, "claimant": self.employee}, {})
 
 	def test_multiple_invoices_create_separately_dated_linked_claims(self):
 		frappe.set_user("Administrator")

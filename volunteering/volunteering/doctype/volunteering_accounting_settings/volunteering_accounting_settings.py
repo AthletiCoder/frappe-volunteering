@@ -3,7 +3,7 @@
 
 import frappe
 from frappe.model.document import Document
-from frappe.utils import flt
+from frappe.utils import cint, flt
 
 from volunteering.volunteering.authority import BOARD_OF_DIRECTORS
 
@@ -81,6 +81,7 @@ def get_grade_limit_map(settings=None):
 		limits[grade] = {
 			"max_approve_amount": flt(max_approve),
 			"max_expense_claim_amount": flt(max_approve),
+			"allow_delegated_claim_approval": False,
 			"max_advance_amount": flt(max_advance),
 			"unlimited": grade in UNLIMITED_GRADES,
 		}
@@ -94,6 +95,7 @@ def get_grade_limit_map(settings=None):
 				row.max_approve_amount if expense_limit is None else expense_limit
 			),
 			"max_advance_amount": flt(row.max_advance_amount),
+			"allow_delegated_claim_approval": bool(cint(row.get("allow_delegated_claim_approval"))),
 			"unlimited": row.designation in UNLIMITED_GRADES,
 		}
 	return limits

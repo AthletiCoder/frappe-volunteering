@@ -18,6 +18,12 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
+from volunteering.volunteering.authority import BOARD_OF_DIRECTORS, get_grade_for_employee
+from volunteering.volunteering.expense_account_classification import (
+	CLASSIFICATION_PENDING,
+	PENDING_ACCOUNTS_CLASSIFICATION,
+)
+
 RECEIPT_REVIEWER_ROLE = "Expense Receipt Reviewer"
 PENDING_RECEIPT_REVIEW = "Pending Receipt Review"
 RECEIPT_CORRECTION_REQUIRED = "Receipt Correction Required"
@@ -91,11 +97,14 @@ def _assert_reviewer(user: str):
 		)
 
 
-def _assert_not_own_claim(doc, user: str):
+def receipt_reviewer_has_conflict(doc, user: str) -> bool:
 	from volunteering.volunteering.approval_routing import get_requester_user
 
-	if user != "Administrator" and get_requester_user(doc) == user:
-		frappe.throw(_("You cannot review receipts for your own expense claim."))
+	return user != "Administrator" and user in (get_requester_user(doc), doc.owner)
+
+
+def skips_manager_approval(employee):
+	return bool(employee and get_grade_for_employee(employee) == BOARD_OF_DIRECTORS)
 
 
 def prepare_receipt_review_on_save(doc, method=None):
@@ -177,7 +186,8 @@ def review_receipts(name: str, decision: str, notes: str = "", checklist=None):
 	_assert_reviewer(user)
 	doc = frappe.get_doc("Expense Claim", name, for_update=True)
 	doc.check_permission("read")
-	_assert_not_own_claim(doc, user)
+	if receipt_reviewer_has_conflict(doc, user):
+		frappe.throw(_("You cannot review receipts for your own claim or a claim you filed for someone else."))
 	legacy_approved = (
 		doc.docstatus == 1
 		and doc.workflow_state == "Approved"
@@ -202,6 +212,15 @@ def review_receipts(name: str, decision: str, notes: str = "", checklist=None):
 		values["receipt_review_status"] = REVIEW_STATUS_VERIFIED
 		if legacy_approved:
 			comment = _("Legacy approved claim receipts retrospectively verified by {0}.").format(user)
+		elif skips_manager_approval(doc.employee):
+			values.update(
+				workflow_state=PENDING_ACCOUNTS_CLASSIFICATION,
+				approval_status="Approved",
+				account_classification_status=CLASSIFICATION_PENDING,
+				pending_approver=None,
+				expense_approver=None,
+			)
+			comment = _("Receipts verified by {0}. Board of Directors claims go directly to Accounts classification.").format(user)
 		else:
 			values.update(_manager_routing_values(doc))
 			values["workflow_state"] = "Pending Approval"
@@ -231,7 +250,7 @@ def review_receipts(name: str, decision: str, notes: str = "", checklist=None):
 	frappe.db.set_value("Expense Claim", doc.name, values)
 	doc.reload()
 	doc.add_comment("Workflow", comment)
-	if decision == "verify" and not legacy_approved:
+	if values.get("workflow_state") == "Pending Approval":
 		from volunteering.volunteering.approval_routing import notify_pending_approvers
 
 		notify_pending_approvers(doc)
@@ -260,12 +279,14 @@ def _notify_employee_correction(doc, notes: str):
 
 def notify_receipt_reviewers(doc):
 	"""Alert enabled reviewers when a claim enters the review queue."""
+	from volunteering.volunteering.approval_routing import get_requester_user
+
 	recipients = frappe.get_all(
 		"Has Role",
 		filters={
 			"role": RECEIPT_REVIEWER_ROLE,
 			"parenttype": "User",
-			"parent": ["not in", ["Guest", doc.owner]],
+			"parent": ["not in", sorted({"Guest", doc.owner, get_requester_user(doc) or "Guest"})],
 		},
 		pluck="parent",
 	)

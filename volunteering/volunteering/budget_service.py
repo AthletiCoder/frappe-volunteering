@@ -273,10 +273,19 @@ def _overspend_pct(allocated, proposed):
 
 def _is_approving(doc):
 	"""True when this save is transitioning into Approved."""
+	previous = doc.get_doc_before_save()
+	if (
+		doc.doctype == "Expense Claim"
+		and doc.get("workflow_state") == "Approved"
+		and previous
+		and previous.get("workflow_state") == "Pending Accounts Classification"
+		and not previous.get("pending_approver")
+	):
+		# Claims routed straight to Accounts still need strict budget checks before posting.
+		return True
 	target = "Pending Accounts Classification" if doc.doctype == "Expense Claim" else "Approved"
 	if doc.get("workflow_state") != target:
 		return False
-	previous = doc.get_doc_before_save()
 	return not previous or previous.get("workflow_state") != target
 
 

@@ -12,8 +12,9 @@
 					<template v-else><strong>You’re clear.</strong> {{ clearHint }}</template>
 				</p>
 			</div>
-			<div v-if="payload.allowed && (waitingCount || logWork)" class="home-hero__actions">
+			<div v-if="payload.allowed && (waitingCount || logWork || payload.flags?.can_file_expense_claim_for_others)" class="home-hero__actions">
 				<RouterLink v-if="waitingCount" to="/todos" class="hero-btn hero-btn--accent">Review what’s waiting<Icon name="arrow-right" size="sm" /></RouterLink>
+				<RouterLink v-if="payload.flags?.can_file_expense_claim_for_others" :to="{ path: '/expense-claim', query: { for: 'another-employee' } }" class="hero-btn hero-btn--ghost"><Icon name="receipt" size="sm" />File a claim for another employee</RouterLink>
 				<a v-if="logWork" :href="logWork.route" class="hero-btn hero-btn--ghost"><Icon name="clock" size="sm" />Log today’s work</a>
 			</div>
 		</div>

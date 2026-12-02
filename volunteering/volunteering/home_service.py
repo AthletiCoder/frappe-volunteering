@@ -15,6 +15,7 @@ from volunteering.volunteering.employee_advance_controls import (
 	SETTLED_STATUSES,
 	advance_residual_amount,
 )
+from volunteering.volunteering.expense_claim_portal import can_file_expense_claim_for_others
 from volunteering.volunteering.home_access import classify_home_access
 from volunteering.volunteering.home_cutover import home_project_filter, is_home_advance, is_home_project
 from volunteering.volunteering.workspace_setup import get_latest_ngo_event
@@ -63,6 +64,12 @@ def get_home_payload():
 	flags["can_review_projects"] = flags["allowed"] and is_project_manager()
 	flags["show_member_projects"] = _show_member_projects(
 		user, employee, roles, flags["can_review_projects"]
+	)
+	flags["can_file_expense_claim_for_others"] = bool(
+		flags["allowed"]
+		and employee
+		and can_file_expense_claim_for_others()
+		and frappe.db.get_value("Employee", employee, "status") == "Active"
 	)
 	flags["has_team"] = bool(
 		flags["allowed"]
@@ -161,7 +168,7 @@ def get_home_payload():
 			"projects": _project_actions(flags),
 			"accounts": _accounts_actions(user),
 			"organisation": _organisation_actions(),
-			"hr_management": _hr_management_actions() if flags["show_hr_management"] else [],
+			"hr_management": _hr_management_actions(roles) if flags["show_hr_management"] else [],
 			"system_management": (_system_management_actions() if flags["show_system_management"] else []),
 			"purchasing": _purchasing_actions(user, employee),
 			"collaboration": ([{"id": "chat", "label": _("Chat & workspaces"),
@@ -258,7 +265,7 @@ def _member_project_cards(user, employee):
 	return sorted(cards, key=lambda card: card["project_name"].casefold())
 
 
-def _hr_management_actions():
+def _hr_management_actions(roles):
 	actions = [
 		{
 			"id": "manage_employees",
@@ -269,7 +276,18 @@ def _hr_management_actions():
 	]
 	from volunteering.volunteering.hr_policy import is_policy_manager
 	if is_policy_manager(): actions.append({"id": "hr_policy", "label": _("HR policy and leave balances"), "hint": _("Publish dated rules and authorise reasoned adjustments."), "route": "/volunteering/time-leave?view=policy"})
+	if "HR Manager" in roles:
+		actions.append(_expense_claim_limits_action())
 	return actions
+
+
+def _expense_claim_limits_action():
+	return {
+		"id": "expense_approval_limits",
+		"label": _("Expense Claim approval limits"),
+		"hint": _("Set expense approval limits by grade and review past changes."),
+		"route": "/volunteering/expense-approval-limits",
+	}
 
 
 def _system_management_actions():
@@ -376,12 +394,7 @@ def _accounts_actions(user):
 			"hint": _("Save donors, post received donations and issue signed acknowledgement receipts."),
 			"route": "/volunteering/donations",
 		},
-		{
-			"id": "expense_approval_limits",
-			"label": _("Expense Claim approval limits"),
-			"hint": _("Set the individual-claim authority for every employee grade."),
-			"route": "/volunteering/expense-approval-limits",
-		},
+		_expense_claim_limits_action(),
 		{
 			"id": "opening_balances",
 			"label": _("Opening balances"),
@@ -769,7 +782,7 @@ def _approver_inbox(user, employee):
 
 
 def _receipt_review_inbox(reviewer_employee):
-	filters = {"workflow_state": "Pending Receipt Review", "docstatus": 0}
+	filters = {"workflow_state": "Pending Receipt Review", "docstatus": 0, "owner": ["!=", frappe.session.user]}
 	if reviewer_employee:
 		filters["employee"] = ["!=", reviewer_employee]
 	rows = frappe.get_all(

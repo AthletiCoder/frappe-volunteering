@@ -81,6 +81,7 @@
 			<section class="form-card mb-5">
 				<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
 					<Summary label="Employee" :value="selected.employee_name" />
+					<Summary v-if="selected.filed_by" label="Filed by" :value="selected.filed_by" />
 					<Summary label="Project" :value="selected.project_name || selected.project" />
 					<Summary label="Payment source" :value="selected.source" />
 					<Summary label="Workflow" :value="selected.workflow_state" />
@@ -207,6 +208,7 @@
 					<button
 						type="button"
 						class="btn-danger"
+						v-if="selected.approval_flags.can_reject"
 						:disabled="busy"
 						@click="decide('reject')"
 					>
@@ -236,7 +238,7 @@
 			<section v-if="selected.access.classification" class="form-card mb-5">
 				<h2 class="form-title">Accounts classification</h2>
 				<p class="form-hint">
-					The manager has approved these amounts. Allocate every sanctioned item to one
+					Allocate every sanctioned item to one
 					or more Expense Accounts. This submits the claim and posts the expense liability;
 					payment remains a separate later step.
 				</p>
@@ -486,6 +488,7 @@ const classificationValid = computed(
 const approvalMessage = computed(
 	() =>
 		selected.value?.approval_flags?.manager_float_message ||
+		(selected.value?.approval_flags?.approval_conflict ? "Escalate this claim to another reviewer. Your grade’s settings do not allow you to approve it." : "") ||
 		(selected.value?.approval_flags?.strict_budget_messages || []).join(" "),
 );
 
@@ -558,8 +561,8 @@ async function runAction(task, message) {
 	error.value = "";
 	success.value = "";
 	try {
-		await task();
-		success.value = message;
+		const result = await task();
+		success.value = typeof message === "function" ? message(result) : message;
 		await router.push({ path: "/expense-claim-workflow", query: { view: tab.value } });
 		await load();
 	} catch (e) {
@@ -578,7 +581,9 @@ function verifyReceipts() {
 				decision: "verify",
 				notes: review.notes,
 			}),
-		"Receipts verified; the claim is now with its manager.",
+		(result) => result.workflow_state === "Pending Accounts Classification"
+			? "Receipts verified. The claim is now with Accounts for classification."
+			: "Receipts verified; the claim is now with its manager.",
 	);
 }
 function requestCorrection() {

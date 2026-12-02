@@ -9,6 +9,7 @@ from frappe.core.doctype.file.file import File
 from frappe.utils import cint
 
 from volunteering.volunteering import project_workspace as workspace
+from volunteering.volunteering.expense_approval_limits_portal import REVISION_DOCTYPE, can_manage_expense_approval_limits
 
 _writing = ContextVar("project_evidence_write", default=False)
 
@@ -34,6 +35,10 @@ def opening_proof(file):
 	return (frappe.db.get_value("Journal Entry", file.attached_to_name, "user_remark") or "").startswith(MARKER)
 
 
+def approval_limit_proof(file):
+	return file.attached_to_doctype == REVISION_DOCTYPE and bool(file.attached_to_name)
+
+
 def can_read(file, user=None):
 	from volunteering.volunteering.collaboration import file_scoped, can_read_file
 	if file_scoped(file):
@@ -45,6 +50,8 @@ def can_read(file, user=None):
 		return can_read_file(file, user)
 	if opening_proof(file):
 		return can_manage(user)
+	if approval_limit_proof(file):
+		return can_manage_expense_approval_limits(user)
 	if not scoped(file):
 		return True
 	user = user or frappe.session.user
@@ -74,7 +81,7 @@ def has_permission(doc, user=None, ptype=None, **kwargs):
 
 	if scoped_file(doc):
 		return ptype in ("read", "select") and can_read(doc, user)
-	if opening_proof(doc):
+	if opening_proof(doc) or approval_limit_proof(doc):
 		return ptype in ("read", "select", "print") and can_read(doc, user)
 	if scoped(doc):
 		return ptype in ("read", "select", "print") and can_read(doc, user)
@@ -87,6 +94,10 @@ def validate_change(doc, method=None):
 	from volunteering.volunteering.collaboration import validate_file_change
 	validate_file_change(doc, method)
 	previous = doc.get_doc_before_save()
+	if approval_limit_proof(doc) or (previous and approval_limit_proof(previous)):
+		if not (doc.is_new() and doc.flags.approval_limit_attachment and cint(doc.is_private)
+				and can_manage_expense_approval_limits()):
+			frappe.throw(_("Supporting documents are saved with an approval limit change."), frappe.PermissionError)
 	if opening_proof(doc) or (previous and opening_proof(previous)):
 		from volunteering.volunteering.chart_of_accounts_portal import can_manage
 
@@ -114,7 +125,7 @@ class ProjectAwareFile(File):
 		from volunteering.volunteering.employee_bank_accounts import scoped_file
 
 		from volunteering.volunteering.collaboration import file_scoped
-		if (scoped(self) or scoped_file(self) or opening_proof(self) or file_scoped(self)) and not _writing.get() and not can_read(self):
+		if (scoped(self) or scoped_file(self) or opening_proof(self) or approval_limit_proof(self) or file_scoped(self)) and not _writing.get() and not can_read(self):
 			frappe.throw(_("You cannot download this private document."), frappe.PermissionError)
 		return super().get_content(encodings)
 

@@ -126,11 +126,11 @@ def employees_with_grades(grades) -> list[str]:
 	return users
 
 
-def get_fallback_board_approver():
+def get_fallback_board_approver(excluded_users=()):
 	"""Last-resort approver when the reports_to chain runs out."""
 	for grade in (BOARD_OF_DIRECTORS, EXECUTIVE_BOARD):
 		for user in employees_with_grades([grade]):
-			if frappe.db.get_value("User", user, "enabled"):
+			if user not in excluded_users and frappe.db.get_value("User", user, "enabled"):
 				return user
 
 	for role in (
@@ -144,7 +144,7 @@ def get_fallback_board_approver():
 			filters={"role": role, "parenttype": "User", "parent": ["!=", "Guest"]},
 			pluck="parent",
 		):
-			if frappe.db.get_value("User", user, "enabled"):
+			if user not in excluded_users and frappe.db.get_value("User", user, "enabled"):
 				return user
 	return None
 
