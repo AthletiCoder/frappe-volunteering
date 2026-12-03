@@ -220,9 +220,7 @@ ACCOUNTING_CUSTOM_FIELDS = {
 			"fieldtype": "Small Text",
 			"insert_after": "emergency_reason",
 			"depends_on": _VENDOR_REASON_DEPENDS,
-			"description": (
-				"Required when reimbursing above the vendor payment threshold without using a Purchase Order."
-			),
+			"description": "Historical reason for a reimbursement exception.",
 		},
 		{
 			"fieldname": "reimbursement_section",
@@ -435,6 +433,12 @@ ACCOUNTING_CUSTOM_FIELDS = {
 	],
 	"Purchase Order": [
 		{
+			"fieldname": "home_purchase_supplier_details",
+			"label": "Supplier proposed in Home",
+			"fieldtype": "Code", "options": "JSON", "insert_after": "supplier",
+			"hidden": 1, "read_only": 1, "no_copy": 1,
+		},
+		{
 			"fieldname": "party_account_currency",
 			"label": "Supplier account currency",
 			"fieldtype": "Link", "options": "Currency",
@@ -473,6 +477,13 @@ ACCOUNTING_CUSTOM_FIELDS = {
 			"fieldtype": "HTML",
 			"insert_after": "spend_guide_section",
 			"options": _SPEND_GUIDE_HTML,
+		},
+	],
+	"Supplier": [
+		{
+			"fieldname": "home_purchase_supplier_pan",
+			"label": "Supplier PAN", "fieldtype": "Data", "insert_after": "tax_id",
+			"hidden": 1, "read_only": 1, "search_index": 1,
 		},
 	],
 	"Purchase Invoice": [
@@ -676,7 +687,14 @@ for _doctype in ("Purchase Receipt", "Purchase Invoice", "Payment Entry"):
 		"fieldtype": "Data", "unique": 1, "read_only": 1, "hidden": 1, "no_copy": 1,
 	})
 
+for _doctype in ("Purchase Order Item", "Purchase Receipt Item", "Purchase Invoice Item"):
+	ACCOUNTING_CUSTOM_FIELDS.setdefault(_doctype, []).append({
+		"fieldname": "home_purchase_item_reference", "label": "Requested item code",
+		"fieldtype": "Data", "length": 100, "insert_after": "description", "read_only": 1,
+	})
+
 for _field in ACCOUNTING_CUSTOM_FIELDS["Expense Claim"]:
 	if _field.get("fieldname") == "budget_section":
 		_field["insert_after"] = "vendor_override_reason"
-		break
+	if _field.get("fieldname") == "is_emergency":
+		_field["hidden"] = 1

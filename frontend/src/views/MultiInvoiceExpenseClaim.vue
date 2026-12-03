@@ -78,17 +78,6 @@
 				<p v-if="form.reimbursement_source === 'MANAGER_ADVANCE'" class="mt-3 text-sm text-muted">Currently available from {{ defaults.manager_advance.manager_name }}: {{ money(defaults.manager_advance.maximum_available) }}.</p>
 			</section>
 
-			<section class="form-card">
-				<label class="flex items-start gap-3 cursor-pointer">
-					<input v-model="form.is_emergency" type="checkbox" class="mt-1" />
-					<span><strong class="block">These were emergency expenses</strong><span class="block text-sm text-muted">This does not bypass receipt review or approval.</span></span>
-				</label>
-				<div v-if="form.is_emergency" class="grid gap-4 sm:grid-cols-2 mt-4">
-					<label class="field-label">Emergency date *<input v-model="form.emergency_date" type="date" :max="defaults.expense_date" required class="field-input" /></label>
-					<label class="field-label sm:col-span-2">Why was prior approval unavailable? *<textarea v-model.trim="form.emergency_reason" required maxlength="500" rows="3" class="field-input"></textarea></label>
-				</div>
-			</section>
-
 			<div class="flex flex-wrap items-end justify-between gap-3">
 				<div><h2 class="step-title !mb-0"><span class="step-num" :class="{ 'step-num--done': total > 0 }" aria-hidden="true">3</span>Invoices</h2><p class="text-sm text-muted mt-1">One date and one private receipt per invoice; add the billed items below it.</p></div>
 				<button type="button" class="btn-secondary" :disabled="form.invoices.length >= 10" @click="addInvoice">+ Add invoice</button>
@@ -113,7 +102,7 @@
 						<div class="flex items-center justify-between mb-3"><strong>Item {{ itemIndex + 1 }}</strong><button v-if="invoice.items.length > 1" type="button" class="text-sm text-bad" @click="invoice.items.splice(itemIndex, 1)">Remove</button></div>
 						<div class="grid gap-4 sm:grid-cols-2">
 							<SearchSelect v-model="item.account" :options="accountOptions" :disabled="!form.project || loadingAccounts" label="Project expense category *" placeholder="Type to find a category" required />
-							<label class="field-label">Amount ({{ defaults.currency }}) *<input v-model.number="item.amount" type="number" min="0.01" max="999999999" step="0.01" required class="field-input" /></label>
+							<label class="field-label">Amount ({{ defaults.currency }}) *<input v-model.number="item.amount" type="number" min="0.01" step="0.01" required class="field-input" /></label>
 							<label class="field-label sm:col-span-2">Description and business purpose *<textarea v-model.trim="item.description" maxlength="1000" rows="2" required class="field-input"></textarea></label>
 						</div>
 					</div>
@@ -161,7 +150,7 @@ let key = 0;
 const defaults = ref({ employee_name: "", currency: "INR", expense_date: "", projects: [], own_advances: [], manager_advance: {}, approver: {} });
 const blankItem = () => ({ key: ++key, account: "", description: "", amount: null });
 const blankInvoice = () => ({ key: ++key, invoice_date: defaults.value.expense_date || "", invoice_number: "", supplier_name: "", receipt_filename: "", receipt_content: "", items: [blankItem()] });
-const form = reactive({ claimant: "", project: "", reimbursement_source: "PERSONAL", employee_advance: "", is_emergency: false, emergency_date: "", emergency_reason: "", invoices: [blankInvoice(), blankInvoice()] });
+const form = reactive({ claimant: "", project: "", reimbursement_source: "PERSONAL", employee_advance: "", invoices: [blankInvoice(), blankInvoice()] });
 const accountOptions = ref([]);
 const loading = ref(true);
 const loadingAccounts = ref(false);
@@ -199,7 +188,6 @@ onMounted(async () => {
 	try {
 		defaults.value = await call(`${API}get_expense_claim_form`);
 		form.invoices.forEach((invoice) => { invoice.invoice_date = defaults.value.expense_date; });
-		form.emergency_date = defaults.value.expense_date;
 		const requested = String(route.query.project || "");
 		if (defaults.value.projects.some((project) => project.value === requested)) form.project = requested;
 		else if (defaults.value.projects.length === 1) form.project = defaults.value.projects[0].value;
@@ -232,7 +220,6 @@ async function changeClaimant(claimant) {
 		defaults.value = options;
 		Object.assign(form, {
 			claimant, reimbursement_source: "PERSONAL", employee_advance: "",
-			is_emergency: false, emergency_date: options.expense_date, emergency_reason: "",
 			project: options.projects.length === 1 ? options.projects[0].value : "",
 			invoices: [blankInvoice(), blankInvoice()],
 		});

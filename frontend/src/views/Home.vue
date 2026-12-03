@@ -67,6 +67,7 @@
 									<RouterLink to="/invoice-generator" class="project-action"><Icon name="invoice" size="sm" class="project-action__icon" />Prepare an invoice</RouterLink>
 									<RouterLink v-if="project.can_place_purchase_order !== false" :to="{ path: '/vendor-purchases', query: { new: '1', project: project.name } }" class="project-action"><Icon name="vendor" size="sm" class="project-action__icon" />Place purchase order</RouterLink>
 									<button v-else type="button" class="project-action" disabled title="Your current approval grade cannot raise purchase orders."><Icon name="vendor" size="sm" class="project-action__icon" />Place purchase order</button>
+									<RouterLink v-if="purchaseLinks[project.name]" :to="purchaseLinks[project.name]" class="project-action"><Icon name="document-history" size="sm" class="project-action__icon" />View purchase orders</RouterLink>
 								</div>
 								<p v-if="project.can_request_advance && !project.can_submit_expense" class="mt-3 text-xs text-muted">Expense claims will be available when the project has an approved expense category.</p>
 							</div>
@@ -141,7 +142,7 @@
 import { computed, onMounted, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { homePayload, loadHomePayload } from "../lib/home";
-import { homeFocus } from "../lib/workspaceNavigation";
+import { homeFocus, projectPurchaseLinks } from "../lib/workspaceNavigation";
 import ActionGrid from "../components/ActionGrid.vue";
 import Avatar from "../components/Avatar.vue";
 import Icon from "../components/Icon.vue";
@@ -153,6 +154,9 @@ const error = ref("");
 const payload = computed(() => homePayload.value);
 const focus = computed(() => homeFocus(payload.value));
 const showProjects = computed(() => Boolean(payload.value?.flags?.show_member_projects));
+const purchaseLinks = computed(() => Object.fromEntries((payload.value?.member_projects || []).map((project) =>
+	[project.name, projectPurchaseLinks(payload.value, project.name)[0]?.to],
+)));
 const hasShortcuts = computed(() => Boolean(focus.value.roleActions.length || focus.value.projectActions.length || focus.value.personalActions.length));
 function projectDate(value) {
 	const date = new Date(`${String(value).slice(0, 10)}T00:00:00`);

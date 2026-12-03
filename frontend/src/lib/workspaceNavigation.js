@@ -26,6 +26,18 @@ function addGroup(items, id, label, icon, children) {
 	if (unique.length) items.push({ id, label, icon, children: unique });
 }
 
+export function projectPurchaseLinks(payload, project) {
+	const actions = payload?.actions?.purchasing || [];
+	return ["approved_purchases", "purchase_approvals", "my_purchase_requests"].flatMap((id) => {
+		const action = actions.find((entry) => entry.id === id && entry.route);
+		if (!action) return [];
+		return [{
+			label: action.label,
+			to: { path: action.route.replace(/^\/volunteering/, ""), query: { project } },
+		}];
+	});
+}
+
 // Intent first: the places people go every day sit at the top; role
 // workspaces follow; the full module catalogue stays one click away under
 // "Browse everything" so every permitted action remains in the sidebar.

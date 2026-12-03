@@ -79,12 +79,12 @@
    "label": "Spend Rules"
   },
   {
-   "default": "5000",
-   "description": "Above this amount, prefer Purchase Order / vendor payment. Reimbursement may continue with a reason.",
+   "description": "Legacy setting retained for historical records.",
    "fieldname": "vendor_payment_threshold",
    "fieldtype": "Currency",
+   "hidden": 1,
    "label": "Vendor Payment Threshold",
-   "reqd": 1
+   "read_only": 1
   },
   {
    "default": "2000",
@@ -126,11 +126,12 @@
    "options": "Project"
   },
   {
-   "default": "0",
-   "description": "Optional. When > 0, Expense Claims for an employee in a calendar month cannot exceed this total (0 = disabled). Expense Claim = reimbursement for money you already paid.",
+   "description": "Legacy setting retained for historical records.",
    "fieldname": "monthly_reimbursement_cap",
    "fieldtype": "Currency",
-   "label": "Monthly Reimbursement Cap (per employee)"
+   "hidden": 1,
+   "label": "Monthly Reimbursement Cap (per employee)",
+   "read_only": 1
   },
   {
    "fieldname": "budget_section",
@@ -219,7 +220,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-08-13 12:00:00",
+ "modified": "2026-12-02 20:30:00",
  "modified_by": "Administrator",
  "module": "Volunteering",
  "name": "Volunteering Accounting Settings",

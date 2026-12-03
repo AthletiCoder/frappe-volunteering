@@ -8,8 +8,23 @@
 		</PageHeader>
 		<p v-if="error" class="notice error" role="alert">{{ error }}</p>
 		<p v-if="message" class="notice success" role="status">{{ message }}</p>
+		<ul v-if="budgetWarnings.length" class="notice border-warn bg-warn-soft text-ink space-y-1" aria-label="Budget warnings">
+			<li v-for="warning in budgetWarnings" :key="warning">{{ warning }}</li>
+		</ul>
 		<p v-if="loading" class="text-muted" role="status">Loading purchases…</p>
 		<template v-if="workspace && !loading">
+			<section v-if="workspace.project_name && !order && !editing" class="panel space-y-3" aria-label="Project filter">
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<h2 class="font-semibold text-ink">{{ workspace.project_name }}</h2>
+					<RouterLink :to="pageInfo.path" class="text-sm font-medium text-accent underline">Clear project filter</RouterLink>
+				</div>
+				<nav v-if="projectViews.length > 1" aria-label="Purchasing views for this project" class="flex flex-wrap gap-2">
+					<RouterLink v-for="view in projectViews" :key="view.to.path" :to="view.to"
+						:class="view.to.path === pageInfo.path ? 'btn-primary' : 'btn-secondary'">
+						{{ view.label }}
+					</RouterLink>
+				</nav>
+			</section>
 			<section v-if="workspaceView === 'accounts' && !workspace.advance_setup?.ready && workspace.capabilities.accounts" class="notice setup">
 				<div><strong>Supplier advance accounting</strong><p class="mt-1">Enable the Vendor Advances asset ledger to track payments made before a supplier’s bill arrives.</p></div>
 				<button v-if="workspace.advance_setup?.can_configure" class="btn-secondary mt-3" :disabled="saving" @click="enableAdvances">Enable supplier advances</button>
@@ -42,21 +57,41 @@
 
 			<form v-if="editing" class="form-layout" @submit.prevent="saveOrder(true)">
 				<div class="min-w-0 space-y-5">
-				<section class="panel"><h2 class="step-title !mb-0"><span class="step-num" :class="{ 'step-num--done': form.supplier && form.project }" aria-hidden="true">1</span>Supplier and project</h2><div class="fields mt-5">
-					<SearchSelect v-model="form.supplier" label="Supplier *" :options="supplierOptions" placeholder="Find a registered supplier" empty-text="No matching supplier. An Accounts Manager can register one below." selection-error="Choose a registered supplier." :required="true" />
-					<SearchSelect v-model="form.project" label="Project *" :options="workspace.projects" placeholder="Choose an active project" empty-text="No eligible active project is available." selection-error="Choose a project from the list." :required="true" />
+				<section class="panel">
+				<h2 class="step-title !mb-0"><span class="step-num" :class="{ 'step-num--done': supplierLabel && form.project }" aria-hidden="true">1</span>Supplier and project</h2>
+				<div class="mt-5">
+					<div class="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Choose how to enter the supplier">
+						<button type="button" :class="supplierMode === 'existing' ? 'btn-primary' : 'btn-secondary'" :aria-pressed="supplierMode === 'existing'" @click="supplierMode = 'existing'">Existing supplier</button>
+						<button type="button" :class="supplierMode === 'new' ? 'btn-primary' : 'btn-secondary'" :aria-pressed="supplierMode === 'new'" @click="supplierMode = 'new'">Add new supplier</button>
+					</div>
+					<SearchSelect v-if="supplierMode === 'existing'" v-model="form.supplier" label="Supplier *" :options="supplierOptions" placeholder="Search by supplier name" empty-text="No supplier found. Choose Add new supplier." selection-error="Choose a registered supplier." :required="true" />
+					<div v-else class="item-card">
+						<PurchaseSupplierFields :details="form.supplier_details">
+							<div v-if="supplierMatches.length" class="notice setup sm:col-span-2" role="status">
+								<p class="font-medium">A supplier with this PAN is already registered.</p>
+								<button v-for="match in supplierMatches" :key="match.name" type="button" class="btn-secondary mt-2 mr-2" @click="useSupplier(match)">Use {{ match.supplier_name }}</button>
+							</div>
+						</PurchaseSupplierFields>
+						<p class="field-help">The new supplier will be saved for future orders once this purchase is approved.</p>
+					</div>
+				</div>
+				<div class="fields mt-5">
+					<SearchSelect v-model="form.project" class="sm:col-span-2" label="Project *" :options="workspace.projects" placeholder="Choose an active project" empty-text="No eligible active project is available." selection-error="Choose a project from the list." :required="true" />
 					<label class="field-label">Order date *<input v-model="form.transaction_date" class="field-input" type="date" :max="workspace.today" required /></label>
 					<label class="field-label">Expected delivery *<input v-model="form.schedule_date" class="field-input" type="date" required /></label>
 					<label class="field-label sm:col-span-2">Purpose and order instructions<textarea v-model="form.terms" class="field-input" rows="3" placeholder="What is being purchased, where it should be delivered, and any agreed terms." /></label>
 				</div></section>
-				<section class="panel space-y-5"><div class="flex items-center justify-between gap-3"><h2 class="step-title !mb-0"><span class="step-num" :class="{ 'step-num--done': itemsTotal > 0 }" aria-hidden="true">2</span>Items to purchase</h2><button type="button" class="btn-secondary" @click="form.items.push(blankItem())">+ Add item</button></div>
-					<article v-for="(item, index) in form.items" :key="index" class="item-card space-y-4">
+				<section class="panel space-y-5"><div class="flex items-center justify-between gap-3"><h2 class="step-title !mb-0"><span class="step-num" :class="{ 'step-num--done': itemsTotal > 0 }" aria-hidden="true">2</span>Items to purchase</h2><button type="button" class="btn-secondary" :disabled="form.items.length >= 50" @click="form.items.push(blankItem())">+ Add item</button></div>
+					<article v-for="(item, index) in form.items" :key="item.key" class="item-card space-y-4">
 						<div class="flex items-center justify-between"><strong class="flex items-center gap-2.5"><span class="item-badge" aria-hidden="true">{{ index + 1 }}</span>Item {{ index + 1 }}</strong><button v-if="form.items.length > 1" type="button" class="text-sm text-bad" @click="form.items.splice(index, 1)">Remove item</button></div>
-						<div class="fields"><SearchSelect v-model="item.item_code" label="Purchase item *" :options="itemOptions" placeholder="Search materials or services" empty-text="No matching item. An Accounts Manager can add one below." selection-error="Choose a purchase item from the list." :required="true" />
-							<label class="field-label">Description<input v-model="item.description" class="field-input" placeholder="Specification or description" /></label>
-							<label class="field-label">Quantity *<input v-model.number="item.qty" class="field-input" type="number" min="0.001" step="any" required /><small class="field-help">Unit: {{ itemMaster(item.item_code)?.stock_uom || 'Select an item' }}</small></label>
+						<div class="fields">
+							<p v-if="item.item_code" class="sm:col-span-2 font-medium">{{ item.item_name }} <span class="text-sm text-muted">· {{ item.uom }}</span></p>
+							<label class="field-label sm:col-span-2">{{ item.item_code ? 'Item description' : 'Item description *' }}<textarea v-model.trim="item.description" class="field-input" rows="2" :required="!item.item_code" maxlength="500" placeholder="e.g. Woollen blankets, single size" /></label>
+							<label class="field-label">Item code (optional)<input v-model.trim="item.item_reference" class="field-input" maxlength="100" placeholder="e.g. WB-450" /></label>
+							<label class="field-label">Quantity *<input v-model.number="item.qty" class="field-input" type="number" min="0.001" step="any" required /></label>
+							<label v-if="!item.item_code" class="field-label">Unit *<select v-model="item.uom" class="field-input" required><option value="">Choose a unit</option><option v-for="unit in workspace.uoms" :key="unit" :value="unit">{{ unit }}</option></select></label>
 							<label class="field-label">{{ legacyTaxes ? 'Unit rate (INR) *' : 'Unit price including taxes (INR) *' }}<input v-model.number="item.rate" class="field-input" type="number" min="0.01" step="0.01" required /></label>
-							<SearchSelect v-if="itemMaster(item.item_code)?.is_stock_item" v-model="item.warehouse" label="Receiving warehouse *" :options="warehouseOptions" placeholder="Choose a warehouse" empty-text="No eligible receiving warehouse is configured." selection-error="Choose a receiving warehouse." :required="true" />
+							<SearchSelect v-if="item.is_stock_item" v-model="item.warehouse" label="Receiving warehouse *" :options="warehouseOptions" placeholder="Choose a warehouse" empty-text="No eligible receiving warehouse is configured." selection-error="Choose a receiving warehouse." :required="true" />
 						</div><p class="text-right font-semibold">{{ money(Number(item.qty || 0) * Number(item.rate || 0)) }}</p>
 					</article>
 					<div class="total"><span>{{ legacyTaxes ? 'Items total before existing taxes' : 'Total including taxes' }}</span><strong>{{ money(itemsTotal) }}</strong></div>
@@ -69,12 +104,12 @@
 						<p class="eyebrow">{{ legacyTaxes ? 'Items total' : 'Order total' }}</p>
 						<p class="summary-total">{{ money(itemsTotal) }}</p>
 						<dl class="summary-list">
-							<div><dt>Supplier</dt><dd>{{ supplierOptions.find(row => row.value === form.supplier)?.label || 'Not chosen' }}</dd></div>
+							<div><dt>Supplier</dt><dd>{{ supplierLabel || 'Not chosen' }}</dd></div>
 							<div><dt>Project</dt><dd>{{ (workspace.projects || []).find(row => row.value === form.project)?.label || 'Not chosen' }}</dd></div>
 							<div><dt>Items</dt><dd>{{ form.items.length }}</dd></div>
 							<div><dt>Delivery</dt><dd>{{ form.schedule_date ? dateLabel(form.schedule_date) : '—' }}</dd></div>
 						</dl>
-						<div class="mt-4 flex flex-col-reverse gap-2"><button type="button" class="btn-secondary min-h-11 w-full" :disabled="saving" @click="saveOrder(false)">Save draft</button><button type="submit" class="btn-primary min-h-11 w-full" :disabled="saving">{{ saving ? 'Saving…' : 'Submit purchase for approval' }}</button></div>
+						<div class="mt-4 flex flex-col-reverse gap-2"><button type="button" class="btn-secondary min-h-11 w-full" :disabled="saving || supplierMatches.length > 0" @click="saveOrder(false)">Save draft</button><button type="submit" class="btn-primary min-h-11 w-full" :disabled="saving || supplierMatches.length > 0">{{ saving ? 'Saving…' : 'Submit purchase for approval' }}</button></div>
 					</section>
 					<section class="summary-card">
 						<p class="text-sm font-semibold text-ink">What happens next</p>
@@ -100,13 +135,20 @@
 				<section class="panel space-y-5">
 					<div class="flex flex-wrap justify-between gap-3"><h2 class="section-title">Order and delivery</h2><span class="status-pill">{{ order.status }}</span></div>
 					<div class="fields text-sm"><p><span class="text-muted">Ordered:</span> {{ dateLabel(order.transaction_date) }}</p><p><span class="text-muted">Expected:</span> {{ dateLabel(order.schedule_date) }}</p><p><span class="text-muted">Requested by:</span> {{ order.owner }}</p><p><span class="text-muted">Assigned approver:</span> {{ order.pending_approver || '—' }}</p></div>
-					<div v-for="item in order.items" :key="item.name" class="item-card"><div class="flex flex-wrap justify-between gap-3"><div><strong>{{ item.item_name }}</strong><p class="mt-1 text-sm text-muted" v-text="plain(item.description)" /></div><strong>{{ money(item.amount) }}</strong></div><p class="mt-3 text-sm">{{ item.qty }} {{ item.uom }} × {{ money(item.rate) }} · {{ item.received_qty || 0 }} received</p></div>
+					<div v-if="order.supplier_details" class="item-card space-y-2">
+						<h3 class="font-semibold">New supplier details</h3>
+						<p class="break-words">{{ order.supplier_details.name }}</p>
+						<p class="whitespace-pre-wrap break-words text-sm">{{ order.supplier_details.address }}</p>
+						<p class="text-sm">Phone {{ order.supplier_details.phone }} · PAN {{ order.supplier_details.pan }}</p>
+						<p v-if="order.supplier_details.gstin" class="text-sm">GSTIN {{ order.supplier_details.gstin }}</p>
+					</div>
+					<div v-for="item in order.items" :key="item.name" class="item-card"><div class="flex flex-wrap justify-between gap-3"><div class="min-w-0 break-words"><strong>{{ lineLabel(item) }}</strong><p v-if="!item.custom_item" class="mt-1 text-sm text-muted" v-text="plain(item.description)" /></div><strong>{{ money(item.amount) }}</strong></div><p class="mt-3 text-sm">{{ item.qty }} {{ item.uom }} × {{ money(item.rate) }} · {{ item.received_qty || 0 }} received</p></div>
 					<p v-if="order.terms" class="whitespace-pre-wrap text-sm text-muted">{{ plain(order.terms) }}</p>
 					<div class="total"><span>{{ legacyTaxes ? `Existing taxes ${money(order.tax_amount)}` : 'Total including taxes' }}</span><strong>{{ money(order.grand_total) }}</strong></div>
 					<div class="flex flex-wrap gap-3">
 						<button v-if="workspaceView === 'requests' && order.actions.edit" class="btn-secondary" @click="editOrder">Edit order</button>
 						<button v-if="workspaceView !== 'approvals' && order.actions.receive" class="btn-primary" @click="startReceive">Record goods received</button>
-						<button v-if="workspaceView === 'accounts' && order.actions.invoice" class="btn-primary" @click="startInvoice">Record supplier bill</button>
+						<button v-if="workspaceView === 'accounts' && order.actions.invoice" class="btn-primary" @click="startInvoice">Authorise supplier bill</button>
 						<button v-if="workspaceView === 'accounts' && order.actions.pay && canPayAdvance" class="btn-secondary" @click="startPayment('')">Record supplier advance</button>
 						<button v-if="workspaceView === 'accounts' && order.actions.pay && totalOutstanding > 0" class="btn-primary" @click="startPayment(order.invoices.find(row => Number(row.outstanding_amount) > 0).name)">Record bill payment</button>
 					</div>
@@ -121,8 +163,8 @@
 				</form>
 
 				<form v-if="action === 'invoice'" class="panel space-y-5" @submit.prevent="recordBill">
-					<div class="flex items-center justify-between"><h2 class="section-title">Supplier bill and account allocation</h2><button type="button" class="text-sm text-muted" @click="action = ''">Close</button></div>
-					<p class="field-help">Record the full bill for this delivery. Advances paid against this order are applied automatically. The bill date determines the expense accounting date.</p>
+					<div class="flex items-center justify-between"><h2 class="section-title">Authorise bill for payment</h2><button type="button" class="text-sm text-muted" @click="action = ''">Close</button></div>
+					<p class="field-help">Choose an expense account for each line and post the bill using its invoice date. Any advance on this order will be applied. Record the remaining payment after the transfer.</p>
 					<label class="field-label">Goods receipt *<select v-model="bill.receipt" class="field-input" required @change="chooseReceipt"><option value="">Choose a delivery</option><option v-for="receipt in unbilledReceipts" :key="receipt.name" :value="receipt.name">{{ receipt.name }} · {{ dateLabel(receipt.posting_date) }}</option></select></label>
 					<div class="fields"><label class="field-label">Supplier invoice number *<input v-model="bill.bill_no" class="field-input" required maxlength="140" /></label><label class="field-label">Invoice date *<input v-model="bill.bill_date" class="field-input" type="date" :max="workspace.today" required /></label><label class="field-label">Payment due date *<input v-model="bill.due_date" class="field-input" type="date" required /></label></div>
 					<div v-for="row in bill.items" :key="row.receipt_item" class="item-card"><div class="flex flex-wrap justify-between gap-3"><strong>{{ row.label }}</strong><strong>{{ money(row.amount) }}</strong></div><p class="mt-2 text-sm text-muted">{{ row.qty }} × {{ money(row.rate) }}</p><SearchSelect v-model="row.expense_account" class="mt-4" label="Expense ledger *" :options="expenseOptions" :required="true" /></div>
@@ -142,7 +184,8 @@
 					<div class="total"><span>Full bill total for this delivery</span><strong>{{ money(order.receipts.find(row => row.name === bill.receipt)?.grand_total) }}</strong></div>
 					<p class="field-help">Unused advance available from this order: {{ money(Math.max(0, Number(order.advance_paid || 0) - totalApplied)) }}</p>
 					<label class="field-label">Supplier bill *<input type="file" class="upload" accept=".pdf,.png,.jpg,.jpeg" required @change="pickFile($event, 'invoice')" /></label>
-					<div class="action-bar"><button class="btn-primary" :disabled="saving || (bill.record_tax_breakup && !!billTaxSummary.error)">{{ saving ? 'Posting…' : 'Post supplier bill and apply advances' }}</button></div>
+					<label v-if="order.can_override_bill_budget" class="field-label">Budget override reason (if needed)<textarea v-model.trim="bill.budget_override_reason" class="field-input" rows="2" maxlength="1000" /></label>
+					<div class="action-bar"><button class="btn-primary" :disabled="saving || (bill.record_tax_breakup && !!billTaxSummary.error)">{{ saving ? 'Posting…' : 'Authorise and post bill' }}</button></div>
 				</form>
 
 				<form v-if="action === 'payment'" class="panel space-y-5" @submit.prevent="payVendor">
@@ -158,7 +201,7 @@
 					<div class="action-bar"><button class="btn-primary" :disabled="saving || !paymentConfirmed">{{ saving ? 'Recording…' : 'Record payment' }}</button></div>
 				</form>
 
-				<section v-if="order.receipts.length" class="panel space-y-4"><h2 class="section-title">Delivery history</h2><article v-for="receipt in order.receipts" :key="receipt.name" class="item-card"><strong>{{ receipt.name }}</strong><p class="mt-1 text-sm text-muted">{{ dateLabel(receipt.posting_date) }}</p><p v-for="item in receipt.items" :key="item.name" class="mt-2 text-sm">{{ item.item_name }} · {{ item.qty }} received</p></article></section>
+				<section v-if="order.receipts.length" class="panel space-y-4"><h2 class="section-title">Delivery history</h2><article v-for="receipt in order.receipts" :key="receipt.name" class="item-card"><strong>{{ receipt.name }}</strong><p class="mt-1 text-sm text-muted">{{ dateLabel(receipt.posting_date) }}</p><p v-for="item in receipt.items" :key="item.name" class="mt-2 text-sm">{{ lineLabel(item) }} · {{ item.qty }} {{ item.uom }} received</p></article></section>
 				<section v-if="order.invoices.length" class="panel space-y-4"><h2 class="section-title">Supplier bills</h2><article v-for="invoice in order.invoices" :key="invoice.name" class="item-card"><div class="flex flex-wrap justify-between gap-3"><div><strong>{{ invoice.bill_no }}</strong><p class="mt-1 text-sm text-muted">{{ invoice.name }} · {{ dateLabel(invoice.bill_date) }}</p></div><strong>{{ money(invoice.grand_total) }}</strong></div><div class="mt-4 fields text-sm"><p>Advance applied: {{ money(invoice.total_advance) }}</p><p>Still payable: <strong>{{ money(invoice.outstanding_amount) }}</strong></p></div>
 					<details v-if="workspace.capabilities.accounts && invoice.tax_breakup" class="mt-5 rounded-xl border border-line bg-surface p-4"><summary class="cursor-pointer text-sm font-semibold">Included tax breakup — Accounts record</summary><p class="field-help">{{ invoice.tax_breakup.treatment }}. No GST credit is claimed.</p><div v-for="(row, index) in invoice.tax_breakup.items" :key="index" class="mt-4 space-y-2 border-t border-line pt-4 text-sm"><strong>{{ row.item_name }}</strong><div class="fields"><p>Value before taxes: {{ money(row.base_amount) }}</p><p>Tax-inclusive cost: {{ money(row.gross_amount) }}</p><p v-for="field in purchaseTaxFields" :key="field.key">{{ field.label }}: {{ money(row[field.key]) }}</p></div></div><p class="field-help">Recorded by {{ invoice.tax_breakup.recorded_by }} · {{ dateLabel(invoice.tax_breakup.recorded_on) }}</p></details>
 				</article></section>
@@ -168,7 +211,13 @@
 				<section v-if="workspaceView === 'approvals' && order.actions.review" class="panel space-y-5"><h2 class="section-title">Review purchase order</h2><p class="field-help">{{ order.actions.approval_flags.can_approve ? 'This order is within your current approval authority.' : 'A higher authority is required for approval.' }}</p><label class="field-label">Review notes<textarea v-model="reviewNote" class="field-input" rows="3" /></label><div class="action-bar"><button v-if="order.actions.transitions.includes('Reject')" class="btn-secondary" :disabled="saving" @click="review('Reject')">Reject order</button><button v-if="order.actions.approval_flags.can_escalate" class="btn-secondary" :disabled="saving" @click="review('Escalate')">Escalate</button><button v-if="order.actions.transitions.includes('Approve')" class="btn-primary" :disabled="saving" @click="review('Approve')">Approve purchase order</button></div></section>
 			</template>
 
-			<details v-if="workspaceView === 'accounts' && workspace.capabilities.manage_suppliers && !order" class="panel"><summary class="cursor-pointer font-semibold">Add a supplier or purchase item</summary><div class="mt-5 fields items-start"><form class="space-y-4" @submit.prevent="createMaster('supplier')"><h2 class="section-title">Register a supplier</h2><label v-for="field in ['name', 'phone', 'address', 'pan', 'gstin']" :key="field" class="field-label">{{ { name: 'Supplier name *', phone: 'Phone *', address: 'Address *', pan: 'PAN *', gstin: 'GSTIN (if registered)' }[field] }}<input v-model="supplier[field]" class="field-input" :required="field !== 'gstin'" /></label><button class="btn-secondary" :disabled="saving">Save supplier</button></form><form class="space-y-4" @submit.prevent="createMaster('item')"><h2 class="section-title">Add a consumption or service item</h2><p class="field-help">For materials consumed by the project or services purchased.</p><label class="field-label">Item name *<input v-model="masterItem.name" class="field-input" required /></label><SearchSelect v-model="masterItem.uom" label="Unit of measure *" :options="(workspace.uoms || []).map(value => ({ value, label: value }))" :required="true" /><button class="btn-secondary" :disabled="saving">Save purchase item</button></form></div></details>
+			<details v-if="workspaceView === 'accounts' && workspace.capabilities.manage_suppliers && !order" class="panel">
+				<summary class="cursor-pointer font-semibold">Register a supplier</summary>
+				<form class="mt-5 max-w-2xl space-y-4" @submit.prevent="createSupplier">
+					<PurchaseSupplierFields :details="supplier" />
+					<button class="btn-secondary" :disabled="saving">Save supplier</button>
+				</form>
+			</details>
 		</template>
 	</div>
 </template>
@@ -182,8 +231,10 @@ import ProgressTracker from "../components/ProgressTracker.vue";
 import { purchaseSteps } from "../lib/requestProgress.js";
 import Icon from '../components/Icon.vue';
 import SearchSelect from '../components/SearchSelect.vue';
+import PurchaseSupplierFields from '../components/PurchaseSupplierFields.vue';
 import { call } from '../lib/frappe';
-import { loadHomePayload } from '../lib/home';
+import { homePayload, loadHomePayload } from '../lib/home';
+import { projectPurchaseLinks } from '../lib/workspaceNavigation';
 import { purchaseTaxFields, purchaseTaxSummary } from '../lib/purchaseTaxBreakup';
 
 const props = defineProps({ workspaceView: { type: String, default: 'requests' } });
@@ -196,19 +247,23 @@ const pageInfo = computed(() => ({
 }[props.workspaceView]));
 const workspace = ref(null), order = ref(null), loading = ref(true), saving = ref(false);
 const error = ref(''), message = ref(''), editing = ref(false), action = ref(''), filter = ref(''), search = ref(''), reviewNote = ref('');
+const budgetWarnings = ref([]);
+const projectFilter = computed(() => typeof route.query.project === 'string' ? route.query.project : '');
+const projectViews = computed(() => projectPurchaseLinks(homePayload.value, projectFilter.value));
 const key = () => uid();
-const blankItem = () => ({ item_code: '', description: '', qty: 1, rate: '', warehouse: '', expense_account: '' });
-const blankOrder = () => ({ request_key: key(), supplier: '', project: '', transaction_date: workspace.value?.today || '', schedule_date: workspace.value?.today || '', terms: '', items: [blankItem()] });
+const blankSupplier = () => ({ name: '', phone: '', address: '', pan: '', gstin: '' });
+const blankItem = () => ({ key: key(), item_code: '', item_reference: '', description: '', uom: 'Nos', qty: 1, rate: '', warehouse: '' });
+const blankOrder = () => ({ request_key: key(), supplier: '', supplier_details: blankSupplier(), project: '', transaction_date: workspace.value?.today || '', schedule_date: workspace.value?.today || '', terms: '', items: [blankItem()] });
 const form = reactive(blankOrder()), delivery = reactive({}), bill = reactive({}), payment = reactive({});
 const proofs = reactive({ order: null, receive: null, invoice: null });
 const paymentConfirmed = ref(false);
-const supplier = reactive({ name: '', phone: '', address: '', pan: '', gstin: '' }), masterItem = reactive({ name: '', uom: 'Nos' });
+const supplier = reactive(blankSupplier());
+const supplierMode = ref('existing'), supplierMatches = ref([]);
 const supplierOptions = computed(() => (workspace.value?.suppliers || []).map(row => ({ value: row.name, label: row.supplier_name })));
-const itemOptions = computed(() => (workspace.value?.items || []).map(row => ({ value: row.name, label: row.item_name, description: `${row.stock_uom} · ${row.is_stock_item ? 'Stock item' : 'Consumption / service'}` })));
+const supplierLabel = computed(() => supplierMode.value === 'new' ? form.supplier_details.name : supplierOptions.value.find(row => row.value === form.supplier)?.label);
 const expenseOptions = computed(() => (workspace.value?.expense_accounts || []).map(row => ({ value: row.name, label: row.account_name })));
 const warehouseOptions = computed(() => (workspace.value?.warehouses || []).map(row => ({ value: row.name, label: row.warehouse_name })));
 const paymentOptions = computed(() => (workspace.value?.payment_accounts || []).map(row => ({ value: row.name, label: row.account_name, description: row.account_type })));
-const itemMaster = code => workspace.value?.items.find(row => row.name === code);
 const itemsTotal = computed(() => form.items.reduce((sum, row) => sum + Number(row.qty || 0) * Number(row.rate || 0), 0));
 const legacyTaxes = computed(() => !!order.value && order.value.prices_include_tax === false);
 const billTaxSummary = computed(() => purchaseTaxSummary(bill.items));
@@ -240,42 +295,82 @@ const money = amount => new Intl.NumberFormat('en-IN', { style: 'currency', curr
 const dateLabel = date => date ? String(date).slice(0, 10).split('-').reverse().join('/') : '—';
 const plain = html => String(html || '').replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 
+let loadRevision = 0;
+function readWorkspace() {
+	return call(`${API}get_purchase_workspace`, {
+		view: props.workspaceView,
+		project: route.query.new === '1' ? undefined : projectFilter.value || undefined,
+	});
+}
 async function load() {
-	loading.value = true; error.value = ''; action.value = '';
+	const revision = ++loadRevision;
+	loading.value = true; error.value = ''; action.value = ''; budgetWarnings.value = [];
 	try {
 		// Clear the previous perspective before awaiting a restricted page, so a
 		// denied route never leaves another page's orders or actions on screen.
 		workspace.value = null; order.value = null; editing.value = false;
 		if (route.query.new === '1' && props.workspaceView !== 'requests') { await router.replace({ path: '/vendor-purchases', query: { new: '1', project: route.query.project } }); return; }
-		workspace.value = await call(`${API}get_purchase_workspace`, { view: props.workspaceView });
+		const nextWorkspace = await readWorkspace();
+		if (revision !== loadRevision) return;
+		const nextOrder = route.query.order ? await readOrder(route.query.order) : null;
+		if (revision !== loadRevision) return;
+		workspace.value = nextWorkspace;
 		filter.value = props.workspaceView === 'accounts' && route.query.view === 'payments' ? 'Awaiting payment' : '';
-		order.value = route.query.order ? await readOrder(route.query.order) : null;
+		order.value = nextOrder;
 		editing.value = route.query.new === '1' && workspace.value.capabilities.create;
 		if (route.query.new === '1' && !editing.value) throw new Error('Your account cannot raise purchase orders. You can still view your purchase history.');
 		if (editing.value) {
 			const project = workspace.value.projects.some(row => row.value === route.query.project) ? route.query.project : '';
 			Object.assign(form, blankOrder(), { project });
+			supplierMode.value = 'existing';
 		}
-	} catch (e) { error.value = e.message; } finally { loading.value = false; }
+	} catch (e) {
+		if (revision === loadRevision) error.value = e.message;
+	} finally {
+		if (revision === loadRevision) loading.value = false;
+	}
 }
-const readOrder = name => call(`${API}get_purchase`, { name, view: props.workspaceView });
-function goList() { return router.push(pageInfo.value.path); }
-function openOrder(name) { router.push({ path: pageInfo.value.path, query: { order: name } }); }
-function newOrder() { router.push({ path: '/vendor-purchases', query: { new: '1' } }); }
+const readOrder = (name, project = projectFilter.value) => call(`${API}get_purchase`, { name, view: props.workspaceView, project: project || undefined });
+function goList() { return router.push({ path: pageInfo.value.path, query: { project: projectFilter.value || undefined } }); }
+function openOrder(name) { router.push({ path: pageInfo.value.path, query: { order: name, project: projectFilter.value || undefined } }); }
+function newOrder() { router.push({ path: '/vendor-purchases', query: { new: '1', project: projectFilter.value || undefined } }); }
 function editOrder() {
-	Object.assign(form, { ...blankOrder(), supplier: order.value.supplier, project: order.value.project, transaction_date: order.value.transaction_date, schedule_date: order.value.schedule_date, terms: plain(order.value.terms), items: order.value.items.map(row => ({ item_code: row.item_code, description: plain(row.description), qty: row.qty, rate: row.rate, warehouse: row.warehouse || '', expense_account: row.expense_account || '' })) });
+	const current = order.value;
+	supplierMode.value = current.supplier_details ? 'new' : 'existing';
+	Object.assign(form, {
+		...blankOrder(), supplier: current.supplier || '', supplier_details: current.supplier_details || blankSupplier(),
+		project: current.project, transaction_date: current.transaction_date, schedule_date: current.schedule_date, terms: plain(current.terms),
+		items: current.items.map(row => ({
+			...blankItem(), item_code: row.custom_item ? '' : row.item_code, item_name: row.item_name,
+			description: plain(row.description), item_reference: row.item_reference || '', uom: row.uom, qty: row.qty, rate: row.rate,
+			warehouse: row.warehouse || '',
+			is_stock_item: row.is_stock_item ?? workspace.value.items?.find(item => item.name === row.item_code)?.is_stock_item,
+		})),
+	});
 	editing.value = true;
+}
+function useSupplier(match) {
+	if (!supplierOptions.value.some(option => option.value === match.name)) workspace.value.suppliers.push(match);
+	form.supplier = match.name;
+	supplierMode.value = 'existing';
 }
 async function run(task, success) {
 	if (saving.value) return;
-	saving.value = true; error.value = ''; message.value = '';
+	saving.value = true; error.value = ''; message.value = ''; budgetWarnings.value = [];
 	try { await task(); message.value = success; await loadHomePayload().catch(() => {}); } catch (e) { error.value = e.message; } finally { saving.value = false; }
 }
 async function saveOrder(submit) {
 	await run(async () => {
-		const result = await call(`${API}save_purchase`, { details: { ...form, proof: proofs.order }, name: order.value?.name || null, modified: order.value?.modified || null, submit: submit ? 1 : 0 });
-		order.value = await readOrder(result.name); editing.value = false; proofs.order = null;
-		await router.replace({ path: '/vendor-purchases', query: { order: result.name } });
+		const details = {
+			...form, supplier: supplierMode.value === 'existing' ? form.supplier : '',
+			supplier_details: supplierMode.value === 'new' ? form.supplier_details : null,
+			items: form.items.map(({ item_code, item_reference, description, uom, qty, rate, warehouse }) => ({ item_code, item_reference, description, uom, qty, rate, warehouse })),
+			proof: proofs.order,
+		};
+		const result = await call(`${API}save_purchase`, { details, name: order.value?.name || null, modified: order.value?.modified || null, submit: submit ? 1 : 0 });
+		const project = projectFilter.value ? (result.project || details.project) : '';
+		order.value = await readOrder(result.name, project); editing.value = false; proofs.order = null;
+		await router.replace({ path: '/vendor-purchases', query: { order: result.name, project: project || undefined } });
 	}, submit ? 'Purchase submitted for approval.' : 'Purchase draft saved.');
 }
 async function enableAdvances() { await run(async () => { workspace.value.advance_setup = await call(`${API}configure_vendor_advances`); }, 'Supplier advance accounting is ready.'); }
@@ -284,23 +379,40 @@ async function review(decision) {
 }
 function startReceive() {
 	action.value = 'receive'; proofs.receive = null;
-	Object.assign(delivery, { request_key: key(), posting_date: workspace.value.today, delivery_note: '', items: order.value.items.filter(row => Number(row.qty) > Number(row.received_qty || 0)).map(row => ({ order_item: row.name, label: row.item_name, qty: Number(row.qty) - Number(row.received_qty || 0), maximum: Number(row.qty) - Number(row.received_qty || 0) })) });
+	Object.assign(delivery, { request_key: key(), posting_date: workspace.value.today, delivery_note: '', items: order.value.items.filter(row => Number(row.qty) > Number(row.received_qty || 0)).map(row => ({ order_item: row.name, label: lineLabel(row), qty: Number(row.qty) - Number(row.received_qty || 0), maximum: Number(row.qty) - Number(row.received_qty || 0) })) });
 }
 async function receiveGoods() {
 	await run(async () => { const name = order.value.name; await call(`${API}record_goods_received`, { name, details: { request_key: delivery.request_key, posting_date: delivery.posting_date, delivery_note: delivery.delivery_note, items: delivery.items.map(({ order_item, qty }) => ({ order_item, qty })), proof: proofs.receive } }); order.value = await readOrder(name); action.value = ''; }, 'Goods receipt recorded.');
 }
-function startInvoice() { action.value = 'invoice'; proofs.invoice = null; Object.assign(bill, { request_key: key(), receipt: unbilledReceipts.value[0]?.name || '', bill_no: '', bill_date: workspace.value.today, due_date: workspace.value.today, record_tax_breakup: false, items: [] }); chooseReceipt(); }
-function chooseReceipt() { const receipt = order.value.receipts.find(row => row.name === bill.receipt); bill.items = (receipt?.items || []).filter(row => Number(row.billed_amt || 0) + 0.005 < Number(row.amount)).map(row => ({ receipt_item: row.name, label: row.item_name, qty: row.qty, rate: row.rate, amount: row.amount, expense_account: row.expense_account || '', tax_breakup: { cgst: '', sgst: '', igst: '', other_tax: '' } })); }
+function startInvoice() { action.value = 'invoice'; proofs.invoice = null; Object.assign(bill, { request_key: key(), receipt: unbilledReceipts.value[0]?.name || '', bill_no: '', bill_date: workspace.value.today, due_date: workspace.value.today, record_tax_breakup: false, budget_override_reason: '', items: [] }); chooseReceipt(); }
+function lineLabel(row) {
+	const description = row.custom_item ? plain(row.description) : row.item_name;
+	return row.item_reference ? `${description} · ${row.item_reference}` : description;
+}
+function chooseReceipt() { const receipt = order.value.receipts.find(row => row.name === bill.receipt); bill.items = (receipt?.items || []).filter(row => Number(row.billed_amt || 0) + 0.005 < Number(row.amount)).map(row => ({ receipt_item: row.name, label: lineLabel(row), qty: row.qty, rate: row.rate, amount: row.amount, expense_account: '', tax_breakup: { cgst: '', sgst: '', igst: '', other_tax: '' } })); }
 async function recordBill() {
 	if (bill.record_tax_breakup && billTaxSummary.value.error) { error.value = billTaxSummary.value.error; return; }
 	const details = { request_key: bill.request_key, receipt: bill.receipt, bill_no: bill.bill_no, bill_date: bill.bill_date, due_date: bill.due_date, items: bill.items.map(({ receipt_item, expense_account }) => ({ receipt_item, expense_account })), proof: proofs.invoice };
 	if (bill.record_tax_breakup) details.tax_breakup = billTaxSummary.value.items.map(({ receipt_item, cgst, sgst, igst, other_tax }) => ({ receipt_item, cgst, sgst, igst, other_tax }));
-	await run(async () => { const name = order.value.name; await call(`${API}record_supplier_invoice`, { name, details }); order.value = await readOrder(name); action.value = ''; }, 'Supplier bill posted and available order advances applied.');
+	if (bill.budget_override_reason) details.budget_override_reason = bill.budget_override_reason;
+	await run(async () => {
+		const name = order.value.name;
+		const result = await call(`${API}record_supplier_invoice`, { name, details });
+		order.value = await readOrder(name);
+		budgetWarnings.value = result?.budget_warnings || [];
+		action.value = '';
+	}, 'Supplier bill authorised and posted. Available advances were applied.');
 }
 function startPayment(invoice) { action.value = 'payment'; paymentConfirmed.value = false; Object.assign(payment, { request_key: key(), invoice, paid_from: '', amount: '', posting_date: workspace.value.today, reference_no: '', reference_date: workspace.value.today, mode_of_payment: '' }); updatePaymentAmount(); }
 function updatePaymentAmount() { payment.amount = paymentMaximum.value; }
 async function payVendor() { await run(async () => { const name = order.value.name; await call(`${API}record_vendor_payment`, { name, details: { ...payment } }); order.value = await readOrder(name); action.value = ''; }, 'Supplier payment recorded.'); }
-async function createMaster(kind) { await run(async () => { await call(`${API}create_purchase_master`, { kind, details: kind === 'supplier' ? { ...supplier } : { ...masterItem } }); workspace.value = await call(`${API}get_purchase_workspace`, { view: props.workspaceView }); }, `${kind === 'supplier' ? 'Supplier' : 'Purchase item'} saved.`); }
+async function createSupplier() {
+	await run(async () => {
+		await call(`${API}create_purchase_master`, { kind: 'supplier', details: supplier });
+		Object.assign(supplier, blankSupplier());
+		workspace.value = await readWorkspace();
+	}, 'Supplier saved.');
+}
 async function pickFile(event, target) {
 	proofs[target] = null;
 	const file = event.target.files?.[0]; if (!file) return;
@@ -308,6 +420,14 @@ async function pickFile(event, target) {
 	try { const content = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1]); reader.onerror = reject; reader.readAsDataURL(file); }); proofs[target] = { file_name: file.name, content }; } catch { error.value = 'The document could not be read.'; }
 }
 watch(() => payment.paid_from, () => { payment.mode_of_payment = ''; });
+watch(() => [supplierMode.value, form.supplier_details.pan, editing.value], async ([mode, pan, isEditing], _previous, onCleanup) => {
+	supplierMatches.value = [];
+	if (!isEditing || mode !== 'new' || !/^[A-Z]{5}\d{4}[A-Z]$/i.test(pan)) return;
+	let current = true;
+	onCleanup(() => { current = false; });
+	const result = await call(`${API}find_purchase_supplier`, { pan }).catch(() => null);
+	if (current) supplierMatches.value = result?.suppliers || [];
+});
 watch(() => route.fullPath, load);
 onMounted(load);
 </script>

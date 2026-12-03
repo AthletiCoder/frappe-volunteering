@@ -13,10 +13,13 @@ from volunteering.volunteering.accounting_setup import setup_accounting_custom_f
 from volunteering.volunteering.accounting_test_utils import (
 	get_or_create_user, get_or_create_employee, get_or_create_department,
 	get_or_create_project_with_cost_center, get_or_create_expense_account,
-	mute_accounting_test_emails, save_test_project, set_employee_grade,
+	mute_accounting_test_emails, save_test_project, set_employee_grade, set_project_budget,
+)
+from volunteering.volunteering.budget_service import (
+	UNASSIGNED_ACCOUNT, get_document_account_amounts, get_strict_budget_violations,
 )
 from volunteering.volunteering.vendor_purchases import (
-	KEY, configure_vendor_advances, create_purchase_master, get_purchase,
+	KEY, configure_vendor_advances, create_purchase_master, find_purchase_supplier, get_purchase,
 	get_purchase_workspace, record_goods_received, record_supplier_invoice,
 	record_vendor_payment, review_purchase, save_purchase,
 )
@@ -49,7 +52,8 @@ class IntegrationTestVendorPurchases(IntegrationTestCase):
 		cls.bank = frappe.get_doc({"doctype": "Account", "account_name": "_Home Purchase Test Bank " + str(uuid4())[:8], "company": cls.company, "parent_account": parent_bank, "account_type": "Bank", "account_currency": "INR", "balance_must_be": "Debit"}).insert().name
 		opening = frappe.db.get_value("Account", {"company": cls.company, "account_type": "Temporary", "is_group": 0, "disabled": 0}, "name")
 		frappe.get_doc({"doctype": "Journal Entry", "company": cls.company, "voucher_type": "Opening Entry", "is_opening": "Yes", "posting_date": nowdate(), "user_remark": "Rollback-only purchasing test fixture funding", "accounts": [{"account": cls.bank, "debit_in_account_currency": 1000000}, {"account": opening, "credit_in_account_currency": 1000000}]}).insert().submit()
-		cls.supplier = frappe.db.get_value("Supplier", {"disabled": 0}, "name")
+		from volunteering.volunteering.purchase_supplier import STAGING_SUPPLIER
+		cls.supplier = frappe.db.get_value("Supplier", {"disabled": 0, "supplier_name": ["!=", STAGING_SUPPLIER]}, "name")
 		if not cls.supplier:
 			cls.supplier = frappe.get_doc({"doctype": "Supplier", "supplier_name": "Purchase Home Test Supplier", "supplier_type": "Company", "supplier_group": frappe.db.get_value("Supplier Group", {"is_group": 0}, "name")}).insert().name
 		cls.item = "_Home Purchase Consumption"
@@ -97,6 +101,71 @@ class IntegrationTestVendorPurchases(IntegrationTestCase):
 		order = save_purchase(self.payload(amount), submit=1)
 		frappe.set_user(self.manager)
 		return review_purchase(order["name"], "Approve", order["modified"])
+
+	def test_requester_proposes_supplier_and_buys_multiple_free_text_items(self):
+		label = "Purchase test supplier " + uuid4().hex[:10]
+		details = {"name": label, "phone": "9000000000", "address": "Demo lane, Pune", "pan": "AAACX8941Z"}
+		payload = self.payload()
+		payload.pop("supplier")
+		payload["supplier_details"] = details
+		payload["items"] = [
+			{"description": "Woollen blankets, single size", "qty": 2, "rate": 450, "uom": "Nos", "item_reference": "WB-450"},
+			{"description": "Fabric, 2.5 m", "qty": 2.5, "rate": 40, "uom": "Meter"},
+		]
+		frappe.set_user(self.requester)
+		draft = save_purchase(payload)
+		self.assertEqual(draft["supplier_details"]["address"], details["address"])
+		self.assertEqual(draft["supplier_name"], label)
+		pending = save_purchase(payload, draft["name"], draft["modified"], submit=1)
+		second = save_purchase({**payload, "request_key": str(uuid4())}, submit=1)
+		self.assertEqual(pending["workflow_state"], "Pending Approval")
+		self.assertFalse(frappe.db.exists("Supplier", {"supplier_name": label}))
+		self.assertEqual(find_purchase_supplier(details["pan"])["suppliers"], [])
+		self.assertEqual([row["item_name"] for row in pending["items"]], [row["description"] for row in payload["items"]])
+		self.assertEqual([row["item_reference"] for row in pending["items"]], ["WB-450", ""])
+		self.assertEqual([row["item_code"] for row in pending["items"]], [row["item_code"] for row in second["items"]])
+
+		frappe.set_user(self.manager)
+		self.assertEqual(get_purchase(pending["name"], "approvals")["supplier_details"]["pan"], details["pan"])
+		approved = review_purchase(pending["name"], "Approve", pending["modified"])
+		self.assertIsNone(approved["supplier_details"])
+		again = review_purchase(second["name"], "Approve", second["modified"])
+		self.assertEqual(again["supplier"], approved["supplier"])
+
+		frappe.set_user(self.requester)
+		self.assertEqual(find_purchase_supplier(details["pan"].lower())["suppliers"], [{"name": approved["supplier"], "supplier_name": label}])
+		with self.assertRaisesRegex(frappe.ValidationError, "already exists"):
+			save_purchase({**payload, "request_key": str(uuid4()), "supplier_details": {**details, "name": "Different name"}})
+		order = record_goods_received(approved["name"], {
+			"request_key": str(uuid4()), "posting_date": nowdate(),
+			"items": [{"order_item": row["name"], "qty": row["qty"]} for row in approved["items"]],
+		})
+		self.assertEqual([row.item_name for row in order["receipts"][0]["items"]], [row["description"] for row in payload["items"]])
+		self.assertEqual(order["receipts"][0]["items"][0]["item_reference"], "WB-450")
+		frappe.set_user(self.accounts)
+		posted = self.invoice(order)
+		bill = posted["invoices"][0]
+		self.assertEqual(frappe.get_doc("Purchase Invoice", bill.name).items[0].home_purchase_item_reference, "WB-450")
+		self.assertEqual(bill.grand_total, 1000)
+		self.assertAlmostEqual(self.balance(self.expense, bill.name), 1000)
+		paid = record_vendor_payment(posted["name"], self.payment(1000, invoice=bill.name))
+		self.assertEqual(paid["invoices"][0].outstanding_amount, 0)
+
+	def test_rejected_supplier_proposal_stays_on_order(self):
+		name = "Rejected Supplier " + uuid4().hex[:8]
+		payload = self.payload()
+		payload.pop("supplier")
+		payload["supplier_details"] = {"name": name, "phone": "9000000000", "address": "Test address", "pan": "AAACX8942Z"}
+		frappe.set_user(self.requester)
+		order = save_purchase(payload, submit=1)
+		frappe.set_user(self.manager)
+		rejected = review_purchase(order["name"], "Reject", order["modified"], "Wrong proposal")
+		self.assertFalse(frappe.db.exists("Supplier", {"supplier_name": name}))
+		frappe.set_user(self.requester)
+		self.assertEqual(get_purchase(rejected["name"], "requests")["supplier_details"]["name"], name)
+		retried = save_purchase(self.payload(), rejected["name"], rejected["modified"], submit=1)
+		self.assertEqual(retried["supplier"], self.supplier)
+		self.assertIsNone(retried["supplier_details"])
 
 	def payment(self, amount, **overrides):
 		return {"request_key": str(uuid4()), "amount": amount, "paid_from": self.bank, "posting_date": nowdate(), "reference_no": "PURCHASE-TEST-" + str(uuid4())[:8], "reference_date": nowdate(), **overrides}
@@ -175,6 +244,10 @@ class IntegrationTestVendorPurchases(IntegrationTestCase):
 		order = save_purchase(payload, one["name"], one["modified"], submit=1)
 		frappe.set_user(self.manager)
 		order = review_purchase(order["name"], "Approve", order["modified"])
+		self.assertEqual(
+			get_document_account_amounts(frappe.get_doc("Purchase Order", order["name"])),
+			{UNASSIGNED_ACCOUNT: 1000},
+		)
 		frappe.set_user(self.accounts)
 		payment = self.payment(400)
 		order = record_vendor_payment(order["name"], payment)
@@ -185,9 +258,46 @@ class IntegrationTestVendorPurchases(IntegrationTestCase):
 		order = self.invoice(order)
 		self.assertEqual(order["invoices"][0].grand_total, 400)
 		self.assertEqual(order["invoices"][0].outstanding_amount, 0)
+		self.assertEqual(
+			get_document_account_amounts(frappe.get_doc("Purchase Order", order["name"])),
+			{self.expense: 400, UNASSIGNED_ACCOUNT: 600},
+		)
 		order = self.receipt(order, qty=6)
 		self.assertEqual(order["items"][0]["received_qty"], 10)
 		self.assertEqual(len(order["receipts"]), 2)
+
+	def test_accounts_choose_ledger_at_bill_authorisation(self):
+		frappe.set_user("Administrator")
+		set_project_budget(
+			self.project, 10000, project_control="Strict", account_control="Strict",
+			account_budgets=[(self.expense, 500)],
+		)
+		frappe.set_user(self.requester)
+		order = save_purchase(self.payload(), submit=1)
+		doc = frappe.get_doc("Purchase Order", order["name"])
+		self.assertEqual(get_strict_budget_violations(doc), [])
+		self.assertNotIn("expense_account", order["items"][0])
+		frappe.set_user(self.manager)
+		order = review_purchase(order["name"], "Approve", order["modified"])
+		frappe.set_user(self.requester)
+		order = self.receipt(order)
+		with self.assertRaises(frappe.PermissionError):
+			self.invoice(order)
+		frappe.set_user(self.accounts)
+		with self.assertRaisesRegex(frappe.ValidationError, "Select an active expense ledger"):
+			self.invoice(order, items=[{"receipt_item": order["receipts"][0]["items"][0].name}])
+		with self.assertRaisesRegex(frappe.ValidationError, "Ask an authorised user"):
+			self.invoice(order, budget_override_reason="Test accounts user lacks override authority.")
+		self.assertEqual(get_purchase(order["name"])["invoices"], [])
+
+		frappe.set_user("Administrator")
+		set_project_budget(self.project, 10000, project_control="Strict", account_control="Warn Only")
+		frappe.set_user(self.accounts)
+		authorised = self.invoice(order)
+		bill = authorised["invoices"][0]
+		self.assertTrue(any(self.expense in warning for warning in authorised["budget_warnings"]))
+		self.assertEqual(self.balance(self.expense, bill.name), 1000)
+		self.assertEqual(bill.outstanding_amount, 1000)
 
 	def test_reject_missing_proof_overpayment_and_overdelivery(self):
 		order = self.approved_order()
@@ -459,6 +569,29 @@ class IntegrationTestVendorPurchases(IntegrationTestCase):
 		frappe.set_user(self.requester)
 		self.assertIn(pending["name"], [row.name for row in get_purchase_workspace("requests")["orders"]])
 		self.assertFalse(get_purchase(pending["name"], "requests")["actions"]["pay"])
+
+	def test_project_filter_keeps_the_original_purchase_permissions(self):
+		frappe.set_user("Administrator")
+		other_project = frappe.get_doc({
+			"doctype": "Project", "project_name": f"Purchase list test {uuid4().hex[:8]}",
+			"company": self.company, "cost_center": frappe.db.get_value("Project", self.project, "cost_center"),
+		}).insert()
+		frappe.db.set_value("Project", other_project.name, {
+			"project_setup_version": 1, "operational_status": "Active", "is_archived": 0,
+		})
+		frappe.set_user(self.accounts)
+		one = save_purchase(self.payload())
+		two = save_purchase({**self.payload(), "project": other_project.name})
+		scoped = get_purchase_workspace("requests", project=other_project.name)
+		self.assertEqual(scoped["project_name"], other_project.project_name)
+		self.assertEqual([row.name for row in scoped["orders"]], [two["name"]])
+		with self.assertRaises(frappe.PermissionError):
+			get_purchase(one["name"], "requests", project=other_project.name)
+		frappe.set_user(self.requester)
+		with self.assertRaises(frappe.PermissionError):
+			get_purchase_workspace("requests", project=other_project.name)
+		with self.assertRaises(frappe.PermissionError):
+			get_purchase_workspace("accounts", project=self.project)
 
 	def test_accounts_own_approved_purchase_has_no_processing_actions_in_personal_view(self):
 		frappe.set_user(self.accounts)

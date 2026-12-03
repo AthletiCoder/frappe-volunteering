@@ -40,12 +40,15 @@ test.describe("Accounting settings @accounts @ui", () => {
       );
     });
 
-    test("AC-SET-003 @regression: Edit Vendor Payment Threshold and Cash Payment Limit", async ({
+    test("AC-SET-003 @regression: Legacy claim caps are hidden and the cash payment limit is editable", async ({
       page,
       request,
     }) => {
       const settings = new AccountingSettingsPage(page);
       await settings.open();
+      for (const field of ["vendor_payment_threshold", "monthly_reimbursement_cap"]) {
+        await expect(page.locator(`[data-fieldname="${field}"]`)).toBeHidden();
+      }
       await settings.setField("cash_payment_limit", 2000);
       const limit = await e2eCall<number>(
         request,

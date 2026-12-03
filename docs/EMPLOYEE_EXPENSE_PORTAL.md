@@ -17,9 +17,9 @@ Accounts settlement continue unchanged.
 - Purpose of the claim.
 - Payment source: personal money, the employee's own submitted/paid/unsettled
   advance, or a reporting manager's advance subject to existing funding rules.
-- Emergency expense, with an emergency date and explanation when selected.
 - Up to ten expense items, each with a date, searchable project expense account,
-  optional supplier and receipt number, description, amount and receipt evidence.
+  optional supplier and receipt number, description, positive amount and receipt
+  evidence. Claim submission has no amount cap.
 
 Each item requires a private PDF, PNG or JPEG receipt of at most 5 MB. The total
 upload limit is 25 MB. Per-item receipt URLs are also stored on the existing claim
@@ -50,5 +50,5 @@ BASE_URL=http://127.0.0.1:8001 npx playwright test \
   --config playwright.expense-portal.config.ts
 ```
 
-Set `E2E_EXPENSE_PORTAL_WRITES=1` to additionally submit a fictional ₹1 local claim.
+Set `E2E_EXPENSE_PORTAL_WRITES=1` to additionally submit a fictional ₹12,500 local claim.
 The browser suite refuses non-localhost targets.

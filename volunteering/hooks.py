@@ -275,7 +275,6 @@ doc_events = {
 			"volunteering.volunteering.receipt_review.validate_verified_receipts",
 			"volunteering.volunteering.budget_service.validate_budget_on_save",
 			"volunteering.volunteering.spend_controls.validate_spend_controls",
-			"volunteering.volunteering.reimbursement_controls.validate_reimbursement_cap",
 			"volunteering.volunteering.manager_float_service.validate_manager_float_expense_claim",
 		],
 		# Approve sets docstatus=1 and calls submit() (skips before_save) — re-check budget here.
@@ -312,6 +311,7 @@ doc_events = {
 		],
 	},
 	"Purchase Order": {
+		"validate": "volunteering.volunteering.purchase_supplier.validate_pending_supplier",
 		"before_save": [
 			"volunteering.volunteering.project_workspace.validate_project_claim_access",
 			"volunteering.volunteering.accounting_controls.validate_project_required",

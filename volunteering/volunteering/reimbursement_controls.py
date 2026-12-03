@@ -1,17 +1,13 @@
 # Copyright (c) 2026, Vadiraj Tirtha Das and contributors
 # For license information, please see license.txt
 
-"""Purchase Invoice 'paid outside system' + optional reimbursement caps."""
+"""Purchase Invoice payments made outside ERP."""
 
 from __future__ import annotations
 
 import frappe
 from frappe import _
 from frappe.utils import flt, getdate, nowdate
-
-from volunteering.volunteering.doctype.volunteering_accounting_settings.volunteering_accounting_settings import (
-	get_accounting_settings,
-)
 
 
 @frappe.whitelist()
@@ -80,50 +76,4 @@ def mark_purchase_invoice_paid_outside(name, remarks=None, posting_date=None):
 				"Could not auto-create Payment Entry (missing bank/cash account?). "
 				"A comment was added — please create the Payment Entry manually."
 			)
-		)
-
-
-def validate_reimbursement_cap(doc, method=None):
-	"""Optional per-employee monthly reimbursement cap on Expense Claim."""
-	if doc.doctype != "Expense Claim":
-		return
-	settings = get_accounting_settings()
-	cap = flt(settings.get("monthly_reimbursement_cap") or 0)
-	if cap <= 0:
-		return
-
-	employee = doc.employee
-	if not employee:
-		return
-
-	amount_field = "total_claimed_amount"
-	this_amount = flt(doc.get(amount_field))
-	month_start = getdate(doc.posting_date or nowdate()).replace(day=1)
-
-	existing = frappe.db.sql(
-		f"""
-		SELECT COALESCE(SUM(`{amount_field}`), 0)
-		FROM `tabExpense Claim`
-		WHERE employee = %s
-			AND docstatus < 2
-			AND posting_date >= %s
-			AND name != %s
-			AND IFNULL(workflow_state, '') NOT IN ('Draft', 'Rejected', '')
-		""",
-		(employee, month_start, doc.name or ""),
-	)[0][0]
-
-	total = flt(existing) + this_amount
-	if total > cap:
-		frappe.throw(
-			_(
-				"Employee {0} would exceed the monthly reimbursement cap ({1}). "
-				"Current month claimed/pending: {2}. This claim: {3}."
-			).format(
-				employee,
-				frappe.format_value(cap, "Currency"),
-				frappe.format_value(existing, "Currency"),
-				frappe.format_value(this_amount, "Currency"),
-			),
-			title=_("Reimbursement Cap Exceeded"),
 		)

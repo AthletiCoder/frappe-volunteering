@@ -24,7 +24,7 @@ Start here:
 
 ## 1. Pay the vendor (best way)
 
-For anything above the **Vendor Payment Threshold** (default ₹5,000), do not pay from your own money. Create a [Purchase Order](/app/purchase-order/new) so the organisation pays the vendor.
+Create a [Purchase Order](/app/purchase-order/new) when the organisation will pay the vendor directly.
 
 Who does each step:
 
@@ -39,8 +39,6 @@ Who does each step:
 1. First get a Purchase Order that is **approved and submitted**.
 2. Accounts pays the vendor against that order (this is an advance to the vendor).
 3. When the bill arrives, staff or Accounts make the Purchase Invoice from the order and link the advance.
-
-If you really must use your own money above the threshold, you must write a short reason in **Vendor Payment Override Reason**.
 
 ## 2. Take an advance
 
@@ -70,7 +68,7 @@ A claim means: *"I already paid with my own money. Please pay me back."*
 
 There is no separate "already paid" checkbox. Making the claim *is* how you say you already paid.
 
-Your organisation may set a **Monthly Reimbursement Cap** (a limit per person per month). If it is 0, there is no limit.
+Eligible employees can submit claims of any positive amount. Receipt review, approval authority and settlement rules apply after submission.
 
 ## A vendor bill paid outside the system
 
@@ -223,9 +221,7 @@ All of these are on [Accounting Settings](/app/volunteering-accounting-settings)
 
 | Setting | What it does | Default |
 |---------|--------------|---------|
-| Vendor Payment Threshold | Above this amount, staff should ask the organisation to pay the vendor, not use their own money. | 5,000 |
 | Cash Payment Limit | Largest amount allowed to be paid in cash. | 2,000 |
-| Monthly Reimbursement Cap | Most a person can claim back in one month (0 = no limit). | 0 |
 | Manager Advance Source Residual % | Used for choosing an expense claim's own versus manager advance source and residual reporting; does not restrict new advance requests. | 10% |
 
 There is no request-count or request-amount cap preventing an employee from submitting another advance. Approval still requires authority covering the employee's live total outstanding advances, recalculated at each reviewer step. The legacy Max Unsettled Advances field is hidden and ignored.

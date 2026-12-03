@@ -934,8 +934,6 @@ def ensure_accounting_settings():
 		settings.post_facto_max_days = 7
 	if settings.post_facto_max_per_month is None:
 		settings.post_facto_max_per_month = 2
-	if settings.get("vendor_payment_threshold") is None:
-		settings.vendor_payment_threshold = 5000
 	if settings.get("cash_payment_limit") is None:
 		settings.cash_payment_limit = 2000
 	if settings.get("invoice_split_window_days") is None:

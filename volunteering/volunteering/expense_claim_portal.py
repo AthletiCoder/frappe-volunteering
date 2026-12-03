@@ -43,6 +43,7 @@ MAX_INVOICES = 10
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_TOTAL_FILE_BYTES = 25 * 1024 * 1024
 ALLOWED_SOURCE_VALUES = frozenset({"PERSONAL", "OWN_ADVANCE", "MANAGER_ADVANCE"})
+LEGACY_EMERGENCY_FIELDS = ("is_emergency", "emergency_date", "emergency_reason")
 
 
 def _claim_stage(row) -> str:
@@ -539,9 +540,7 @@ def _submit_expense_claim_data(
 		"purpose",
 		"reimbursement_source",
 		"employee_advance",
-		"is_emergency",
-		"emergency_date",
-		"emergency_reason",
+		*LEGACY_EMERGENCY_FIELDS,
 		"expenses",
 		"claimant",
 	}
@@ -566,18 +565,6 @@ def _submit_expense_claim_data(
 		purpose = " · ".join(dict.fromkeys(row["description"] for row in expenses))
 		if len(purpose) > 500:
 			purpose = purpose[:497].rstrip() + "..."
-	is_emergency = cint(data.get("is_emergency"))
-	emergency_reason = _text(data.get("emergency_reason"), _("Emergency reason"), 500)
-	emergency_date = data.get("emergency_date")
-	if is_emergency:
-		if not emergency_reason:
-			frappe.throw(
-				_("Explain the emergency and why the normal prior-purchase process could not be followed.")
-			)
-		emergency_date = getdate(emergency_date or nowdate())
-		if emergency_date > getdate(nowdate()):
-			frappe.throw(_("Emergency date cannot be in the future."))
-
 	company_currency = frappe.db.get_value("Company", employee_values.company, "default_currency") or "INR"
 	doc = frappe.get_doc(
 		{
@@ -595,12 +582,6 @@ def _submit_expense_claim_data(
 			"reimbursement_source": (
 				REIMBURSEMENT_MANAGER_ADVANCE if source == "MANAGER_ADVANCE" else REIMBURSEMENT_OUT_OF_POCKET
 			),
-			"is_emergency": is_emergency,
-			"emergency_date": emergency_date if is_emergency else None,
-			"emergency_reason": emergency_reason if is_emergency else None,
-			# Existing spend controls use this field to recognise an emergency
-			# exception.  Keep its employee-facing text in the dedicated field.
-			"vendor_override_reason": emergency_reason if is_emergency else None,
 			"expenses": expenses,
 		}
 	)
@@ -669,8 +650,8 @@ def _submit_multi_invoice_expense_claim(payload):
 	if not isinstance(data, dict):
 		frappe.throw(_("Expense submission details must be a valid object."))
 	allowed = {
-		"project", "reimbursement_source", "employee_advance", "is_emergency",
-		"emergency_date", "emergency_reason", "invoices", "claimant",
+		"project", "reimbursement_source", "employee_advance",
+		*LEGACY_EMERGENCY_FIELDS, "invoices", "claimant",
 	}
 	if set(data) - allowed:
 		frappe.throw(_("The expense submission contains unsupported fields."))
@@ -779,9 +760,8 @@ def _generated_invoice_claim_context(claim):
 		"project": claim.get("project"),
 		"reimbursement_source": claim.get("reimbursement_source"),
 		"employee_advance": claim.get("employee_advance"),
-		"is_emergency": claim.get("is_emergency"),
-		"emergency_date": claim.get("emergency_date"),
-		"emergency_reason": claim.get("emergency_reason"),
+		# Preserve the signature context of in-flight requests from older clients.
+		**{key: claim[key] for key in LEGACY_EMERGENCY_FIELDS if key in claim},
 		"expense": {
 			"expense_date": expense.get("expense_date"),
 			"account": expense.get("account"),
@@ -938,7 +918,7 @@ def resubmit_expense_claim(name: str, payload):
 		if expense_date > getdate(nowdate()):
 			frappe.throw(_("Expense item {0} cannot use a future date.").format(index + 1))
 		amount = flt(item.get("amount"), 2)
-		if not math.isfinite(amount) or amount <= 0 or amount > 999_999_999:
+		if not math.isfinite(amount) or amount <= 0:
 			frappe.throw(_("Enter a valid positive amount for expense item {0}.").format(index + 1))
 
 		row.expense_date = expense_date
@@ -1203,7 +1183,7 @@ def _normalise_expenses(expenses, allowed_accounts: set[str], shared_receipt=Non
 		if date > getdate(nowdate()):
 			frappe.throw(_("Expense item {0} cannot use a future date.").format(index + 1))
 		amount = flt(item.get("amount"), 2)
-		if not math.isfinite(amount) or amount <= 0 or amount > 999_999_999:
+		if not math.isfinite(amount) or amount <= 0:
 			frappe.throw(_("Enter a valid positive amount for expense item {0}.").format(index + 1))
 		file_data = None if shared_receipt else _receipt(item, index + 1)
 		if file_data:

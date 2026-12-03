@@ -211,39 +211,6 @@
 				</div>
 			</section>
 
-			<section v-if="!isCorrection && (!isIntegrated || invoicePath)" class="form-card emergency-card" :class="{ 'emergency-card--on': form.is_emergency }">
-				<label class="flex items-start gap-3 cursor-pointer">
-					<input v-model="form.is_emergency" type="checkbox" class="mt-1" />
-					<span>
-						<strong class="block text-ink">This was an emergency expense</strong>
-						<span class="block text-sm text-muted"
-							>Use this only when the normal prior-purchase route could not
-							reasonably be followed. It does not bypass receipt review or
-							approval.</span
-						>
-					</span>
-				</label>
-				<div v-if="form.is_emergency" class="expense-portal-grid mt-4">
-					<label class="field-label"
-						>Emergency date *<input
-							v-model="form.emergency_date"
-							type="date"
-							required
-							:max="defaults.expense_date"
-							class="field-input"
-					/></label>
-					<label class="field-label sm:col-span-2"
-						>What happened, and why was prior approval unavailable? *<textarea
-							v-model.trim="form.emergency_reason"
-							required
-							maxlength="500"
-							rows="3"
-							class="field-input"
-						></textarea>
-					</label>
-				</div>
-			</section>
-
 			<section v-if="!isIntegrated || invoicePath" class="space-y-3">
 				<div class="flex flex-wrap items-end justify-between gap-2">
 					<div>
@@ -327,7 +294,6 @@
 								v-model.number="item.amount"
 								type="number"
 								min="0.01"
-								max="999999999"
 								step="0.01"
 								required
 								class="field-input"
@@ -496,9 +462,6 @@ const form = reactive({
 	project: "",
 	reimbursement_source: "PERSONAL",
 	employee_advance: "",
-	is_emergency: false,
-	emergency_date: "",
-	emergency_reason: "",
 	correction_note: "",
 	expenses: [blankExpense()],
 });
@@ -565,9 +528,6 @@ const claimSignatureContext = computed(() => {
 		project: form.project,
 		reimbursement_source: form.reimbursement_source,
 		employee_advance: form.employee_advance,
-		is_emergency: form.is_emergency,
-		emergency_date: form.emergency_date,
-		emergency_reason: form.emergency_reason,
 		expense: {
 			expense_date: item.expense_date,
 			account: item.account,
@@ -635,7 +595,6 @@ async function loadDefaults() {
 	try {
 		defaults.value = await call(`${API}get_expense_claim_form`);
 		form.expenses.forEach((item) => (item.expense_date = defaults.value.expense_date));
-		form.emergency_date = defaults.value.expense_date;
 		if (
 			route.query.reimbursement_source === "OWN_ADVANCE" &&
 			defaults.value.own_advances.some(
@@ -718,9 +677,6 @@ async function changeClaimant(claimant) {
 		form.claimant = claimant;
 		form.reimbursement_source = "PERSONAL";
 		form.employee_advance = "";
-		form.emergency_date = options.expense_date;
-		form.is_emergency = false;
-		form.emergency_reason = "";
 		invoicePath.value = claimant && isIntegrated.value ? "EXISTING" : "";
 		form.expenses = [blankExpense()];
 		form.project = options.projects.length === 1 ? options.projects[0].value : "";
@@ -847,9 +803,6 @@ async function startAnother() {
 	form.project = "";
 	form.reimbursement_source = "PERSONAL";
 	form.employee_advance = "";
-	form.is_emergency = false;
-	form.emergency_reason = "";
-	form.emergency_date = defaults.value.expense_date;
 	form.expenses = [blankExpense()];
 	invoicePath.value = form.claimant && isIntegrated.value ? "EXISTING" : "";
 	accountOptions.value = [];
@@ -885,8 +838,6 @@ function plainText(value) {
 .person-chip { @apply flex min-w-0 max-w-full items-center gap-2.5 rounded-xl border border-line bg-soft py-1.5 pl-1.5 pr-3.5; }
 .item-badge { @apply inline-flex h-6 w-6 items-center justify-center rounded-full bg-navy-900 text-[11px] font-bold text-white; }
 .item-card { border-left: 3px solid var(--navy-100); }
-.emergency-card { transition: border-color var(--dur) ease, background-color var(--dur) ease; }
-.emergency-card--on { border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); background: linear-gradient(180deg, var(--warn-soft), var(--surface) 60%); }
 .success-mark {
 	@apply mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-ok-soft text-2xl font-bold text-ok;
 }

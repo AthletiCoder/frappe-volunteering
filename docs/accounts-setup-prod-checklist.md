@@ -44,7 +44,7 @@ Bank / NEFT / UPI → bank · Cash → cash · Cashfree → clearing (if donatio
 
 ## 4. Settings to review after migrate
 
-**Volunteering Accounting Settings:** vendor threshold ₹5k, cash limit ₹2k, optional strict-budget override role. Multiple employee advance requests are allowed independently of earlier outstanding balances; the legacy max-unsettled field is ignored.
+**Volunteering Accounting Settings:** cash limit ₹2k and optional strict-budget override role. Multiple employee advance requests are allowed independently of earlier outstanding balances; the legacy max-unsettled field is ignored.
 
 **Approval and Advance Limits:** per-grade approval authority for others. Advance request amounts are not capped by grade and must be reviewed sequentially through Reports To. Every reviewer is checked against the employee's live total outstanding advances when they act; the required authority is not fixed at submission.
 

@@ -108,12 +108,12 @@ def _project():
 
 def _masters():
 	with _as_user(email("accounts")):
-		for name, phone, address in (
-			("Demo Annapurna Kitchen Supplies", "9000000000", "Training address: 12 Demo Market, Pune, Maharashtra 411045. Fictional supplier."),
-			("Demo Vidya Learning Supplies", "9000000001", "Training address: 21 Demo Road, Talegaon, Maharashtra 410507. Fictional supplier."),
+		for name, phone, address, pan in (
+			("Demo Annapurna Kitchen Supplies", "9000000000", "Training address: 12 Demo Market, Pune, Maharashtra 411045. Fictional supplier.", "AAACD0000A"),
+			("Demo Vidya Learning Supplies", "9000000001", "Training address: 21 Demo Road, Talegaon, Maharashtra 410507. Fictional supplier.", "AAACD0001A"),
 		):
 			if not frappe.db.exists("Supplier", {"supplier_name": name}):
-				create_purchase_master("supplier", {"name": name, "phone": phone, "address": address, "pan": "AAACD0000A"})
+				create_purchase_master("supplier", {"name": name, "phone": phone, "address": address, "pan": pan})
 		for name in [row[0] for row in ITEMS] + ["Demo Student Notebook"]:
 			if not frappe.db.exists("Item", name):
 				create_purchase_master("item", {"name": name, "uom": "Nos"})

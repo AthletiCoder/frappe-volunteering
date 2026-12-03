@@ -39,7 +39,6 @@ def get_accounting_settings():
 		tier_2_limit=10000,
 		use_grade_approval=1,
 		use_designation_approval=1,
-		vendor_payment_threshold=5000,
 		cash_payment_limit=2000,
 		invoice_split_window_days=7,
 		max_unsettled_advances=0,  # Legacy compatibility value; no request-count limit.

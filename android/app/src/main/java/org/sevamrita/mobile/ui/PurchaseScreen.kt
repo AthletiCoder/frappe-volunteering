@@ -16,7 +16,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -37,6 +39,12 @@ internal fun purchaseTitle(view: String) = when (view) {
     "approvals" -> "Purchase approvals"
     "accounts" -> "Approved purchases"
     else -> "My purchase requests"
+}
+
+internal fun projectPurchaseViews(home: JSONObject): List<Pair<String, String>> {
+    val byId = home.optJSONObject("actions")?.items("purchasing").orEmpty().associateBy { it.text("id") }
+    return listOf("accounts" to "approved_purchases", "approvals" to "purchase_approvals", "requests" to "my_purchase_requests")
+        .mapNotNull { (view, id) -> byId[id]?.let { view to it.display("label", purchaseTitle(view)) } }
 }
 
 @Composable
@@ -64,15 +72,15 @@ internal fun PurchaseScreen(state: PortalState, model: PortalViewModel) {
             item { TextButton(onClick = { editor = "" }, enabled = !state.busy) { Text("Cancel") } }
             item {
                 when (editor) {
-                    "order" -> PurchaseOrderForm(order, workspace, projectHint, today, state.busy) { values, submit ->
+                    "order" -> PurchaseOrderForm(order, workspace, projectHint.ifBlank { state.purchaseProject }, today, state.busy, model::findPurchaseSuppliers) { values, submit ->
                         action("save_purchase", JSONObject().put("details", values).put("submit", if (submit) 1 else 0)
                             .put("name", order.text("name").ifBlank { null }).put("modified", order.text("modified").ifBlank { null }))
                     }
                     "receive" -> PurchaseDeliveryForm(order, today, state.busy) { updateOrder("record_goods_received", it) }
                     "invoice" -> SupplierBillForm(order, workspace, today, state.busy) { updateOrder("record_supplier_invoice", it) }
                     "advance", "payment" -> VendorPaymentForm(order, workspace, today, editor == "advance", state.busy) { updateOrder("record_vendor_payment", it) }
-                    "supplier", "item" -> PurchaseMasterForm(editor, workspace, state.busy) { values ->
-                        action("create_purchase_master", JSONObject().put("kind", editor).put("details", values))
+                    "supplier" -> RegisterSupplierForm(state.busy) { values ->
+                        action("create_purchase_master", JSONObject().put("kind", "supplier").put("details", values))
                     }
                 }
             }
@@ -82,15 +90,23 @@ internal fun PurchaseScreen(state: PortalState, model: PortalViewModel) {
                 "accounts" -> "Record deliveries, supplier bills and payments"
                 else -> "Raise purchase requests and follow their status"
             }) }
+            if (workspace.text("project_name").isNotBlank()) item {
+                SectionCard {
+                    Text(workspace.text("project_name"), fontWeight = FontWeight.SemiBold)
+                    val views = projectPurchaseViews(state.home)
+                    if (views.size > 1) {
+                        PurchaseSelect("Purchasing view", state.purchaseView, views) { view ->
+                            if (view != state.purchaseView && !state.busy) model.openPurchases(view, projectScope = state.purchaseProject)
+                        }
+                    }
+                    TextButton(onClick = { model.openPurchases(state.purchaseView) }, enabled = !state.busy) { Text("Clear project filter") }
+                }
+            }
             if (caps.optBoolean("create")) item {
                 Button(onClick = { editor = "order" }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text("New purchase request") }
             }
             if (caps.optBoolean("manage_suppliers")) item { SectionCard {
-                Text("Suppliers and items", fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { editor = "supplier" }, enabled = !state.busy, modifier = Modifier.weight(1f)) { Text("Add supplier") }
-                    OutlinedButton(onClick = { editor = "item" }, enabled = !state.busy, modifier = Modifier.weight(1f)) { Text("Add item") }
-                }
+                OutlinedButton(onClick = { editor = "supplier" }, enabled = !state.busy) { Text("Register a supplier") }
                 val setup = workspace.optJSONObject("advance_setup")
                 if (setup?.optBoolean("can_configure") == true && !setup.optBoolean("ready")) {
                     TextButton(onClick = { confirmSetup = true }, enabled = !state.busy) { Text("Enable supplier advance accounting") }
@@ -103,7 +119,7 @@ internal fun PurchaseScreen(state: PortalState, model: PortalViewModel) {
             if (orders.isEmpty() && !state.busy) item { SectionCard { Text("No purchases in this view.") } }
             items(orders, key = { it.text("name") }) { row ->
                 ActionRow(row.display("supplier_name"), "${row.display("name")} · ${money(row.optDouble("grand_total", 0.0))} · ${row.display("workflow_state")}") {
-                    if (!state.busy) model.openPurchases(state.purchaseView, row.text("name"))
+                    if (!state.busy) model.openPurchases(state.purchaseView, row.text("name"), projectScope = state.purchaseProject)
                 }
             }
         } else if (order.has("name")) {
@@ -115,10 +131,18 @@ internal fun PurchaseScreen(state: PortalState, model: PortalViewModel) {
                 LabelValue("Requested by", order.display("owner"))
                 if (order.text("pending_approver").isNotBlank()) LabelValue("Approver", order.text("pending_approver"))
             } }
+            order.optJSONObject("supplier_details")?.let { supplier -> item { SectionCard {
+                Text("New supplier details", fontWeight = FontWeight.Bold)
+                Text(supplier.text("name"))
+                Text(supplier.text("address"))
+                LabelValue("Phone", supplier.text("phone"))
+                LabelValue("PAN", supplier.text("pan"))
+                if (supplier.text("gstin").isNotBlank()) LabelValue("GSTIN", supplier.text("gstin"))
+            } } }
             item { SectionCard {
                 Text("Order items", fontWeight = FontWeight.Bold)
                 for (line in order.items("items")) {
-                    LabelValue(line.display("item_name"), "${line.display("qty")} ${line.display("uom", "")} · ${money(line.optDouble("amount", 0.0))}")
+                    LabelValue(purchaseLineLabel(line), "${line.display("qty")} ${line.display("uom", "")} · ${money(line.optDouble("amount", 0.0))}")
                     Text("Received: ${line.display("received_qty", "0")}", style = MaterialTheme.typography.bodySmall)
                 }
             } }
@@ -142,7 +166,7 @@ internal fun PurchaseScreen(state: PortalState, model: PortalViewModel) {
                 }
             } }
             if (actions.optBoolean("receive")) item { PurchaseButton("Record goods received", state.busy) { editor = "receive" } }
-            if (actions.optBoolean("invoice")) item { PurchaseButton("Record supplier bill", state.busy) { editor = "invoice" } }
+            if (actions.optBoolean("invoice")) item { PurchaseButton("Authorise supplier bill", state.busy) { editor = "invoice" } }
             val invoices = order.items("invoices")
             if (actions.optBoolean("pay")) {
                 if (invoices.isEmpty() && workspace.optJSONObject("advance_setup")?.optBoolean("ready") == true &&
@@ -179,8 +203,12 @@ internal fun PurchaseScreen(state: PortalState, model: PortalViewModel) {
 }
 
 private class PurchaseLine(row: JSONObject = JSONObject()) {
-    var item by mutableStateOf(row.text("item_code"))
+    val item = row.text("item_code").takeUnless { row.optBoolean("custom_item") }.orEmpty()
+    val itemName = row.text("item_name")
+    val stock = row.optInt("is_stock_item") == 1
     var description by mutableStateOf(plainPurchaseText(row.text("description")))
+    var reference by mutableStateOf(row.text("item_reference"))
+    var uom by mutableStateOf(row.text("uom").ifBlank { "Nos" })
     var qty by mutableStateOf(row.text("qty").ifBlank { "1" })
     var rate by mutableStateOf(row.text("rate"))
     var warehouse by mutableStateOf(row.text("warehouse"))
@@ -188,10 +216,28 @@ private class PurchaseLine(row: JSONObject = JSONObject()) {
 
 @Composable
 private fun PurchaseOrderForm(order: JSONObject, workspace: JSONObject, projectHint: String, today: String, busy: Boolean,
+    findSuppliers: suspend (String) -> JSONObject,
     save: (JSONObject, Boolean) -> Unit) {
     val requestKey = remember { UUID.randomUUID().toString() }
     var project by remember { mutableStateOf(order.text("project").ifBlank { projectHint }) }
     var supplier by remember { mutableStateOf(order.text("supplier")) }
+    val newDetails = remember { SupplierDetails(order.optJSONObject("supplier_details") ?: JSONObject()) }
+    var newSupplier by remember { mutableStateOf(order.optJSONObject("supplier_details") != null) }
+    var usedMatch by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val pan = newDetails.pan.trim().uppercase()
+    var matches by remember(pan, newSupplier) { mutableStateOf(emptyList<Pair<String, String>>()) }
+    LaunchedEffect(pan, newSupplier) {
+        if (newSupplier && validSupplierPan(pan)) {
+            delay(250)
+            matches = try {
+                findSuppliers(pan).options("suppliers", "supplier_name")
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+    }
     var date by remember { mutableStateOf(order.text("transaction_date").ifBlank { today }) }
     var delivery by remember { mutableStateOf(order.text("schedule_date").ifBlank { today }) }
     var terms by remember { mutableStateOf(plainPurchaseText(order.text("terms"))) }
@@ -200,12 +246,30 @@ private fun PurchaseOrderForm(order: JSONObject, workspace: JSONObject, projectH
     val lines = remember { mutableStateListOf<PurchaseLine>().apply {
         addAll(order.items("items").map { PurchaseLine(it) }.ifEmpty { listOf(PurchaseLine()) })
     } }
-    val masters = workspace.items("items")
+    val units = workspace.strings("uoms").map { it to it }
     val legacyTax = order.has("prices_include_tax") && !order.optBoolean("prices_include_tax")
     SectionCard {
         Heading(if (order.has("name")) "Edit purchase request" else "New purchase request")
         PurchaseSelect("Project", project, workspace.options("projects", "label", "value")) { project = it }
-        PurchaseSelect("Supplier", supplier, workspace.options("suppliers", "supplier_name")) { supplier = it }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !newSupplier, onClick = { newSupplier = false }, label = { Text("Existing supplier") })
+            FilterChip(selected = newSupplier, onClick = { newSupplier = true }, label = { Text("Add new supplier") })
+        }
+        if (newSupplier) {
+            SupplierFields(newDetails)
+            if (matches.isNotEmpty()) {
+                Text("A supplier with this PAN is already registered.", style = MaterialTheme.typography.bodySmall)
+                for (match in matches) TextButton(onClick = {
+                    usedMatch = match
+                    supplier = match.first
+                    newSupplier = false
+                }) { Text("Use ${match.second}") }
+            }
+            Text("The supplier will be available for reuse after approval.", style = MaterialTheme.typography.bodySmall)
+        } else {
+            val options = (workspace.options("suppliers", "supplier_name") + listOfNotNull(usedMatch)).distinctBy { it.first }
+            PurchaseSelect("Supplier", supplier, options) { supplier = it }
+        }
         DateField("Order date", date) { date = it }
         DateField("Expected delivery", delivery) { delivery = it }
         PurchaseText("Terms or notes (optional)", terms, { terms = it })
@@ -214,14 +278,13 @@ private fun PurchaseOrderForm(order: JSONObject, workspace: JSONObject, projectH
     for ((index, line) in lines.withIndex()) key(line) {
         SectionCard {
             Text("Item ${index + 1}", fontWeight = FontWeight.Bold)
-            PurchaseSelect("Purchase item", line.item, workspace.options("items", "item_name")) { picked ->
-                line.item = picked
-                line.warehouse = ""
-            }
-            PurchaseText("Description (optional)", line.description, { line.description = it })
+            if (line.item.isNotBlank()) Text("${line.itemName} · ${line.uom}", style = MaterialTheme.typography.bodyMedium)
+            PurchaseText(if (line.item.isBlank()) "Item description" else "Item description (optional)", line.description, { line.description = it }, singleLine = false)
+            PurchaseText("Item code (optional)", line.reference, { if (it.length <= 100) line.reference = it })
             PurchaseText("Quantity", line.qty, { line.qty = it }, numeric = true)
+            if (line.item.isBlank()) PurchaseSelect("Unit", line.uom, units) { line.uom = it }
             PurchaseText(if (legacyTax) "Unit price" else "Unit price including taxes (INR)", line.rate, { line.rate = it }, numeric = true)
-            if (masters.firstOrNull { it.text("name") == line.item }?.optInt("is_stock_item") == 1) {
+            if (line.stock) {
                 PurchaseSelect("Receiving warehouse", line.warehouse, workspace.options("warehouses", "warehouse_name")) { line.warehouse = it }
             }
             if (lines.size > 1) TextButton(onClick = { lines.remove(line) }, enabled = !busy) { Text("Remove item") }
@@ -232,13 +295,16 @@ private fun PurchaseOrderForm(order: JSONObject, workspace: JSONObject, projectH
         TextButton(onClick = { lines.add(PurchaseLine()) }, enabled = !busy && lines.size < 50) { Text("Add item") }
         LabelValue(if (legacyTax) "Items total" else "Total including taxes", money(lines.sumOf { (it.qty.toDoubleOrNull() ?: 0.0) * (it.rate.toDoubleOrNull() ?: 0.0) }))
         PurchaseProof("Quotation (optional)", proof, busy, { proof = it }, { reading = it })
-        val ready = project.isNotBlank() && supplier.isNotBlank() && delivery >= date && lines.all {
-            it.item.isNotBlank() && positive(it.qty) && positive(it.rate) &&
-                (masters.firstOrNull { row -> row.text("name") == it.item }?.optInt("is_stock_item") != 1 || it.warehouse.isNotBlank())
+        val supplierReady = if (newSupplier) newDetails.ready && matches.isEmpty() else supplier.isNotBlank()
+        val ready = project.isNotBlank() && supplierReady && delivery >= date && lines.all {
+            (it.item.isNotBlank() || it.description.isNotBlank() && it.description.length <= 500 && it.uom.isNotBlank()) &&
+                positive(it.qty) && positive(it.rate) && (!it.stock || it.warehouse.isNotBlank())
         }
-        fun send(submit: Boolean) = save(JSONObject().put("request_key", requestKey).put("project", project).put("supplier", supplier)
+        fun send(submit: Boolean) = save(JSONObject().put("request_key", requestKey).put("project", project)
+            .put("supplier", if (newSupplier) "" else supplier).put("supplier_details", if (newSupplier) newDetails.json() else null)
             .put("transaction_date", date).put("schedule_date", delivery).put("terms", terms).put("proof", proof?.json())
             .put("items", JSONArray(lines.map { JSONObject().put("item_code", it.item).put("description", it.description)
+                .put("item_reference", it.reference).put("uom", it.uom)
                 .put("qty", it.qty.toDouble()).put("rate", it.rate.toDouble()).put("warehouse", it.warehouse) })), submit)
         OutlinedButton(onClick = { send(false) }, enabled = ready && !busy && !reading, modifier = Modifier.fillMaxWidth()) { Text("Save draft") }
         Button(onClick = { send(true) }, enabled = ready && !busy && !reading, modifier = Modifier.fillMaxWidth()) { Text("Submit for approval") }
@@ -261,7 +327,7 @@ private fun PurchaseDeliveryForm(order: JSONObject, today: String, busy: Boolean
         PurchaseText("Delivery note number (optional)", note, { note = it })
         for (line in lines) {
             val id = line.text("name")
-            PurchaseText("${line.display("item_name")} · up to ${remaining[id]}", quantities[id].orEmpty(), { quantities[id] = it }, numeric = true)
+            PurchaseText("${purchaseLineLabel(line)} · up to ${remaining[id]}", quantities[id].orEmpty(), { quantities[id] = it }, numeric = true)
         }
         PurchaseProof("Delivery proof (optional)", proof, busy, { proof = it }, { reading = it })
         val ready = quantities.values.any(::positive) && quantities.all { (id, value) ->
@@ -282,16 +348,17 @@ private fun SupplierBillForm(order: JSONObject, workspace: JSONObject, today: St
     val receipts = order.items("receipts").filter { receipt -> receipt.items("items").any(::unbilled) }
     var receipt by remember { mutableStateOf(receipts.firstOrNull()?.text("name").orEmpty()) }
     val lines = receipts.firstOrNull { it.text("name") == receipt }?.items("items").orEmpty().filter(::unbilled)
-    val accounts = remember(receipt) { mutableStateMapOf<String, String>().apply { lines.forEach { put(it.text("name"), it.text("expense_account")) } } }
+    val accounts = remember(receipt) { mutableStateMapOf<String, String>() }
     val taxes = remember(receipt) { mutableStateMapOf<Pair<String, String>, String>() }
     var taxBreakup by remember { mutableStateOf(false) }
     var number by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(today) }
     var due by remember { mutableStateOf(today) }
+    var budgetOverride by remember { mutableStateOf("") }
     var proof by remember { mutableStateOf<Evidence?>(null) }
     var reading by remember { mutableStateOf(false) }
     SectionCard {
-        Heading("Record supplier bill")
+        Heading("Authorise bill for payment", "Choose an expense account for each line. Record any remaining payment after the transfer.")
         PurchaseSelect("Goods receipt", receipt, receipts.map { it.text("name") to it.display("name") }) { receipt = it }
         PurchaseText("Supplier invoice number", number, { number = it })
         DateField("Invoice date", date) { date = it }
@@ -303,22 +370,30 @@ private fun SupplierBillForm(order: JSONObject, workspace: JSONObject, today: St
         }
         for (line in lines) {
             val id = line.text("name")
-            Text(line.display("item_name"), fontWeight = FontWeight.SemiBold)
+            Text(purchaseLineLabel(line), fontWeight = FontWeight.SemiBold)
             PurchaseSelect("Expense ledger", accounts[id].orEmpty(), workspace.options("expense_accounts", "account_name")) { accounts[id] = it }
             if (taxBreakup) for ((field, label) in taxFields) PurchaseText("$label (INR)", taxes[id to field].orEmpty(), { taxes[id to field] = it }, numeric = true)
         }
-        val ready = number.isNotBlank() && due >= date && proof != null && lines.isNotEmpty() && accounts.values.all { it.isNotBlank() }
+        if (order.optBoolean("can_override_bill_budget")) {
+            PurchaseText("Budget override reason (if needed)", budgetOverride, { if (it.length <= 1000) budgetOverride = it }, singleLine = false)
+        }
+        val ready = number.isNotBlank() && due >= date && proof != null && lines.isNotEmpty() &&
+            lines.all { accounts[it.text("name")]?.isNotBlank() == true }
         Button(onClick = {
             val details = JSONObject().put("request_key", requestKey).put("receipt", receipt).put("bill_no", number)
                 .put("bill_date", date).put("due_date", due).put("proof", proof?.json())
-                .put("items", JSONArray(accounts.map { (id, ledger) -> JSONObject().put("receipt_item", id).put("expense_account", ledger) }))
+                .put("items", JSONArray(lines.map { line ->
+                    val id = line.text("name")
+                    JSONObject().put("receipt_item", id).put("expense_account", accounts[id])
+                }))
+            if (budgetOverride.isNotBlank()) details.put("budget_override_reason", budgetOverride)
             if (taxBreakup) details.put("tax_breakup", JSONArray(lines.map { row ->
                 JSONObject().put("receipt_item", row.text("name")).apply {
                     for ((field, _) in taxFields) put(field, taxes[row.text("name") to field].orEmpty())
                 }
             }))
             save(details)
-        }, enabled = ready && !busy && !reading, modifier = Modifier.fillMaxWidth()) { Text("Post supplier bill") }
+        }, enabled = ready && !busy && !reading, modifier = Modifier.fillMaxWidth()) { Text("Authorise and post bill") }
     }
 }
 
@@ -361,31 +436,36 @@ private fun VendorPaymentForm(order: JSONObject, workspace: JSONObject, today: S
     }
 }
 
+private class SupplierDetails(original: JSONObject = JSONObject()) {
+    var name by mutableStateOf(original.text("name"))
+    var phone by mutableStateOf(original.text("phone"))
+    var address by mutableStateOf(original.text("address"))
+    var pan by mutableStateOf(original.text("pan"))
+    var gstin by mutableStateOf(original.text("gstin"))
+    val ready get() = listOf(name, phone, address).all { it.isNotBlank() } && validSupplierPan(pan.trim().uppercase())
+
+    fun json() = JSONObject().put("name", name).put("phone", phone).put("address", address).put("pan", pan).put("gstin", gstin)
+}
+
+private val supplierPanPattern = Regex("[A-Z]{5}[0-9]{4}[A-Z]")
+private fun validSupplierPan(pan: String) = supplierPanPattern.matches(pan)
+
 @Composable
-private fun PurchaseMasterForm(kind: String, workspace: JSONObject, busy: Boolean, save: (JSONObject) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
-    var address by remember { mutableStateOf("") }
-    var pan by remember { mutableStateOf("") }
-    var gstin by remember { mutableStateOf("") }
-    var uom by remember { mutableStateOf("") }
-    val supplier = kind == "supplier"
+private fun SupplierFields(details: SupplierDetails) {
+    PurchaseText("Supplier name", details.name, { if (it.length <= 140) details.name = it })
+    PurchaseText("Phone", details.phone, { if (it.length <= 40) details.phone = it })
+    PurchaseText("Address", details.address, { if (it.length <= 1000) details.address = it }, singleLine = false)
+    PurchaseText("PAN", details.pan, { if (it.length <= 10) details.pan = it.uppercase() })
+    PurchaseText("GSTIN (optional)", details.gstin, { if (it.length <= 15) details.gstin = it.uppercase() })
+}
+
+@Composable
+private fun RegisterSupplierForm(busy: Boolean, save: (JSONObject) -> Unit) {
+    val details = remember { SupplierDetails() }
     SectionCard {
-        Heading(if (supplier) "Add supplier" else "Add purchase item")
-        PurchaseText("Name", name, { name = it })
-        if (supplier) {
-            PurchaseText("Phone", phone, { phone = it })
-            PurchaseText("Address", address, { address = it })
-            PurchaseText("PAN", pan, { pan = it })
-            PurchaseText("GSTIN (optional)", gstin, { gstin = it })
-        } else PurchaseSelect("Unit of measure", uom, workspace.strings("uoms").map { it to it }) { uom = it }
-        val ready = name.isNotBlank() && if (supplier) listOf(phone, address, pan).all { it.isNotBlank() } else uom.isNotBlank()
-        Button(onClick = {
-            val details = JSONObject().put("name", name)
-            if (supplier) details.put("phone", phone).put("address", address).put("pan", pan).put("gstin", gstin)
-            else details.put("uom", uom)
-            save(details)
-        }, enabled = ready && !busy, modifier = Modifier.fillMaxWidth()) { Text("Save") }
+        Heading("Register a supplier")
+        SupplierFields(details)
+        Button(onClick = { save(details.json()) }, enabled = details.ready && !busy, modifier = Modifier.fillMaxWidth()) { Text("Save supplier") }
     }
 }
 
@@ -439,8 +519,8 @@ private fun PurchaseProof(label: String, proof: Evidence?, busy: Boolean, onFile
 }
 
 @Composable
-private fun PurchaseText(label: String, value: String, change: (String) -> Unit, numeric: Boolean = false) {
-    OutlinedTextField(value, change, label = { Text(label) }, singleLine = true,
+private fun PurchaseText(label: String, value: String, change: (String) -> Unit, numeric: Boolean = false, singleLine: Boolean = true) {
+    OutlinedTextField(value, change, label = { Text(label) }, singleLine = singleLine, maxLines = if (singleLine) 1 else 4,
         keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Decimal else KeyboardType.Text), modifier = Modifier.fillMaxWidth())
 }
 
@@ -455,3 +535,8 @@ private fun Evidence.json() = JSONObject().put("file_name", name).put("content",
 private fun positive(value: String) = value.toDoubleOrNull()?.let { it.isFinite() && it > 0 } == true
 private fun unbilled(line: JSONObject) = line.optDouble("billed_amt", 0.0) + 0.005 < line.optDouble("amount", 0.0)
 private fun plainPurchaseText(html: String) = android.text.Html.fromHtml(html, android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
+
+private fun purchaseLineLabel(line: JSONObject): String {
+    val description = if (line.optBoolean("custom_item")) plainPurchaseText(line.text("description")) else line.display("item_name")
+    return listOf(description, line.text("item_reference")).filter(String::isNotBlank).joinToString(" · ")
+}

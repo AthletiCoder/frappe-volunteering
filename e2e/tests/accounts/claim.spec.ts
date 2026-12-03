@@ -143,7 +143,7 @@ test.describe('Expense Claim @accounts @ui', () => {
 			expect(docstatus).toBe(0);
 		});
 
-		test('AC-CLM-002 @regression @critical: Monthly Reimbursement Cap blocks excess', async ({
+		test('AC-CLM-002 @regression @critical: Saved legacy monthly cap does not block submission', async ({
 			request,
 			browser,
 		}) => {
@@ -181,7 +181,7 @@ test.describe('Expense Claim @accounts @ui', () => {
 						amount: 1000,
 						expenseAccount: masters.expense_account,
 					});
-					await second.save({ expectError: /cap|exceed/i });
+					await second.saveAndSubmit(request, { reviewReceipts: false });
 				});
 			} finally {
 				await e2eCall(
@@ -197,21 +197,10 @@ test.describe('Expense Claim @accounts @ui', () => {
 			}
 		});
 
-		test('AC-CLM-003 @regression: Monthly Reimbursement Cap 0 = unlimited', async ({ request, browser }) => {
+		test('AC-CLM-003 @regression: Employee can submit multiple claims in the same month', async ({ request, browser }) => {
 			test.setTimeout(300_000);
 			const project = await getE2eProject(request);
 			const masters = await getE2eMasters(request);
-			await e2eCall(
-				request,
-				'set_single_setting',
-				{
-					doctype: 'Volunteering Accounting Settings',
-					field: 'monthly_reimbursement_cap',
-					value: 0,
-				},
-				'admin',
-			);
-
 			let secondName = '';
 			await withPersona(browser, 'associate', async (page) => {
 				const first = new ExpenseClaimFormPage(page);

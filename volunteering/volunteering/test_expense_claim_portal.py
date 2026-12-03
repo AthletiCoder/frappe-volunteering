@@ -107,9 +107,6 @@ class IntegrationTestExpenseClaimPortal(IntegrationTestCase):
 			"project": self.project,
 			"reimbursement_source": "PERSONAL",
 			"employee_advance": "",
-			"is_emergency": False,
-			"emergency_date": frappe.utils.nowdate(),
-			"emergency_reason": "",
 			"expenses": [
 				{
 					"expense_date": frappe.utils.nowdate(),
@@ -168,6 +165,24 @@ class IntegrationTestExpenseClaimPortal(IntegrationTestCase):
 		)
 		self.assertEqual(file_row.is_private, 1)
 		self.assertEqual(file_row.file_url, claim.expenses[0].receipt_attachment)
+
+	def test_large_claim_submits_despite_saved_legacy_caps(self):
+		settings = "Volunteering Accounting Settings"
+		frappe.db.set_single_value(settings, "vendor_payment_threshold", 5000)
+		frappe.db.set_single_value(settings, "monthly_reimbursement_cap", 3000)
+		frappe.clear_cache(doctype=settings)
+		try:
+			frappe.set_user(self.user)
+			# Previously saved clients may send an obsolete emergency flag.
+			payload = self._payload(is_emergency=1)
+			payload["expenses"][0]["amount"] = 1_000_000_000.01
+			result = submit_expense_claim(payload)
+			claim = frappe.get_doc("Expense Claim", result["name"])
+			self.assertEqual(claim.workflow_state, "Pending Receipt Review")
+			self.assertAlmostEqual(claim.total_claimed_amount, 1_000_000_000.01, places=2)
+			self.assertFalse(claim.is_emergency)
+		finally:
+			frappe.clear_cache(doctype=settings)
 
 	def test_staff_file_for_project_member_and_keep_claimant_and_filer_separate(self):
 		filer = get_or_create_user(

@@ -142,6 +142,13 @@ def _purchase_order_row_amount(row):
 	return flt(row.get("base_amount") or row.get("amount"))
 
 
+def _posted_purchase_bill_items(order):
+	return frappe.get_all(
+		"Purchase Invoice Item", filters={"purchase_order": order, "docstatus": 1},
+		fields=["expense_account", "base_amount"], limit_page_length=0,
+	)
+
+
 def get_document_account_amounts(doc):
 	"""Return base-currency committed amount by trusted Expense Account."""
 	amounts = defaultdict(float)
@@ -157,20 +164,32 @@ def get_document_account_amounts(doc):
 			account = row.get("default_account") or UNASSIGNED_ACCOUNT
 			amounts[account] += _expense_claim_row_amount(row, approved=approved)
 	elif doc.doctype == "Purchase Order":
-		for row in doc.get("items") or []:
-			account = row.get("expense_account") or UNASSIGNED_ACCOUNT
-			amounts[account] += _purchase_order_row_amount(row)
+		if doc.get("home_purchase_request_key"):
+			# ERPNext's PO default is provisional. Count only amounts classified
+			# by a posted supplier bill and keep the remaining commitment unassigned.
+			for row in _posted_purchase_bill_items(doc.name):
+				amounts[row.expense_account or UNASSIGNED_ACCOUNT] += flt(row.base_amount)
+			remaining = flt(_get_budget_document_amount(doc) - sum(amounts.values()), 2)
+			if remaining > 0:
+				amounts[UNASSIGNED_ACCOUNT] += remaining
+		else:
+			for row in doc.get("items") or []:
+				account = row.get("expense_account") or UNASSIGNED_ACCOUNT
+				amounts[account] += _purchase_order_row_amount(row)
 	return dict(amounts)
 
 
 def _get_budget_document_amount(doc):
+	if doc.doctype == "Purchase Order":
+		items = doc.get("items")
+		if items:
+			return sum(_purchase_order_row_amount(row) for row in items)
+		return flt(doc.get("base_grand_total") or doc.get("grand_total"))
 	account_amounts = get_document_account_amounts(doc)
 	if account_amounts:
 		return sum(account_amounts.values())
 	if doc.doctype == "Expense Claim":
 		return flt(doc.get("base_total_claimed_amount") or doc.get("total_claimed_amount"))
-	if doc.doctype == "Purchase Order":
-		return flt(doc.get("base_grand_total") or doc.get("grand_total"))
 	return 0
 
 
@@ -213,13 +232,7 @@ def get_budget_commitment_breakdown(project):
 		if order.get("home_purchase_request_key"):
 			# A posted bill replaces the corresponding order commitment. Bank
 			# payments settle the payable and never consume the budget again.
-			billed = sum(
-				flt(item.base_amount)
-				for item in frappe.get_all(
-					"Purchase Invoice Item", filters={"purchase_order": order.name, "docstatus": 1},
-					fields=["base_amount"], limit_page_length=0,
-				)
-			)
+			billed = sum(flt(item.base_amount) for item in _posted_purchase_bill_items(order.name))
 			billed = max(0, min(committed, billed))
 		purchase_orders += committed - billed
 		supplier_bills += billed
@@ -333,7 +346,9 @@ def _budget_violations(doc, project_values, exclude):
 			)
 
 	account_control = project_values.get("account_budget_control") or "No Control"
-	if account_control == "No Control":
+	if account_control == "No Control" or doc.get("home_purchase_request_key"):
+		# Home orders reserve the project total. Accounts assigns the ledger
+		# at supplier bill authorisation.
 		return violations
 
 	if doc.doctype == "Expense Claim":
@@ -360,9 +375,17 @@ def _budget_violations(doc, project_values, exclude):
 	# fictitious per-account project ceiling.
 	if doc.doctype == "Expense Claim":
 		return violations
-	allocations = _account_allocations(doc.project)
-	existing_consumption = get_project_account_consumption(doc.project, exclude=exclude)
-	for account, document_amount in get_document_account_amounts(doc).items():
+	violations.extend(_account_budget_violations(
+		doc.project, account_control, _account_allocations(doc.project),
+		get_document_account_amounts(doc), exclude=exclude,
+	))
+	return violations
+
+
+def _account_budget_violations(project, control, allocations, amounts, exclude=None):
+	violations = []
+	existing_consumption = get_project_account_consumption(project, exclude=exclude)
+	for account, document_amount in amounts.items():
 		if not document_amount:
 			continue
 		if account == UNASSIGNED_ACCOUNT:
@@ -372,7 +395,7 @@ def _budget_violations(doc, project_values, exclude):
 			)
 		elif account not in allocations:
 			message = _("Expense Account budget: {0} has no allocation on Project {1}.").format(
-				account, doc.project
+				account, project
 			)
 		else:
 			allocated = allocations[account]
@@ -380,8 +403,30 @@ def _budget_violations(doc, project_values, exclude):
 			if proposed <= allocated:
 				continue
 			message = _format_overrun(_("Expense Account {0}").format(account), allocated, proposed)
-		violations.append(frappe._dict(mode=account_control, message=message))
+		violations.append(frappe._dict(mode=control, message=message))
 	return violations
+
+
+def get_supplier_bill_budget_violations(invoice):
+	"""Check the actual allocation of a Home supplier bill before it is posted."""
+	mode = _project_budget_fields(invoice.project).get("account_budget_control")
+	if mode in (None, "", "No Control"):
+		return []
+	allocations = _account_allocations(invoice.project)
+	if not allocations:
+		return []
+	amounts = defaultdict(float)
+	for row in invoice.items:
+		amounts[row.expense_account] += _purchase_order_row_amount(row)
+	return _account_budget_violations(invoice.project, mode, allocations, amounts)
+
+
+def can_enter_supplier_bill_override(project):
+	return (
+		_project_budget_fields(project).get("account_budget_control") == "Strict"
+		and _can_override_budget()
+		and bool(_account_allocations(project))
+	)
 
 
 def get_strict_budget_violations(doc):
