@@ -2,7 +2,7 @@
 
 from contextlib import contextmanager
 from copy import deepcopy
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from html import escape
 from uuid import UUID
 
@@ -35,6 +35,8 @@ WORKSPACE_VIEWS = ("requests", "approvals", "accounts")
 CUSTOM_ITEM_PREFIX = "SF-HOME-PURCHASE-LINE-"
 CUSTOM_STOCK_UOM = "Home Purchase Quantity"
 ITEM_REFERENCE = "home_purchase_item_reference"
+UNIT_PRICE_BEFORE_TAX = "home_purchase_unit_price_before_tax"
+UNIT_TAX_PERCENT = "home_purchase_tax_percent"
 
 
 def _user():
@@ -127,7 +129,8 @@ def _custom_item_code(company, position):
 
 
 def _purchase_item(doc, project, raw, position):
-	row = _data(raw, {"item_code", "item_reference", "description", "uom", "qty", "rate", "warehouse", "expense_account"})
+	row = _data(raw, {"item_code", "item_reference", "description", "uom", "qty", "rate", "warehouse", "expense_account", "unit_price_before_tax", "tax_percent"})
+	pricing = _quoted_item_price(doc, row, position)
 	description = cstr(row.get("description")).strip()
 	reference = cstr(row.get("item_reference")).strip()
 	if len(reference) > 100:
@@ -151,11 +154,31 @@ def _purchase_item(doc, project, raw, position):
 	return {
 		"item_code": code, "item_name": title, "description": escape(description or title),
 		ITEM_REFERENCE: reference,
-		"qty": _number(row.get("qty"), "quantity"), "rate": _number(row.get("rate"), "rate"),
+		"qty": _number(row.get("qty"), "quantity"), **pricing,
 		"uom": uom, "stock_uom": CUSTOM_STOCK_UOM if not row.get("item_code") else uom,
 		"conversion_factor": 1, "schedule_date": doc.schedule_date,
 		"warehouse": warehouse, "project": doc.project, "cost_center": project.cost_center,
 	}
+
+
+def _quoted_item_price(doc, row, position):
+	rate = _number(row.get("rate"), "unit price")
+	base = row.get("unit_price_before_tax")
+	percent = row.get("tax_percent")
+	if base in (None, "") and percent in (None, ""):
+		return {"rate": rate}
+	if _has_legacy_taxes(doc):
+		frappe.throw(_("This purchase already uses a separate tax calculation."))
+	if base in (None, "") or percent in (None, ""):
+		frappe.throw(_("Enter both the unit base price and the tax percentage for item {0}.").format(position))
+	base = _tax_money(base, _("Unit base price"))
+	percent = _tax_money(percent, _("Tax percentage"))
+	if base <= 0 or percent > 100:
+		frappe.throw(_("Use a positive unit base price and a tax percentage from 0 to 100 for item {0}.").format(position))
+	expected = (base * (1 + percent / 100)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+	if _tax_money(row.get("rate"), _("Tax-inclusive unit price")) != expected:
+		frappe.throw(_("Item {0}'s tax-inclusive unit price must be {1} for the base price and tax entered.").format(position, expected))
+	return {"rate": rate, UNIT_PRICE_BEFORE_TAX: float(base), UNIT_TAX_PERCENT: float(percent)}
 
 
 def _date(raw, label, future=False):
@@ -454,14 +477,26 @@ def _set_supplier(doc, supplier):
 
 @frappe.whitelist(methods=["POST"])
 def get_purchase(name, view=None, project: str | None = None):
-	doc = _order(name)
-	if view is not None:
-		view = _authorize_workspace_order(doc, view)
+	oversight = view == "project-review"
+	if oversight:
+		from volunteering.volunteering.project_finance import (
+			purchase_review_status,
+			require_project_review,
+			require_review_record,
+		)
+
+		require_project_review(project)
+		doc = frappe.get_doc("Purchase Order", name)
+		require_review_record(doc, project)
+	else:
+		doc = _order(name)
+		if view is not None:
+			view = _authorize_workspace_order(doc, view)
 	if project and doc.project != project:
 		frappe.throw(_("This purchase belongs to another project."), frappe.PermissionError)
 	# Omitted view preserves the exact-document internal API used by workflow
 	# mutations; every Home page explicitly supplies its own perspective.
-	finance = _accounts() and view in (None, "accounts")
+	finance = oversight or (_accounts() and view in (None, "accounts"))
 	receipt_names = frappe.get_all("Purchase Receipt Item", filters={"purchase_order": name, "docstatus": 1}, pluck="parent", distinct=True)
 	invoice_names = frappe.get_all("Purchase Invoice Item", filters={"purchase_order": name, "docstatus": 1}, pluck="parent", distinct=True)
 	receipts = frappe.get_all("Purchase Receipt", filters={"name": ["in", receipt_names]}, fields=["name", "posting_date", "grand_total"], order_by="posting_date", limit_page_length=0) if receipt_names else []
@@ -469,6 +504,11 @@ def get_purchase(name, view=None, project: str | None = None):
 	if finance:
 		for invoice in invoices:
 			invoice["tax_breakup"] = frappe.parse_json(frappe.db.get_value("Purchase Invoice", invoice.name, TAX_BREAKUP) or "null")
+			if oversight:
+				invoice["items"] = frappe.get_all(
+					"Purchase Invoice Item", filters={"parent": invoice.name, "purchase_order": name},
+					fields=["item_name", "expense_account", "amount"], order_by="idx asc",
+				)
 	refs = frappe.get_all("Payment Entry Reference", filters={"reference_name": ["in", [name, *invoice_names]], "reference_doctype": ["in", ["Purchase Order", "Purchase Invoice"]], "docstatus": 1}, pluck="parent", distinct=True)
 	# ERPNext reconciles an advance's PO reference into an invoice reference.
 	payments = frappe.get_all("Payment Entry", filters={"name": ["in", refs]}, fields=["name", "posting_date", "paid_amount", "reference_no", "reference_date", "paid_from", "paid_to"], order_by="posting_date", limit_page_length=0) if refs else []
@@ -483,6 +523,8 @@ def get_purchase(name, view=None, project: str | None = None):
 		transitions = [action for action in transitions if action != "Approve"]
 	items = [{**{key: row.get(key) for key in ("name", "item_code", "item_name", "description", "qty", "uom", "stock_uom", "rate", "amount", "received_qty", "billed_amt", "warehouse")},
 		"item_reference": row.get(ITEM_REFERENCE) or "",
+		"unit_price_before_tax": flt(row.get(UNIT_PRICE_BEFORE_TAX)) or None,
+		"tax_percent": flt(row.get(UNIT_TAX_PERCENT)) if flt(row.get(UNIT_PRICE_BEFORE_TAX)) else None,
 		"custom_item": cstr(row.item_code).startswith(CUSTOM_ITEM_PREFIX),
 		"is_stock_item": cint(frappe.get_cached_value("Item", row.item_code, "is_stock_item")) if row.warehouse else 0,
 	} for row in doc.items]
@@ -495,9 +537,9 @@ def get_purchase(name, view=None, project: str | None = None):
 		)
 		for item in receipt["items"]:
 			item.custom_item = cstr(item.item_code).startswith(CUSTOM_ITEM_PREFIX)
-	open_for_processing = doc.docstatus == 1 and doc.status not in ("Closed", "Cancelled", "On Hold")
+	open_for_processing = not oversight and doc.docstatus == 1 and doc.status not in ("Closed", "Cancelled", "On Hold")
 	proposed = frappe.parse_json(doc.get(DETAILS_FIELD) or "null")
-	return {
+	result = {
 		"name": doc.name, "modified": cstr(doc.modified),
 		"supplier": None if proposed else doc.supplier, "supplier_name": proposed["name"] if proposed else doc.supplier_name,
 		"supplier_details": proposed,
@@ -508,11 +550,23 @@ def get_purchase(name, view=None, project: str | None = None):
 		"currency": doc.currency, "net_total": doc.net_total, "tax_amount": doc.total_taxes_and_charges,
 		"prices_include_tax": not _has_legacy_taxes(doc),
 		"grand_total": doc.grand_total, "advance_paid": doc.advance_paid,
+		"per_received": doc.per_received, "per_billed": doc.per_billed,
 		"items": items, "receipts": receipts, "invoices": invoices, "payments": payments,
-		"can_override_bill_budget": finance and can_enter_supplier_bill_override(doc.project),
+		"can_override_bill_budget": finance and not oversight and can_enter_supplier_bill_override(doc.project),
 		"attachments": [*_files("Purchase Order", [name]), *_files("Purchase Receipt", receipt_names), *_files("Purchase Invoice", invoice_names)],
 		"actions": {"edit": editable, "review": reviewable, "transitions": transitions, "approval_flags": flags, "receive": open_for_processing and flt(doc.per_received) < 100 and (finance or (view in (None, "requests") and doc.owner == _user())), "invoice": open_for_processing and bool(receipts) and finance and flt(doc.per_billed) < 100, "pay": open_for_processing and finance},
 	}
+	if oversight:
+		result["stage"], result["pending_with"] = purchase_review_status(
+			doc, {}, sum(flt(invoice.outstanding_amount) for invoice in invoices)
+		)
+		result["supplier_record_details"] = frappe.db.get_value("Supplier", doc.supplier, "supplier_details") if not proposed else ""
+		result["history"] = frappe.get_all(
+			"Comment",
+			filters={"reference_doctype": "Purchase Order", "reference_name": name, "comment_type": ["in", ["Workflow", "Comment"]]},
+			fields=["creation", "comment_by", "content"], order_by="creation asc",
+		)
+	return result
 
 
 @frappe.whitelist(methods=["POST"])

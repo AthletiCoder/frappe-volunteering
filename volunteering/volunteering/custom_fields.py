@@ -693,6 +693,17 @@ for _doctype in ("Purchase Order Item", "Purchase Receipt Item", "Purchase Invoi
 		"fieldtype": "Data", "length": 100, "insert_after": "description", "read_only": 1,
 	})
 
+ACCOUNTING_CUSTOM_FIELDS["Purchase Order Item"].extend([
+	{
+		"fieldname": "home_purchase_unit_price_before_tax", "label": "Quoted unit price before tax",
+		"fieldtype": "Currency", "precision": "2", "insert_after": "rate", "read_only": 1,
+	},
+	{
+		"fieldname": "home_purchase_tax_percent", "label": "Quoted tax percentage",
+		"fieldtype": "Percent", "precision": "2", "insert_after": "home_purchase_unit_price_before_tax", "read_only": 1,
+	},
+])
+
 for _field in ACCOUNTING_CUSTOM_FIELDS["Expense Claim"]:
 	if _field.get("fieldname") == "budget_section":
 		_field["insert_after"] = "vendor_override_reason"

@@ -29,6 +29,25 @@ async function mockHome(page: any, persona: string, projects = [project]) {
 			capabilities: { create: true, accounts: false, manage_suppliers: false },
 		};
 		if (name === 'get_purchase') message = order;
+		if (name === 'get_project') message = {
+			...project, company: 'Sevamrita Foundation', operational_status: 'Active',
+			attachments: [], revisions: [],
+			capabilities: { can_view_financials: persona === 'accounts manager', can_review_spending: persona === 'accounts manager' },
+		};
+		if (name === 'get_spending') message = {
+			claims: [{ name: 'CLAIM-PROJECT', employee_name: 'Arjun Sharma', claimed_amount: 350, posting_date: '2026-10-21', stage: 'Receipt review', pending_with: 'Receipt reviewers' }],
+			orders: [{ ...order, stage: 'Pending Approval', pending_with: 'Vikram Rao · Board of Directors' }],
+			ledger_budget: [{ expense_account: 'Kitchen Supplies - SF', is_budgeted: true, allocated: 5000, consumed: 1800, remaining: 3200 }],
+		};
+		if (name === 'get_expense_claim_work_item') message = {
+			name: args.name, employee_name: 'Arjun Sharma', project_name: project.project_name,
+			stage: 'Receipt review', pending_with: 'Receipt reviewers', claimed_amount: 350, access: {},
+			expenses: [{ name: 'EXP-1', description: 'Kitchen groceries', category: 'Supplies', amount: 350 }],
+		};
+		if (name === 'get_purchase' && args.view === 'project-review') message = {
+			...order, workflow_state: 'Pending Approval', stage: 'Pending Approval',
+			pending_with: 'Vikram Rao · Board of Directors', status: 'Draft', currency: 'INR',
+		};
 		await route.fulfill({ json: { message } });
 	});
 }
@@ -99,4 +118,29 @@ test('a forged or no-longer-eligible project URL is not preselected in a new pur
 	await mockHome(page, 'employee');
 	await page.goto('/volunteering/vendor-purchases?new=1&project=PROJ-NOT-A-MEMBER');
 	await expect(page.getByRole('combobox', { name: 'Project *', exact: true })).toHaveValue('');
+});
+
+test('Accounts Manager opens project claims and orders outside the action queues', async ({ page }) => {
+	await mockHome(page, 'accounts manager');
+	await page.goto('/volunteering/projects?project=PROJ-HOME');
+	const spending = page.getByRole('region', { name: 'Project spending register' });
+	await expect(spending.getByText('With Receipt reviewers')).toBeVisible();
+	await spending.getByRole('link', { name: /CLAIM-PROJECT/ }).click();
+	await expect(page.getByRole('heading', { name: 'CLAIM-PROJECT', exact: true })).toBeVisible();
+	await expect(page.getByText('Kitchen groceries', { exact: true })).toBeVisible();
+	await expect(page.getByText('Receipt reviewers', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Verify receipts', exact: true })).toHaveCount(0);
+
+	await page.getByRole('link', { name: 'Back to project spending' }).click();
+	await spending.getByRole('button', { name: /Purchase orders/ }).click();
+	await expect(spending.getByText('With Vikram Rao · Board of Directors')).toBeVisible();
+	await spending.getByRole('link', { name: /PO-PROJECT/ }).click();
+	await expect(page.getByRole('heading', { name: 'PO-PROJECT', exact: true })).toBeVisible();
+	await expect(page.getByText('With Vikram Rao · Board of Directors')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Approve purchase order', exact: true })).toHaveCount(0);
+
+	await page.getByRole('link', { name: 'Back to project spending' }).click();
+	await expect(spending.getByRole('button', { name: /Purchase orders/ })).toHaveAttribute('aria-pressed', 'true');
+	await spending.getByRole('button', { name: /Ledger budget/ }).click();
+	await expect(spending.getByRole('rowheader', { name: 'Kitchen Supplies - SF' })).toBeVisible();
 });

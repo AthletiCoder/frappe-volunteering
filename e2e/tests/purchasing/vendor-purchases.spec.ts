@@ -91,19 +91,21 @@ test('requester enters a supplier and optional item code, with reuse suggested f
 	await page.getByRole('button', { name: 'Add new supplier', exact: true }).click();
 	await page.getByLabel('PAN *', { exact: true }).fill('AAACX8942Z');
 	await page.getByLabel('Supplier name *', { exact: true }).fill('Test Pune Fabrics');
-	await page.getByLabel('Phone *', { exact: true }).fill('9000000000');
+	await expect(page.getByLabel('Phone (optional)', { exact: true })).toHaveValue('');
 	await page.getByLabel('Address *', { exact: true }).fill('Fictional address, Pune');
 	await page.getByLabel('Item description *', { exact: true }).fill('Cotton fabric');
 	await page.getByLabel('Item code (optional)', { exact: true }).fill('CB-220');
 	await page.getByRole('combobox', { name: 'Unit *', exact: true }).selectOption('Meter');
 	await page.getByLabel('Quantity *', { exact: true }).fill('2.5');
-	await page.getByLabel('Unit price including taxes (INR) *', { exact: true }).fill('100');
+	await page.getByLabel('Unit base price (INR)', { exact: true }).fill('100');
+	await page.getByLabel('Tax (%)', { exact: true }).fill('18');
+	await expect(page.getByLabel('Unit price including taxes (INR) *', { exact: true })).toHaveValue('118');
 	expect(await page.locator('.purchase-page').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
 	await page.getByRole('button', { name: 'Submit purchase for approval', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'PUR-ORD-QA', exact: true })).toBeVisible();
 	expect(submitted.supplier).toBe('');
-	expect(submitted.supplier_details).toEqual({ name: 'Test Pune Fabrics', phone: '9000000000', address: 'Fictional address, Pune', pan: 'AAACX8942Z', gstin: '' });
-	expect(submitted.items[0]).toMatchObject({ item_reference: 'CB-220', description: 'Cotton fabric', qty: 2.5, uom: 'Meter' });
+	expect(submitted.supplier_details).toEqual({ name: 'Test Pune Fabrics', phone: '', address: 'Fictional address, Pune', pan: 'AAACX8942Z', gstin: '' });
+	expect(submitted.items[0]).toMatchObject({ item_reference: 'CB-220', description: 'Cotton fabric', qty: 2.5, uom: 'Meter', unit_price_before_tax: 100, tax_percent: 18, rate: 118 });
 });
 
 test('assigned manager reviews at the bottom of the purchase detail', async ({ page }) => {

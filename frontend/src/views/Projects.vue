@@ -329,6 +329,14 @@
 				</p>
 			</section>
 
+			<ProjectSpending
+				v-if="saved && !requestMode && caps.can_review_spending"
+				:key="saved.name"
+				:project="saved.name"
+				:currency="companyCurrency"
+				:start-at="String(route.query.spending || '')"
+			/>
+
 			<section class="form-card" aria-labelledby="identity-title">
 				<div class="section-eyebrow">01 · Identity and lifecycle</div>
 				<h2 id="identity-title" class="form-title">What are we doing?</h2>
@@ -970,6 +978,7 @@ Requested patch: {{ JSON.stringify(request.data, null, 2) }}</pre>
 import { computed, defineComponent, h, onMounted, reactive, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import PageHeader from "../components/PageHeader.vue";
+import ProjectSpending from "../components/ProjectSpending.vue";
 import Avatar from "../components/Avatar.vue";
 import Icon from "../components/Icon.vue";
 import { call } from "../lib/frappe";

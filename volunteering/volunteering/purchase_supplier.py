@@ -20,8 +20,8 @@ def normalise_details(raw):
 	):
 		frappe.throw(_("Enter valid supplier details."))
 	details = {field: cstr(raw.get(field)).strip() for field in DETAIL_FIELDS}
-	if any(not details[field] for field in ("name", "phone", "address", "pan")):
-		frappe.throw(_("Enter supplier name, phone, address and PAN."))
+	if any(not details[field] for field in ("name", "address", "pan")):
+		frappe.throw(_("Enter supplier name, address and PAN."))
 	for field, maximum in (("name", 140), ("phone", 40), ("address", 1000), ("gstin", 15)):
 		if len(details[field]) > maximum:
 			frappe.throw(_("The supplier {0} is too long.").format(field.upper() if field == "gstin" else field))
@@ -88,6 +88,7 @@ def _insert_supplier(name, details=None):
 		doc.supplier_details = "<br>".join(
 			f"{label}: {escape(details[field])}"
 			for field, label in (("pan", "PAN"), ("phone", "Phone"), ("address", "Address"))
+			if details[field]
 		)
 		if doc.meta.has_field("pan"):
 			doc.pan = details["pan"]

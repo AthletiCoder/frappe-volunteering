@@ -1,8 +1,9 @@
 <template>
 	<div class="purchase-page mx-auto max-w-6xl space-y-6 pb-8">
-		<PageHeader :title="order?.name || (editing ? 'New purchase order' : pageInfo.title)" :eyebrow="order || editing ? pageInfo.title : 'Purchasing'" :subtitle="order ? `${order.supplier_name} · ${order.project_name}` : pageInfo.subtitle">
+		<PageHeader :title="order?.name || (editing ? 'New purchase order' : pageInfo.title)" :eyebrow="reviewProject ? 'Project spending register' : order || editing ? pageInfo.title : 'Purchasing'" :subtitle="order ? `${order.supplier_name} · ${order.project_name}` : pageInfo.subtitle">
 			<template #actions>
-				<button v-if="order || editing" class="btn-secondary" @click="goList">{{ pageInfo.title }}</button>
+				<RouterLink v-if="reviewProject" :to="{ path: '/projects', query: { project: reviewProject, spending: 'orders' } }" class="btn-secondary">Back to project spending</RouterLink>
+				<button v-else-if="order || editing" class="btn-secondary" @click="goList">{{ pageInfo.title }}</button>
 				<button v-else-if="workspaceView === 'requests' && workspace?.capabilities.create" class="btn-primary" @click="newOrder">Create purchase order</button>
 			</template>
 		</PageHeader>
@@ -25,7 +26,7 @@
 					</RouterLink>
 				</nav>
 			</section>
-			<section v-if="workspaceView === 'accounts' && !workspace.advance_setup?.ready && workspace.capabilities.accounts" class="notice setup">
+			<section v-if="!reviewProject && workspaceView === 'accounts' && !workspace.advance_setup?.ready && workspace.capabilities.accounts" class="notice setup">
 				<div><strong>Supplier advance accounting</strong><p class="mt-1">Enable the Vendor Advances asset ledger to track payments made before a supplier’s bill arrives.</p></div>
 				<button v-if="workspace.advance_setup?.can_configure" class="btn-secondary mt-3" :disabled="saving" @click="enableAdvances">Enable supplier advances</button>
 				<p v-else class="mt-2">An Accounts Manager can enable this here.</p>
@@ -90,12 +91,18 @@
 							<label class="field-label">Item code (optional)<input v-model.trim="item.item_reference" class="field-input" maxlength="100" placeholder="e.g. WB-450" /></label>
 							<label class="field-label">Quantity *<input v-model.number="item.qty" class="field-input" type="number" min="0.001" step="any" required /></label>
 							<label v-if="!item.item_code" class="field-label">Unit *<select v-model="item.uom" class="field-input" required><option value="">Choose a unit</option><option v-for="unit in workspace.uoms" :key="unit" :value="unit">{{ unit }}</option></select></label>
-							<label class="field-label">{{ legacyTaxes ? 'Unit rate (INR) *' : 'Unit price including taxes (INR) *' }}<input v-model.number="item.rate" class="field-input" type="number" min="0.01" step="0.01" required /></label>
+							<label v-if="legacyTaxes" class="field-label">Unit rate (INR) *<input v-model.number="item.rate" class="field-input" type="number" min="0.01" step="0.01" required /></label>
 							<SearchSelect v-if="item.is_stock_item" v-model="item.warehouse" label="Receiving warehouse *" :options="warehouseOptions" placeholder="Choose a warehouse" empty-text="No eligible receiving warehouse is configured." selection-error="Choose a receiving warehouse." :required="true" />
-						</div><p class="text-right font-semibold">{{ money(Number(item.qty || 0) * Number(item.rate || 0)) }}</p>
+						</div>
+						<div v-if="!legacyTaxes" class="grid gap-4 border-t border-line pt-4 sm:grid-cols-3">
+							<label class="field-label">Unit base price (INR)<input v-model.number="item.unit_price_before_tax" class="field-input" type="number" inputmode="decimal" min="0.01" step="0.01" :required="item.tax_percent !== ''" @input="updateUnitPrice(item, 'unit_price_before_tax', $event)" /></label>
+							<label class="field-label">Tax (%)<input v-model.number="item.tax_percent" class="field-input" type="number" inputmode="decimal" min="0" max="100" step="0.01" :required="item.unit_price_before_tax !== ''" @input="updateUnitPrice(item, 'tax_percent', $event)" /></label>
+							<label class="field-label">Unit price including taxes (INR) *<input v-model.number="item.rate" class="field-input" type="number" inputmode="decimal" min="0.01" step="0.01" required /></label>
+						</div>
+						<p class="text-right text-sm text-muted">Line total <strong class="ml-1 text-base text-ink">{{ money(Number(item.qty || 0) * Number(item.rate || 0)) }}</strong></p>
 					</article>
 					<div class="total"><span>{{ legacyTaxes ? 'Items total before existing taxes' : 'Total including taxes' }}</span><strong>{{ money(itemsTotal) }}</strong></div>
-					<p class="field-help">{{ legacyTaxes ? 'This older draft keeps its existing tax configuration. No tax template can be added or changed here.' : 'Enter the final quoted prices, including any supplier taxes. No additional tax is added. Accounts may optionally record the included tax breakup with the supplier bill.' }}</p>
+					<p class="field-help">{{ legacyTaxes ? 'This draft uses its existing tax configuration.' : 'Enter the quoted price including taxes, or fill in the unit base price and tax percentage to calculate it. The order total uses the price including taxes.' }}</p>
 					<label class="field-label">Quotation or supporting document (optional)<input class="upload" type="file" accept=".pdf,.png,.jpg,.jpeg" @change="pickFile($event, 'order')" /><span v-if="proofs.order" class="field-help">{{ proofs.order.file_name }}</span></label>
 				</section>
 				</div>
@@ -125,6 +132,10 @@
 			<template v-else-if="order">
 				<section class="kit-panel p-5 sm:p-6" aria-label="Order progress">
 					<ProgressTracker :steps="purchaseSteps(order)" label="Order progress" />
+					<div v-if="reviewProject" class="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4 text-sm">
+						<span class="status-pill">{{ order.stage }}</span>
+						<span v-if="order.pending_with" class="text-muted">With {{ order.pending_with }}</span>
+					</div>
 				</section>
 				<section class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
 					<div class="summary"><span>Order total</span><strong>{{ money(order.grand_total) }}</strong><small>{{ order.workflow_state }}</small></div>
@@ -139,10 +150,18 @@
 						<h3 class="font-semibold">New supplier details</h3>
 						<p class="break-words">{{ order.supplier_details.name }}</p>
 						<p class="whitespace-pre-wrap break-words text-sm">{{ order.supplier_details.address }}</p>
-						<p class="text-sm">Phone {{ order.supplier_details.phone }} · PAN {{ order.supplier_details.pan }}</p>
+						<p class="text-sm"><span v-if="order.supplier_details.phone">Phone {{ order.supplier_details.phone }} · </span>PAN {{ order.supplier_details.pan }}</p>
 						<p v-if="order.supplier_details.gstin" class="text-sm">GSTIN {{ order.supplier_details.gstin }}</p>
 					</div>
-					<div v-for="item in order.items" :key="item.name" class="item-card"><div class="flex flex-wrap justify-between gap-3"><div class="min-w-0 break-words"><strong>{{ lineLabel(item) }}</strong><p v-if="!item.custom_item" class="mt-1 text-sm text-muted" v-text="plain(item.description)" /></div><strong>{{ money(item.amount) }}</strong></div><p class="mt-3 text-sm">{{ item.qty }} {{ item.uom }} × {{ money(item.rate) }} · {{ item.received_qty || 0 }} received</p></div>
+					<div v-if="order.supplier_record_details" class="item-card">
+						<h3 class="font-semibold">Registered supplier details</h3>
+						<p class="mt-2 whitespace-pre-wrap break-words text-sm">{{ plain(order.supplier_record_details.replace(/<br\s*\/?\s*>/gi, '\n')) }}</p>
+					</div>
+					<div v-for="item in order.items" :key="item.name" class="item-card">
+						<div class="flex flex-wrap justify-between gap-3"><div class="min-w-0 break-words"><strong>{{ lineLabel(item) }}</strong><p v-if="!item.custom_item" class="mt-1 text-sm text-muted" v-text="plain(item.description)" /></div><strong>{{ money(item.amount) }}</strong></div>
+						<p class="mt-3 text-sm">{{ item.qty }} {{ item.uom }} × {{ money(item.rate) }} · {{ item.received_qty || 0 }} received</p>
+						<p v-if="item.unit_price_before_tax != null" class="mt-1 text-sm text-muted">Unit base {{ money(item.unit_price_before_tax) }} · {{ item.tax_percent }}% tax</p>
+					</div>
 					<p v-if="order.terms" class="whitespace-pre-wrap text-sm text-muted">{{ plain(order.terms) }}</p>
 					<div class="total"><span>{{ legacyTaxes ? `Existing taxes ${money(order.tax_amount)}` : 'Total including taxes' }}</span><strong>{{ money(order.grand_total) }}</strong></div>
 					<div class="flex flex-wrap gap-3">
@@ -203,15 +222,30 @@
 
 				<section v-if="order.receipts.length" class="panel space-y-4"><h2 class="section-title">Delivery history</h2><article v-for="receipt in order.receipts" :key="receipt.name" class="item-card"><strong>{{ receipt.name }}</strong><p class="mt-1 text-sm text-muted">{{ dateLabel(receipt.posting_date) }}</p><p v-for="item in receipt.items" :key="item.name" class="mt-2 text-sm">{{ lineLabel(item) }} · {{ item.qty }} {{ item.uom }} received</p></article></section>
 				<section v-if="order.invoices.length" class="panel space-y-4"><h2 class="section-title">Supplier bills</h2><article v-for="invoice in order.invoices" :key="invoice.name" class="item-card"><div class="flex flex-wrap justify-between gap-3"><div><strong>{{ invoice.bill_no }}</strong><p class="mt-1 text-sm text-muted">{{ invoice.name }} · {{ dateLabel(invoice.bill_date) }}</p></div><strong>{{ money(invoice.grand_total) }}</strong></div><div class="mt-4 fields text-sm"><p>Advance applied: {{ money(invoice.total_advance) }}</p><p>Still payable: <strong>{{ money(invoice.outstanding_amount) }}</strong></p></div>
+					<ul v-if="invoice.items?.length" class="mt-4 divide-y divide-line border-t border-line text-sm">
+						<li v-for="(item, index) in invoice.items" :key="index" class="flex justify-between gap-3 py-2">
+							<span><strong class="block">{{ item.item_name }}</strong><span class="text-muted">{{ item.expense_account }}</span></span>
+							<strong>{{ money(item.amount) }}</strong>
+						</li>
+					</ul>
 					<details v-if="workspace.capabilities.accounts && invoice.tax_breakup" class="mt-5 rounded-xl border border-line bg-surface p-4"><summary class="cursor-pointer text-sm font-semibold">Included tax breakup — Accounts record</summary><p class="field-help">{{ invoice.tax_breakup.treatment }}. No GST credit is claimed.</p><div v-for="(row, index) in invoice.tax_breakup.items" :key="index" class="mt-4 space-y-2 border-t border-line pt-4 text-sm"><strong>{{ row.item_name }}</strong><div class="fields"><p>Value before taxes: {{ money(row.base_amount) }}</p><p>Tax-inclusive cost: {{ money(row.gross_amount) }}</p><p v-for="field in purchaseTaxFields" :key="field.key">{{ field.label }}: {{ money(row[field.key]) }}</p></div></div><p class="field-help">Recorded by {{ invoice.tax_breakup.recorded_by }} · {{ dateLabel(invoice.tax_breakup.recorded_on) }}</p></details>
 				</article></section>
 				<section v-if="order.payments.length" class="panel space-y-4"><h2 class="section-title">Payment history</h2><article v-for="entry in order.payments" :key="entry.name" class="item-card"><div class="flex flex-wrap justify-between gap-3"><div><strong>{{ entry.name }}</strong><p class="mt-1 text-sm text-muted">{{ dateLabel(entry.posting_date) }} · {{ entry.reference_no || 'Cash' }}</p><p class="mt-1 text-xs text-muted">{{ entry.paid_from }}</p></div><strong>{{ money(entry.paid_amount) }}</strong></div></article></section>
 				<section v-if="order.attachments.length" class="panel space-y-3"><h2 class="section-title">Supporting documents</h2><a v-for="file in order.attachments" :key="file.file_url" :href="file.file_url" class="block break-words text-sm text-accent underline" target="_blank" rel="noopener">{{ file.file_name }} <span class="text-muted">· {{ file.attached_to_name }}</span></a></section>
+				<section v-if="order.history?.length" class="panel">
+					<h2 class="section-title">Order history</h2>
+					<ul class="mt-3 divide-y divide-line">
+						<li v-for="(event, index) in order.history" :key="index" class="py-3 text-sm">
+							<p>{{ plain(event.content) }}</p>
+							<p class="mt-1 text-muted">{{ event.comment_by }} · {{ dateLabel(event.creation) }}</p>
+						</li>
+					</ul>
+				</section>
 
 				<section v-if="workspaceView === 'approvals' && order.actions.review" class="panel space-y-5"><h2 class="section-title">Review purchase order</h2><p class="field-help">{{ order.actions.approval_flags.can_approve ? 'This order is within your current approval authority.' : 'A higher authority is required for approval.' }}</p><label class="field-label">Review notes<textarea v-model="reviewNote" class="field-input" rows="3" /></label><div class="action-bar"><button v-if="order.actions.transitions.includes('Reject')" class="btn-secondary" :disabled="saving" @click="review('Reject')">Reject order</button><button v-if="order.actions.approval_flags.can_escalate" class="btn-secondary" :disabled="saving" @click="review('Escalate')">Escalate</button><button v-if="order.actions.transitions.includes('Approve')" class="btn-primary" :disabled="saving" @click="review('Approve')">Approve purchase order</button></div></section>
 			</template>
 
-			<details v-if="workspaceView === 'accounts' && workspace.capabilities.manage_suppliers && !order" class="panel">
+			<details v-if="!reviewProject && workspaceView === 'accounts' && workspace.capabilities.manage_suppliers && !order" class="panel">
 				<summary class="cursor-pointer font-semibold">Register a supplier</summary>
 				<form class="mt-5 max-w-2xl space-y-4" @submit.prevent="createSupplier">
 					<PurchaseSupplierFields :details="supplier" />
@@ -249,10 +283,11 @@ const workspace = ref(null), order = ref(null), loading = ref(true), saving = re
 const error = ref(''), message = ref(''), editing = ref(false), action = ref(''), filter = ref(''), search = ref(''), reviewNote = ref('');
 const budgetWarnings = ref([]);
 const projectFilter = computed(() => typeof route.query.project === 'string' ? route.query.project : '');
+const reviewProject = computed(() => typeof route.query.review_project === 'string' ? route.query.review_project : '');
 const projectViews = computed(() => projectPurchaseLinks(homePayload.value, projectFilter.value));
 const key = () => uid();
 const blankSupplier = () => ({ name: '', phone: '', address: '', pan: '', gstin: '' });
-const blankItem = () => ({ key: key(), item_code: '', item_reference: '', description: '', uom: 'Nos', qty: 1, rate: '', warehouse: '' });
+const blankItem = () => ({ key: key(), item_code: '', item_reference: '', description: '', uom: 'Nos', qty: 1, rate: '', unit_price_before_tax: '', tax_percent: '', warehouse: '' });
 const blankOrder = () => ({ request_key: key(), supplier: '', supplier_details: blankSupplier(), project: '', transaction_date: workspace.value?.today || '', schedule_date: workspace.value?.today || '', terms: '', items: [blankItem()] });
 const form = reactive(blankOrder()), delivery = reactive({}), bill = reactive({}), payment = reactive({});
 const proofs = reactive({ order: null, receive: null, invoice: null });
@@ -309,6 +344,14 @@ async function load() {
 		// Clear the previous perspective before awaiting a restricted page, so a
 		// denied route never leaves another page's orders or actions on screen.
 		workspace.value = null; order.value = null; editing.value = false;
+		if (reviewProject.value) {
+			if (!route.query.order) throw new Error('Choose a purchase order from the project spending register.');
+			const nextOrder = await call(`${API}get_purchase`, { name: route.query.order, view: 'project-review', project: reviewProject.value });
+			if (revision !== loadRevision) return;
+			order.value = nextOrder;
+			workspace.value = { currency: nextOrder.currency, capabilities: { accounts: true } };
+			return;
+		}
 		if (route.query.new === '1' && props.workspaceView !== 'requests') { await router.replace({ path: '/vendor-purchases', query: { new: '1', project: route.query.project } }); return; }
 		const nextWorkspace = await readWorkspace();
 		if (revision !== loadRevision) return;
@@ -343,11 +386,20 @@ function editOrder() {
 		items: current.items.map(row => ({
 			...blankItem(), item_code: row.custom_item ? '' : row.item_code, item_name: row.item_name,
 			description: plain(row.description), item_reference: row.item_reference || '', uom: row.uom, qty: row.qty, rate: row.rate,
+			unit_price_before_tax: row.unit_price_before_tax ?? '', tax_percent: row.tax_percent ?? '',
 			warehouse: row.warehouse || '',
 			is_stock_item: row.is_stock_item ?? workspace.value.items?.find(item => item.name === row.item_code)?.is_stock_item,
 		})),
 	});
 	editing.value = true;
+}
+function updateUnitPrice(item, field, event) {
+	item[field] = event.target.value === '' ? '' : event.target.valueAsNumber;
+	if (item.unit_price_before_tax === '' || item.tax_percent === '') return;
+	const base = Math.round(item.unit_price_before_tax * 100);
+	const percent = Math.round(item.tax_percent * 100);
+	if (!Number.isSafeInteger(base) || base <= 0 || !Number.isInteger(percent) || percent < 0 || percent > 10000) return;
+	item.rate = Number((BigInt(base) * BigInt(10000 + percent) + 5000n) / 10000n) / 100;
 }
 function useSupplier(match) {
 	if (!supplierOptions.value.some(option => option.value === match.name)) workspace.value.suppliers.push(match);
@@ -364,7 +416,7 @@ async function saveOrder(submit) {
 		const details = {
 			...form, supplier: supplierMode.value === 'existing' ? form.supplier : '',
 			supplier_details: supplierMode.value === 'new' ? form.supplier_details : null,
-			items: form.items.map(({ item_code, item_reference, description, uom, qty, rate, warehouse }) => ({ item_code, item_reference, description, uom, qty, rate, warehouse })),
+			items: form.items.map(({ item_code, item_reference, description, uom, qty, rate, warehouse, unit_price_before_tax, tax_percent }) => ({ item_code, item_reference, description, uom, qty, rate, warehouse, unit_price_before_tax, tax_percent })),
 			proof: proofs.order,
 		};
 		const result = await call(`${API}save_purchase`, { details, name: order.value?.name || null, modified: order.value?.modified || null, submit: submit ? 1 : 0 });

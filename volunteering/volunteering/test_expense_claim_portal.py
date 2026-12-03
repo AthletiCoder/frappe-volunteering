@@ -46,6 +46,7 @@ from volunteering.volunteering.expense_claim_workflow_portal import (
 	get_expense_claim_work_item,
 	get_expense_claim_work_queue,
 )
+from volunteering.volunteering.project_finance import get_spending
 from volunteering.volunteering.receipt_review import review_receipts
 
 
@@ -165,6 +166,28 @@ class IntegrationTestExpenseClaimPortal(IntegrationTestCase):
 		)
 		self.assertEqual(file_row.is_private, 1)
 		self.assertEqual(file_row.file_url, claim.expenses[0].receipt_attachment)
+
+	def test_accounts_manager_can_inspect_claim_before_receipt_review(self):
+		manager = get_or_create_user(
+			"project-spending-accounts@example.com", ["Accounts Manager"], "Project Finance Reviewer",
+		)
+		frappe.set_user(self.user)
+		result = submit_expense_claim(self._payload())
+		with self.assertRaises(frappe.PermissionError):
+			get_spending(self.project)
+		with self.assertRaises(frappe.PermissionError):
+			get_expense_claim_work_item(result["name"], review_project=self.project)
+
+		frappe.set_user(manager)
+		with self.assertRaises(frappe.PermissionError):
+			get_expense_claim_work_item(result["name"])
+		claims = {row["name"]: row for row in get_spending(self.project)["claims"]}
+		self.assertEqual(claims[result["name"]]["pending_with"], "Receipt reviewers")
+		detail = get_expense_claim_work_item(result["name"], review_project=self.project)
+		self.assertFalse(any(detail["access"].values()))
+		self.assertFalse(detail["approval_recorded"])
+		self.assertEqual(detail["expenses"][0]["invoice_number"], "PORTAL-001")
+		self.assertTrue(detail["expenses"][0]["receipt_attachment"].startswith("/private/files/"))
 
 	def test_large_claim_submits_despite_saved_legacy_caps(self):
 		settings = "Volunteering Accounting Settings"

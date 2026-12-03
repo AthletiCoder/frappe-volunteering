@@ -18,6 +18,7 @@ from volunteering.volunteering.accounting_test_utils import (
 from volunteering.volunteering.budget_service import (
 	UNASSIGNED_ACCOUNT, get_document_account_amounts, get_strict_budget_violations,
 )
+from volunteering.volunteering.project_finance import get_spending
 from volunteering.volunteering.vendor_purchases import (
 	KEY, configure_vendor_advances, create_purchase_master, find_purchase_supplier, get_purchase,
 	get_purchase_workspace, record_goods_received, record_supplier_invoice,
@@ -104,17 +105,21 @@ class IntegrationTestVendorPurchases(IntegrationTestCase):
 
 	def test_requester_proposes_supplier_and_buys_multiple_free_text_items(self):
 		label = "Purchase test supplier " + uuid4().hex[:10]
-		details = {"name": label, "phone": "9000000000", "address": "Demo lane, Pune", "pan": "AAACX8941Z"}
+		details = {"name": label, "address": "Demo lane, Pune", "pan": "AAACX8941Z"}
 		payload = self.payload()
 		payload.pop("supplier")
 		payload["supplier_details"] = details
 		payload["items"] = [
-			{"description": "Woollen blankets, single size", "qty": 2, "rate": 450, "uom": "Nos", "item_reference": "WB-450"},
-			{"description": "Fabric, 2.5 m", "qty": 2.5, "rate": 40, "uom": "Meter"},
+			{"description": "Woollen blankets, single size", "qty": 2, "rate": 450, "uom": "Nos", "item_reference": "WB-450", "unit_price_before_tax": 375, "tax_percent": 20},
+			{"description": "Fabric, 2.5 m", "qty": 2.5, "rate": 40, "uom": "Meter", "unit_price_before_tax": 40, "tax_percent": 0},
 		]
 		frappe.set_user(self.requester)
 		draft = save_purchase(payload)
 		self.assertEqual(draft["supplier_details"]["address"], details["address"])
+		self.assertEqual(draft["supplier_details"]["phone"], "")
+		self.assertEqual(draft["items"][0]["unit_price_before_tax"], 375)
+		self.assertEqual(draft["items"][0]["tax_percent"], 20)
+		self.assertEqual(draft["items"][1]["tax_percent"], 0)
 		self.assertEqual(draft["supplier_name"], label)
 		pending = save_purchase(payload, draft["name"], draft["modified"], submit=1)
 		second = save_purchase({**payload, "request_key": str(uuid4())}, submit=1)
@@ -150,6 +155,41 @@ class IntegrationTestVendorPurchases(IntegrationTestCase):
 		self.assertAlmostEqual(self.balance(self.expense, bill.name), 1000)
 		paid = record_vendor_payment(posted["name"], self.payment(1000, invoice=bill.name))
 		self.assertEqual(paid["invoices"][0].outstanding_amount, 0)
+
+	def test_project_review_shows_submitted_orders_and_keeps_approval_permissions(self):
+		frappe.set_user(self.requester)
+		draft = save_purchase(self.payload())
+		submitted = save_purchase(self.payload(), submit=1)
+		with self.assertRaises(frappe.PermissionError):
+			get_spending(self.project)
+		with self.assertRaises(frappe.PermissionError):
+			get_purchase(submitted["name"], "project-review", self.project)
+
+		frappe.set_user(self.accounts)
+		self.assertNotIn(submitted["name"], [row.name for row in get_purchase_workspace("accounts")["orders"]])
+		orders = {row.name: row for row in get_spending(self.project)["orders"]}
+		self.assertNotIn(draft["name"], orders)
+		self.assertEqual(orders[submitted["name"]].stage, "Pending Approval")
+		self.assertIn("Board of Directors", orders[submitted["name"]].pending_with)
+		detail = get_purchase(submitted["name"], "project-review", self.project)
+		self.assertEqual(detail["items"][0]["qty"], 10)
+		for action in ("edit", "review", "receive", "invoice", "pay"):
+			self.assertFalse(detail["actions"][action])
+		with self.assertRaises(frappe.PermissionError):
+			get_purchase(draft["name"], "project-review", self.project)
+
+		frappe.set_user(self.manager)
+		review_purchase(submitted["name"], "Reject", submitted["modified"], "Supplier quote declined")
+		frappe.set_user(self.accounts)
+		orders = {row.name: row for row in get_spending(self.project)["orders"]}
+		self.assertEqual(orders[submitted["name"]].stage, "Rejected")
+
+	def test_inconsistent_quote_tax_cannot_change_order_total(self):
+		frappe.set_user(self.requester)
+		payload = self.payload()
+		payload["items"][0].update(unit_price_before_tax=90, tax_percent=18)
+		with self.assertRaisesRegex(frappe.ValidationError, "tax-inclusive unit price"):
+			save_purchase(payload)
 
 	def test_rejected_supplier_proposal_stays_on_order(self):
 		name = "Rejected Supplier " + uuid4().hex[:8]
