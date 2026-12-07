@@ -24,7 +24,6 @@
 				<RouterLink v-else to="/expense-claim" class="btn-primary"
 					>Submit an expense</RouterLink
 				>
-				<RouterLink v-if="!selected" to="/expense-claim/multiple" class="btn-secondary">Submit multiple invoices</RouterLink>
 				<RouterLink to="/home" class="btn-back">Home</RouterLink>
 			</template>
 		</PageHeader>
@@ -115,7 +114,7 @@
 					<section v-if="selected.related_invoices?.length > 1" class="kit-panel overflow-hidden">
 						<header class="border-b border-line px-5 py-4">
 							<h2 class="font-display text-base font-semibold text-ink">Invoices in this submission</h2>
-							<p class="mt-1 text-sm text-muted">Combined amount for approval: {{ money(selected.expense_submission_total, selected.currency) }}. Each invoice is reviewed and posted separately.</p>
+							<p class="mt-1 text-sm text-muted">Total submitted together {{ money(selected.expense_submission_total, selected.currency) }}. This claim is approved using its own amount.</p>
 						</header>
 						<button v-for="invoice in selected.related_invoices" :key="invoice.name" type="button" class="list-row group" :aria-current="invoice.name === selected.name ? 'true' : undefined" @click="openDetail(invoice.name)">
 							<span class="min-w-0"><strong class="text-sm text-ink">{{ invoice.name }}</strong><span class="block text-xs text-muted">{{ date(invoice.posting_date) }} · {{ invoice.workflow_state }}</span></span>

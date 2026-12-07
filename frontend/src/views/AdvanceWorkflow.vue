@@ -10,7 +10,8 @@
 			"
 		>
 			<template #actions>
-				<button v-if="selected" type="button" class="btn-secondary" @click="closeDetail">
+				<RouterLink v-if="approvalHistory" to="/approved-requests/advances" class="btn-secondary">Back to my approvals</RouterLink>
+				<button v-else-if="selected" type="button" class="btn-secondary" @click="closeDetail">
 					Back to queue
 				</button>
 				<RouterLink to="/home" class="btn-back">Home</RouterLink>
@@ -21,7 +22,7 @@
 		<p v-if="success" class="success-box mb-4" role="status">{{ success }}</p>
 		<p v-if="loading" class="text-muted" role="status">Loading advances…</p>
 
-		<template v-if="!loading && !selected">
+		<template v-if="!loading && !selected && !approvalHistory">
 			<div class="list-board">
 				<aside class="min-w-0">
 					<div class="filter-rail kit-panel" role="group" aria-label="Queues">
@@ -70,8 +71,9 @@
 		</template>
 
 		<template v-if="!loading && selected">
-			<div class="triage">
+			<div :class="approvalHistory ? 'mx-auto max-w-5xl' : 'triage'">
 				<QueueRail
+					v-if="!approvalHistory"
 					class="triage__rail hidden xl:flex"
 					:items="railItems"
 					:active-key="selected.name"
@@ -85,7 +87,8 @@
 					<Summary label="Employee" :value="selected.employee_name" />
 					<Summary label="Project" :value="selected.project_name || selected.project" />
 					<Summary label="Use" :value="selected.advance_use" />
-					<Summary label="Workflow" :value="selected.workflow_state" />
+					<Summary :label="approvalHistory ? 'Current status' : 'Workflow'" :value="approvalHistory ? selected.status : selected.workflow_state" />
+					<Summary v-if="selected.approved_on" label="Approved by you" :value="date(selected.approved_on)" />
 				</div>
 				<div class="grid gap-3 grid-cols-2 sm:grid-cols-5 mt-4">
 					<Summary
@@ -410,6 +413,7 @@ import { call } from "../lib/frappe";
 const API = "volunteering.volunteering.advance_workflow_portal.";
 const route = useRoute();
 const router = useRouter();
+const approvalHistory = computed(() => route.query.approved === "1");
 const loading = ref(true);
 const busy = ref(false);
 const error = ref("");
@@ -490,9 +494,11 @@ async function load() {
 	loading.value = true;
 	error.value = "";
 	try {
-		queuePayload.value = await call(`${API}get_advance_work_queue`);
-		if (!visibleTabs.value.some((item) => item.key === tab.value)) {
-			tab.value = visibleTabs.value[0]?.key || "approval";
+		if (!approvalHistory.value) {
+			queuePayload.value = await call(`${API}get_advance_work_queue`);
+			if (!visibleTabs.value.some((item) => item.key === tab.value)) {
+				tab.value = visibleTabs.value[0]?.key || "approval";
+			}
 		}
 		if (route.query.advance) await loadDetail(String(route.query.advance));
 		else selected.value = null;
@@ -505,7 +511,7 @@ async function load() {
 }
 
 async function loadDetail(name) {
-	selected.value = await call(`${API}get_advance_work_item`, { name });
+	selected.value = await call(`${API}get_advance_work_item`, { name, approval_history: approvalHistory.value ? 1 : undefined });
 	decisionReason.value = "";
 	payment.amount = selected.value.payment?.outstanding || null;
 	payment.paid_from =
@@ -611,7 +617,7 @@ function date(value) {
 
 watch(() => route.fullPath, load);
 watch(tab, (value) => {
-	if (!selected.value && route.query.view !== value)
+	if (!approvalHistory.value && !selected.value && route.query.view !== value)
 		router.replace({ path: "/advance-workflow", query: { view: value } });
 });
 watch(selectedPaymentAccount, () => {

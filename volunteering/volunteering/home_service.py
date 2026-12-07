@@ -76,6 +76,14 @@ def get_home_payload():
 		and employee
 		and frappe.db.exists("Employee", {"reports_to": employee, "status": "Active"})
 	)
+	from volunteering.volunteering.approval_history import has_recorded_approval
+
+	flags["show_approval_history"] = bool(
+		flags["allowed"] and (
+			flags["has_team"] or "Expense Approver" in roles or user_has_board_of_directors(user)
+			or user == "Administrator" or has_recorded_approval(user)
+		)
+	)
 	from volunteering.volunteering.hr_policy import is_policy_manager
 	flags["show_approver_inbox"] = flags["show_approver_inbox"] or flags["has_team"] or is_policy_manager(user)
 	full_name = frappe.db.get_value("User", user, "full_name") or user
@@ -345,15 +353,19 @@ def _team_actions(include_team=True):
 
 
 def _purchasing_actions(user, employee):
+	from volunteering.volunteering.purchase_followups import DOCTYPE, MANAGER
+
 	roles = set(frappe.get_roles(user))
 	links = []
 	if employee or user == "Administrator":
 		links.append({"id": "my_purchase_requests", "label": _("My purchase requests"), "hint": _("Raise a purchase request and track only the orders you submitted."), "route": "/volunteering/vendor-purchases"})
 		can_review = user == "Administrator" or "Expense Approver" in roles or user_has_board_of_directors(user) or bool(
 			frappe.db.exists("Employee", {"reports_to": employee, "status": "Active"}) if employee else False
-		) or bool(frappe.db.exists("Purchase Order", {"pending_approver": user, "workflow_state": "Pending Approval", "home_purchase_request_key": ["is", "set"]}))
+		) or bool(frappe.db.exists("Purchase Order", {"pending_approver": user, "workflow_state": "Pending Approval", "home_purchase_request_key": ["is", "set"]})) or bool(
+			frappe.db.exists("DocType", DOCTYPE) and frappe.db.exists(DOCTYPE, {"approver": user, "status": MANAGER})
+		)
 		if can_review:
-			links.append({"id": "purchase_approvals", "label": _("Purchase approvals"), "hint": _("Review pending purchase requests assigned to you."), "route": "/volunteering/purchase-approvals"})
+			links.append({"id": "purchase_approvals", "label": _("Purchase approvals"), "hint": _("Review assigned orders, supplier bills and advance requests."), "route": "/volunteering/purchase-approvals"})
 	if user == "Administrator" or {"Accounts User", "Accounts Manager"}.intersection(roles):
 		links.append({"id": "approved_purchases", "label": _("Approved purchases — Accounts"), "hint": _("Process approved orders, supplier advances, deliveries, bills and payments."), "route": "/volunteering/purchase-accounts"})
 	return links
@@ -777,6 +789,14 @@ def _approver_inbox(user, employee):
 	items.extend(_pending_approver_inbox("Expense Claim", _("Claim"), user))
 	items.extend(_pending_approver_inbox("Employee Advance", _("Advance"), user))
 	items.extend(_pending_approver_inbox("Purchase Order", _("Purchase order"), user))
+	from volunteering.volunteering.purchase_followups import workspace_requests
+
+	items.extend({
+		"id": f"Supplier Payment Request::{row['name']}", "kind": _(row["kind"]),
+		"title": row["supplier_name"] or row["purchase_order"],
+		"subtitle": row["purchase_order"], "route": "/volunteering/purchase-approvals",
+		"modified": str(row["modified"]),
+	} for row in workspace_requests("approvals"))
 	items.sort(key=lambda row: row.get("modified") or "", reverse=True)
 	return items[:INBOX_CAP]
 
@@ -1020,6 +1040,15 @@ def _accounts_queues():
 			"id": "vendor_pay", "label": _("Supplier bills to pay"),
 			"count": vendor_payments, "route": "/volunteering/purchase-accounts?view=payments",
 		})
+	from volunteering.volunteering.purchase_followups import workspace_requests
+
+	if frappe.session.user == "Administrator" or {"Accounts User", "Accounts Manager"} & set(frappe.get_roles()):
+		supplier_requests = workspace_requests("accounts")
+		if supplier_requests:
+			queues.append({
+				"id": "supplier_requests", "label": _("Approved supplier bills and advances"),
+				"count": len(supplier_requests), "route": "/volunteering/purchase-accounts",
+			})
 	if residual:
 		queues.append(
 			{

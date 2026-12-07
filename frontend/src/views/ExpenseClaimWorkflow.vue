@@ -10,7 +10,8 @@
 			"
 		>
 			<template #actions>
-				<RouterLink v-if="reviewProject" :to="{ path: '/projects', query: { project: reviewProject, spending: 'claims' } }" class="btn-secondary">Back to project spending</RouterLink>
+				<RouterLink v-if="approvalHistory" to="/approved-requests/expenses" class="btn-secondary">Back to my approvals</RouterLink>
+				<RouterLink v-else-if="reviewProject" :to="{ path: '/projects', query: { project: reviewProject, spending: 'claims' } }" class="btn-secondary">Back to project spending</RouterLink>
 				<button v-else-if="selected" type="button" class="btn-secondary" @click="closeDetail">
 					Back to queue
 				</button>
@@ -22,7 +23,7 @@
 		<p v-if="success" class="success-box mb-4" role="status">{{ success }}</p>
 		<p v-if="loading" class="text-muted" role="status">Loading expense claims…</p>
 
-		<template v-if="!loading && !selected && !reviewProject">
+		<template v-if="!loading && !selected && !readOnly">
 			<div class="list-board">
 				<aside class="min-w-0">
 					<div class="filter-rail kit-panel" role="group" aria-label="Queues">
@@ -69,9 +70,9 @@
 		</template>
 
 		<template v-if="!loading && selected">
-			<div :class="reviewProject ? 'mx-auto max-w-5xl' : 'triage'">
+			<div :class="readOnly ? 'mx-auto max-w-5xl' : 'triage'">
 				<QueueRail
-					v-if="!reviewProject"
+					v-if="!readOnly"
 					class="triage__rail hidden xl:flex"
 					:items="railItems"
 					:active-key="selected.name"
@@ -88,6 +89,7 @@
 					<Summary label="Payment source" :value="selected.source" />
 					<Summary label="Workflow" :value="selected.stage || selected.workflow_state" />
 					<Summary v-if="selected.pending_with" label="Pending with" :value="selected.pending_with" />
+					<Summary v-if="selected.approved_on" label="Approved by you" :value="date(selected.approved_on)" />
 					<Summary label="Accounting date" :value="date(selected.posting_date)" />
 				</div>
 				<div class="grid gap-3 grid-cols-2 sm:grid-cols-3 mt-4">
@@ -105,7 +107,7 @@
 					/>
 				</div>
 			</section>
-			<section v-if="reviewProject && (selected.remark || selected.receipt_review_notes || selected.classification_note)" class="form-card mb-5 space-y-2">
+			<section v-if="readOnly && (selected.remark || selected.receipt_review_notes || selected.classification_note)" class="form-card mb-5 space-y-2">
 				<h2 class="form-title">Claim notes</h2>
 				<p v-if="selected.remark" class="whitespace-pre-wrap text-sm">{{ selected.remark }}</p>
 				<p v-if="selected.receipt_review_notes" class="whitespace-pre-wrap text-sm"><strong>Receipt review</strong> · {{ selected.receipt_review_notes }}</p>
@@ -113,7 +115,7 @@
 			</section>
 			<section v-if="selected.related_invoices?.length > 1" class="form-card mb-5">
 				<h2 class="form-title">Linked invoice submission</h2>
-				<p class="text-sm text-muted mb-3">Approval limit is checked against the full submission of {{ money(selected.approval_basis, selected.currency) }}. Each invoice has its own receipt review, classification and accounting date.</p>
+				<p class="text-sm text-muted mb-3">Approval authority for this invoice is based on {{ money(selected.approval_basis, selected.currency) }}. Each linked invoice is reviewed separately.</p>
 				<div class="divide-y divide-line">
 					<div v-for="invoice in selected.related_invoices" :key="invoice.name" class="flex w-full justify-between gap-3 py-3 text-left text-sm text-muted">
 						<span>{{ invoice.name }} · {{ date(invoice.posting_date) }} · {{ invoice.workflow_state }}</span><span>{{ money(invoice.total_claimed_amount, selected.currency) }}</span>
@@ -446,6 +448,8 @@ const API = "volunteering.volunteering.expense_claim_workflow_portal.";
 const route = useRoute();
 const router = useRouter();
 const reviewProject = computed(() => String(route.query.review_project || ""));
+const approvalHistory = computed(() => route.query.approved === "1");
+const readOnly = computed(() => Boolean(reviewProject.value || approvalHistory.value));
 const loading = ref(true);
 const busy = ref(false);
 const error = ref("");
@@ -540,7 +544,7 @@ async function load() {
 	loading.value = true;
 	error.value = "";
 	try {
-		if (!reviewProject.value) {
+		if (!readOnly.value) {
 			queuePayload.value = await call(`${API}get_expense_claim_work_queue`);
 			if (!visibleTabs.value.some((item) => item.key === tab.value)) {
 				tab.value = visibleTabs.value[0]?.key || "approval";
@@ -557,7 +561,9 @@ async function load() {
 }
 
 async function loadDetail(name) {
-	selected.value = await call(`${API}get_expense_claim_work_item`, { name, review_project: reviewProject.value || undefined });
+	selected.value = await call(`${API}get_expense_claim_work_item`, {
+		name, review_project: reviewProject.value || undefined, approval_history: approvalHistory.value ? 1 : undefined,
+	});
 	review.notes = "";
 	Object.keys(sanctioned).forEach((key) => delete sanctioned[key]);
 	selected.value.expenses.forEach((item) => (sanctioned[item.name] = Number(item.amount || 0)));
@@ -736,7 +742,7 @@ function date(value) {
 
 watch(() => route.fullPath, load);
 watch(tab, (value) => {
-	if (!selected.value && !route.query.claim && route.query.view !== value)
+	if (!readOnly.value && !selected.value && !route.query.claim && route.query.view !== value)
 		router.replace({ path: "/expense-claim-workflow", query: { view: value } });
 });
 onMounted(load);

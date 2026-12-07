@@ -94,18 +94,6 @@ def get_document_amount(doc):
 
 def get_document_approval_amount(doc):
 	"""Amount used for approval authority, distinct from transaction value."""
-	if doc.doctype == "Expense Claim" and doc.get("expense_submission_id"):
-		# A multi-invoice submission creates separately dated claims for accurate
-		# financial years. The split must never lower the manager's authority tier.
-		rows = frappe.get_all(
-			"Expense Claim",
-			filters={"expense_submission_id": doc.expense_submission_id},
-			fields=["name", "total_claimed_amount"],
-		)
-		current_total = sum(
-			flt(row.total_claimed_amount) for row in rows if row.name != doc.name
-		) + get_document_amount(doc)
-		return max(flt(doc.get("expense_submission_total")), flt(current_total, 2))
 	if doc.doctype == "Employee Advance" and doc.get("employee"):
 		from volunteering.volunteering.employee_advance_controls import (
 			get_advance_approval_exposure,
@@ -639,6 +627,10 @@ def on_accounting_workflow_state_change(doc, method=None):
 	"""Send email alert when routed to a pending approval state."""
 	if doc.doctype not in ACCOUNTING_WORKFLOW_DOCTYPES:
 		return
+	if doc.doctype == "Expense Claim" and doc.workflow_state in ("Pending Accounts Classification", "Approved"):
+		from volunteering.volunteering.approval_history import record_expense_approval
+
+		record_expense_approval(doc, doc.get_doc_before_save())
 	if doc.doctype == "Expense Claim" and doc.workflow_state == "Pending Receipt Review":
 		previous = doc.get_doc_before_save()
 		if not previous or previous.workflow_state != doc.workflow_state:

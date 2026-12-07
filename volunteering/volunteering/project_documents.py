@@ -9,6 +9,7 @@ from frappe.core.doctype.file.file import File
 from frappe.utils import cint
 
 from volunteering.volunteering import project_workspace as workspace
+from volunteering.volunteering import purchase_followups
 from volunteering.volunteering.expense_approval_limits_portal import REVISION_DOCTYPE, can_manage_expense_approval_limits
 
 _writing = ContextVar("project_evidence_write", default=False)
@@ -39,6 +40,10 @@ def approval_limit_proof(file):
 	return file.attached_to_doctype == REVISION_DOCTYPE and bool(file.attached_to_name)
 
 
+def supplier_bill_proof(file):
+	return file.attached_to_doctype == purchase_followups.DOCTYPE and bool(file.attached_to_name)
+
+
 def can_read(file, user=None):
 	from volunteering.volunteering.collaboration import file_scoped, can_read_file
 	if file_scoped(file):
@@ -52,6 +57,9 @@ def can_read(file, user=None):
 		return can_manage(user)
 	if approval_limit_proof(file):
 		return can_manage_expense_approval_limits(user)
+	if supplier_bill_proof(file):
+		request = frappe.db.get_value(purchase_followups.DOCTYPE, file.attached_to_name, ["owner", "approver", "approved_by"], as_dict=True)
+		return bool(request and purchase_followups.has_permission(request, user, ptype="read"))
 	if not scoped(file):
 		return True
 	user = user or frappe.session.user
@@ -81,7 +89,7 @@ def has_permission(doc, user=None, ptype=None, **kwargs):
 
 	if scoped_file(doc):
 		return ptype in ("read", "select") and can_read(doc, user)
-	if opening_proof(doc) or approval_limit_proof(doc):
+	if opening_proof(doc) or approval_limit_proof(doc) or supplier_bill_proof(doc):
 		return ptype in ("read", "select", "print") and can_read(doc, user)
 	if scoped(doc):
 		return ptype in ("read", "select", "print") and can_read(doc, user)
@@ -94,6 +102,9 @@ def validate_change(doc, method=None):
 	from volunteering.volunteering.collaboration import validate_file_change
 	validate_file_change(doc, method)
 	previous = doc.get_doc_before_save()
+	if supplier_bill_proof(doc) or (previous and supplier_bill_proof(previous)):
+		if not (doc.is_new() and purchase_followups.writing_bill.get() and cint(doc.is_private)):
+			frappe.throw(_("Supplier bill evidence is retained with its payment request."), frappe.PermissionError)
 	if approval_limit_proof(doc) or (previous and approval_limit_proof(previous)):
 		if not (doc.is_new() and doc.flags.approval_limit_attachment and cint(doc.is_private)
 				and can_manage_expense_approval_limits()):
@@ -125,7 +136,7 @@ class ProjectAwareFile(File):
 		from volunteering.volunteering.employee_bank_accounts import scoped_file
 
 		from volunteering.volunteering.collaboration import file_scoped
-		if (scoped(self) or scoped_file(self) or opening_proof(self) or approval_limit_proof(self) or file_scoped(self)) and not _writing.get() and not can_read(self):
+		if (scoped(self) or scoped_file(self) or opening_proof(self) or approval_limit_proof(self) or supplier_bill_proof(self) or file_scoped(self)) and not _writing.get() and not can_read(self):
 			frappe.throw(_("You cannot download this private document."), frappe.PermissionError)
 		return super().get_content(encodings)
 
@@ -179,7 +190,10 @@ def file_query(user=None):
 		f"SELECT 1 FROM `tabJournal Entry` je WHERE je.name=`tabFile`.attached_to_name "
 		f"AND je.user_remark LIKE {frappe.db.escape(MARKER + '%')}))"
 	)
-	bank_scope = f"({bank_scope}) AND {chat_scope}"
+	supplier_scope = purchase_followups.permission_query(user) if frappe.db.table_exists(purchase_followups.DOCTYPE) else ""
+	if supplier_scope:
+		supplier_scope = f"(`tabFile`.attached_to_doctype IS NULL OR `tabFile`.attached_to_doctype != 'Supplier Payment Request' OR EXISTS (SELECT 1 FROM `tabSupplier Payment Request` WHERE `tabSupplier Payment Request`.name=`tabFile`.attached_to_name AND {supplier_scope}))"
+	bank_scope = f"({bank_scope}) AND {chat_scope} AND {supplier_scope or '1=1'}"
 	if workspace.is_project_manager(user):
 		return f"{bank_scope} AND {opening_scope}"
 	escaped = frappe.db.escape(user)

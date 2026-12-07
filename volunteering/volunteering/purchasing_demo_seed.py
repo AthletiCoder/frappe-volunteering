@@ -17,6 +17,9 @@ from frappe.utils.password import check_password
 from volunteering.volunteering.demo_night_seed import (
 	_as_user, _ensure_employee, _ensure_user, _leaf_cost_center,
 )
+from volunteering.volunteering.purchase_followups import (
+	ADVANCE, BILL, review_purchase_followup, submit_purchase_followup,
+)
 from volunteering.volunteering.vendor_purchases import (
 	KEY, configure_vendor_advances, create_purchase_master, get_purchase,
 	get_purchase_workspace, record_goods_received, record_supplier_invoice,
@@ -121,12 +124,20 @@ def _masters():
 	return frappe.db.get_value("Supplier", {"supplier_name": "Demo Annapurna Kitchen Supplies"}, "name")
 
 
-def _payment(order, stage, amount, invoice=None):
+def _approved_request(order, stage, kind, **details):
+	with _as_user(email("employee")):
+		request = submit_purchase_followup(order["name"], {"request_key": _key(f"{stage}/{kind}"), "kind": kind, **details})
+	with _as_user(request["approver"]):
+		return review_purchase_followup(request["name"], "approve", request["modified"])["name"]
+
+
+def _payment(order, stage, amount, invoice=None, supplier_request=None):
 	return record_vendor_payment(order["name"], {
 		"request_key": _key(f"{stage}/{'final-payment' if invoice else 'advance'}"),
 		"amount": amount, "invoice": invoice or "", "paid_from": DEMO_BANK,
 		"posting_date": nowdate(), "reference_date": nowdate(),
 		"reference_no": f"DEMO-PURCHASE-{stage.upper()}-{'FINAL' if invoice else 'ADVANCE'}",
+		"supplier_request": supplier_request,
 	})
 
 
@@ -180,9 +191,10 @@ def seed(password=None, proof_directory=None):
 					continue
 				with _as_user(order["pending_approver"]):
 					order = review_purchase(order["name"], "Approve", order["modified"], "Fictional local purchasing demo approval.")
-				with _as_user(email("accounts")):
-					if advance:
-						order = _payment(order, stage, advance)
+				if advance:
+					request = _approved_request(order, stage, ADVANCE, amount=advance, reason="Fictional demo supplier deposit.")
+					with _as_user(email("accounts")):
+						order = _payment(order, stage, advance, supplier_request=request)
 				if not fraction:
 					continue
 				with _as_user(email("employee")):
@@ -191,13 +203,17 @@ def seed(password=None, proof_directory=None):
 						"delivery_note": f"DEMO-{stage.upper()}-DELIVERY",
 						"items": [{"order_item": row["name"], "qty": row["qty"] * fraction} for row in order["items"]],
 					})
+				receipt = order["receipts"][0]
+				bill_no = f"DEMO-PURCHASE-{stage.upper()}"
+				request = _approved_request(
+					order, stage, BILL, amount=receipt["grand_total"], bill_no=bill_no, bill_date=nowdate(),
+					proof={"file_name": f"purchase-demo-{stage}.pdf", "content": base64.b64encode((proofs / f"purchase-demo-{stage}.pdf").read_bytes()).decode()},
+				)
 				with _as_user(email("accounts")):
-					receipt = order["receipts"][0]
 					order = record_supplier_invoice(order["name"], {
-						"request_key": _key(f"{stage}/bill"), "receipt": receipt["name"],
-						"bill_no": f"DEMO-PURCHASE-{stage.upper()}", "bill_date": nowdate(), "due_date": add_days(nowdate(), 7),
+						"request_key": _key(f"{stage}/bill"), "receipts": [receipt["name"]], "supplier_request": request,
+						"bill_no": bill_no, "bill_date": nowdate(), "due_date": add_days(nowdate(), 7),
 						"items": [{"receipt_item": row.name, "expense_account": "Kitchen Utensils and Small Equipment - SF"} for row in receipt["items"]],
-						"proof": {"file_name": f"purchase-demo-{stage}.pdf", "content": base64.b64encode((proofs / f"purchase-demo-{stage}.pdf").read_bytes()).decode()},
 					})
 					if stage == "settled":
 						bill = order["invoices"][0]

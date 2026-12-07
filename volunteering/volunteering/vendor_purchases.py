@@ -11,6 +11,7 @@ from frappe import _
 from frappe.model.workflow import apply_workflow, get_transitions
 from frappe.utils import cint, cstr, flt, getdate, nowdate, now_datetime
 
+from volunteering.volunteering import purchase_followups as followups
 from volunteering.volunteering.approval_routing import (
 	escalate_to_next_approver, get_approver_action_flags,
 )
@@ -37,6 +38,7 @@ CUSTOM_STOCK_UOM = "Home Purchase Quantity"
 ITEM_REFERENCE = "home_purchase_item_reference"
 UNIT_PRICE_BEFORE_TAX = "home_purchase_unit_price_before_tax"
 UNIT_TAX_PERCENT = "home_purchase_tax_percent"
+BILL_SUBMISSION = "home_supplier_bill_submission"
 
 
 def _user():
@@ -388,19 +390,22 @@ def get_purchase_workspace(view="requests", project: str | None = None):
 	orders = frappe.get_all("Purchase Order", filters=filters,
 		fields=["name", "supplier_name", "project", "workflow_state", "grand_total", "currency", "transaction_date", "status", "per_received", "per_billed", "advance_paid", "owner", "pending_approver", DETAILS_FIELD], order_by="modified desc", limit_page_length=200)
 	orders = [row for row in orders if is_home_project(row.project)]
+	requests = followups.workspace_requests(view, project)
 	project_name = None
 	if project:
 		selected = frappe.get_doc("Project", project)
-		if selected.company != SEVAMRITA_COMPANY or not (orders or _accounts() or _is_member(selected, _user())):
+		if selected.company != SEVAMRITA_COMPANY or not (orders or _accounts() or _is_member(selected, _user()) or requests):
 			frappe.throw(_("This project is not available in this purchase view."), frappe.PermissionError)
 		project_name = selected.project_name or selected.name
 	links = frappe.get_all("Purchase Invoice Item", filters={"purchase_order": ["in", [row.name for row in orders]], "docstatus": 1}, fields=["parent", "purchase_order"], limit_page_length=0) if orders else []
 	balances = {row.name: flt(row.outstanding_amount) for row in frappe.get_all("Purchase Invoice", filters={"name": ["in", list({link.parent for link in links})]}, fields=["name", "outstanding_amount"], limit_page_length=0)} if links else {}
+	bills_ready = _purchases_with_bills_to_review(orders) if finance else set()
 	for order in orders:
 		proposed = frappe.parse_json(order.pop(DETAILS_FIELD, None) or "null")
 		if proposed:
 			order.supplier_name = proposed["name"]
 		order.outstanding_amount = sum(balances.get(invoice, 0) for invoice in {link.parent for link in links if link.purchase_order == order.name})
+		order.bill_ready = order.name in bills_ready
 	projects = []
 	for row in frappe.get_all("Project", filters={"company": SEVAMRITA_COMPANY, "project_setup_version": [">", 0], "operational_status": "Active", "budget_status": ["!=", "Closed"], "is_archived": 0}, fields=["name", "project_name"]):
 		if view == "requests" and (_accounts() or _is_member(frappe.get_doc("Project", row.name), _user())):
@@ -408,6 +413,7 @@ def get_purchase_workspace(view="requests", project: str | None = None):
 	return {
 		"view": view, "today": nowdate(), "currency": frappe.get_cached_value("Company", SEVAMRITA_COMPANY, "default_currency"),
 		"orders": orders, "projects": projects, "project_name": project_name,
+		"followups": requests,
 		"suppliers": frappe.get_all("Supplier", filters={"disabled": 0, "supplier_name": ["!=", STAGING_SUPPLIER]}, fields=["name", "supplier_name"], order_by="supplier_name", limit_page_length=0),
 		"items": frappe.get_all("Item", filters={"disabled": 0, "is_purchase_item": 1, "is_fixed_asset": 0, "has_serial_no": 0, "has_batch_no": 0, "name": ["not like", f"{CUSTOM_ITEM_PREFIX}%"]}, fields=["name", "item_name", "stock_uom", "is_stock_item"], order_by="item_name", limit_page_length=500),
 		"warehouses": frappe.get_all("Warehouse", filters={"company": SEVAMRITA_COMPANY, "is_group": 0, "disabled": 0}, fields=["name", "warehouse_name"], limit_page_length=0),
@@ -432,6 +438,42 @@ def _evidence(doctype, name, proof):
 	from frappe.utils.file_manager import save_file
 	for filename, content in parse_proof_documents([proof] if proof else []):
 		save_file(filename, content, doctype, name, is_private=1)
+
+
+def _purchases_with_bills_to_review(orders):
+	if not orders or not frappe.get_meta("Purchase Receipt").has_field(BILL_SUBMISSION):
+		return set()
+	return set(frappe.db.sql(
+		"""select distinct item.purchase_order
+		from `tabPurchase Receipt Item` item
+		join `tabPurchase Receipt` receipt on receipt.name = item.parent
+		where item.purchase_order in %(orders)s and receipt.docstatus = 1
+			and receipt.is_return = 0 and item.amount > coalesce(item.billed_amt, 0) + 0.005
+			and coalesce(receipt.home_supplier_bill_submission, '') != ''""",
+		{"orders": tuple(row.name for row in orders)}, pluck=True,
+	))
+
+
+def _bill_receipt(order, name, lock=False):
+	receipt = frappe.get_doc("Purchase Receipt", cstr(name), for_update=lock)
+	if (
+		receipt.docstatus != 1 or receipt.is_return or receipt.company != order.company
+		or receipt.supplier != order.supplier or not receipt.items
+		or any(row.purchase_order != order.name for row in receipt.items)
+	):
+		frappe.throw(_("Choose a submitted goods receipt belonging to this purchase."))
+	return receipt
+
+
+def _supplier_bill_submission(receipt, raw):
+	data = frappe.parse_json(raw or "null")
+	if not data:
+		return None
+	file = frappe.db.get_value("File", {
+		"name": data["file"], "attached_to_doctype": "Purchase Receipt",
+		"attached_to_name": receipt, "is_private": 1,
+	}, ["file_name", "file_url"], as_dict=True)
+	return {**data, **file} if file else None
 
 
 def _files(doctype, names):
@@ -478,6 +520,7 @@ def _set_supplier(doc, supplier):
 @frappe.whitelist(methods=["POST"])
 def get_purchase(name, view=None, project: str | None = None):
 	oversight = view == "project-review"
+	approved_on = None
 	if oversight:
 		from volunteering.volunteering.project_finance import (
 			purchase_review_status,
@@ -488,6 +531,11 @@ def get_purchase(name, view=None, project: str | None = None):
 		require_project_review(project)
 		doc = frappe.get_doc("Purchase Order", name)
 		require_review_record(doc, project)
+	elif view == "approval-history":
+		from volunteering.volunteering.approval_history import require_approval_history
+
+		doc = frappe.get_doc("Purchase Order", name)
+		approved_on = require_approval_history(doc)
 	else:
 		doc = _order(name)
 		if view is not None:
@@ -497,9 +545,12 @@ def get_purchase(name, view=None, project: str | None = None):
 	# Omitted view preserves the exact-document internal API used by workflow
 	# mutations; every Home page explicitly supplies its own perspective.
 	finance = oversight or (_accounts() and view in (None, "accounts"))
-	receipt_names = frappe.get_all("Purchase Receipt Item", filters={"purchase_order": name, "docstatus": 1}, pluck="parent", distinct=True)
-	invoice_names = frappe.get_all("Purchase Invoice Item", filters={"purchase_order": name, "docstatus": 1}, pluck="parent", distinct=True)
-	receipts = frappe.get_all("Purchase Receipt", filters={"name": ["in", receipt_names]}, fields=["name", "posting_date", "grand_total"], order_by="posting_date", limit_page_length=0) if receipt_names else []
+	receipt_names = [] if approved_on else frappe.get_all("Purchase Receipt Item", filters={"purchase_order": name, "docstatus": 1}, pluck="parent", distinct=True)
+	invoice_names = [] if approved_on else frappe.get_all("Purchase Invoice Item", filters={"purchase_order": name, "docstatus": 1}, pluck="parent", distinct=True)
+	receipt_fields = ["name", "posting_date", "grand_total"]
+	if frappe.get_meta("Purchase Receipt").has_field(BILL_SUBMISSION):
+		receipt_fields.append(BILL_SUBMISSION)
+	receipts = frappe.get_all("Purchase Receipt", filters={"name": ["in", receipt_names], "docstatus": 1, "is_return": 0}, fields=receipt_fields, order_by="posting_date", limit_page_length=0) if receipt_names else []
 	invoices = frappe.get_all("Purchase Invoice", filters={"name": ["in", invoice_names]}, fields=["name", "bill_no", "bill_date", "posting_date", "grand_total", "total_advance", "outstanding_amount", "status"], order_by="posting_date", limit_page_length=0) if invoice_names else []
 	if finance:
 		for invoice in invoices:
@@ -509,7 +560,7 @@ def get_purchase(name, view=None, project: str | None = None):
 					"Purchase Invoice Item", filters={"parent": invoice.name, "purchase_order": name},
 					fields=["item_name", "expense_account", "amount"], order_by="idx asc",
 				)
-	refs = frappe.get_all("Payment Entry Reference", filters={"reference_name": ["in", [name, *invoice_names]], "reference_doctype": ["in", ["Purchase Order", "Purchase Invoice"]], "docstatus": 1}, pluck="parent", distinct=True)
+	refs = [] if approved_on else frappe.get_all("Payment Entry Reference", filters={"reference_name": ["in", [name, *invoice_names]], "reference_doctype": ["in", ["Purchase Order", "Purchase Invoice"]], "docstatus": 1}, pluck="parent", distinct=True)
 	# ERPNext reconciles an advance's PO reference into an invoice reference.
 	payments = frappe.get_all("Payment Entry", filters={"name": ["in", refs]}, fields=["name", "posting_date", "paid_amount", "reference_no", "reference_date", "paid_from", "paid_to"], order_by="posting_date", limit_page_length=0) if refs else []
 	editable = view in (None, "requests") and doc.docstatus == 0 and doc.workflow_state in ("Draft", "Rejected") and doc.owner == _user()
@@ -529,6 +580,7 @@ def get_purchase(name, view=None, project: str | None = None):
 		"is_stock_item": cint(frappe.get_cached_value("Item", row.item_code, "is_stock_item")) if row.warehouse else 0,
 	} for row in doc.items]
 	for receipt in receipts:
+		receipt["supplier_bill"] = _supplier_bill_submission(receipt.name, receipt.pop(BILL_SUBMISSION, None))
 		receipt["items"] = frappe.get_all(
 			"Purchase Receipt Item", filters={"parent": receipt.name},
 			fields=["name", "purchase_order_item", "item_code", "item_name", "description", "uom",
@@ -537,10 +589,13 @@ def get_purchase(name, view=None, project: str | None = None):
 		)
 		for item in receipt["items"]:
 			item.custom_item = cstr(item.item_code).startswith(CUSTOM_ITEM_PREFIX)
-	open_for_processing = not oversight and doc.docstatus == 1 and doc.status not in ("Closed", "Cancelled", "On Hold")
+	open_for_processing = not (oversight or approved_on) and doc.docstatus == 1 and doc.status not in ("Closed", "Cancelled", "On Hold")
+	can_request_followups = open_for_processing and view in (None, "requests") and doc.owner == _user()
+	payment_requests = followups.list_for_order(doc) if not approved_on else []
 	proposed = frappe.parse_json(doc.get(DETAILS_FIELD) or "null")
 	result = {
 		"name": doc.name, "modified": cstr(doc.modified),
+		"approved_on": approved_on,
 		"supplier": None if proposed else doc.supplier, "supplier_name": proposed["name"] if proposed else doc.supplier_name,
 		"supplier_details": proposed,
 		"project": doc.project, "project_name": frappe.db.get_value("Project", doc.project, "project_name"),
@@ -552,9 +607,13 @@ def get_purchase(name, view=None, project: str | None = None):
 		"grand_total": doc.grand_total, "advance_paid": doc.advance_paid,
 		"per_received": doc.per_received, "per_billed": doc.per_billed,
 		"items": items, "receipts": receipts, "invoices": invoices, "payments": payments,
+		"supplier_requests": payment_requests,
+		"advance_request_maximum": followups.advance_remaining(doc) if can_request_followups else 0,
+		"requires_supplier_review": bool(doc.get(followups.REVIEW_REQUIRED)),
 		"can_override_bill_budget": finance and not oversight and can_enter_supplier_bill_override(doc.project),
 		"attachments": [*_files("Purchase Order", [name]), *_files("Purchase Receipt", receipt_names), *_files("Purchase Invoice", invoice_names)],
-		"actions": {"edit": editable, "review": reviewable, "transitions": transitions, "approval_flags": flags, "receive": open_for_processing and flt(doc.per_received) < 100 and (finance or (view in (None, "requests") and doc.owner == _user())), "invoice": open_for_processing and bool(receipts) and finance and flt(doc.per_billed) < 100, "pay": open_for_processing and finance},
+		"actions": {"edit": editable, "review": reviewable, "transitions": transitions, "approval_flags": flags, "receive": open_for_processing and flt(doc.per_received) < 100 and (finance or can_request_followups), "upload_supplier_bill": can_request_followups and flt(doc.per_billed) < 100, "request_supplier_advance": can_request_followups and flt(doc.per_billed) < 100,
+			"invoice": open_for_processing and bool(receipts) and finance and flt(doc.per_billed) < 100, "pay": open_for_processing and finance},
 	}
 	if oversight:
 		result["stage"], result["pending_with"] = purchase_review_status(
@@ -586,6 +645,8 @@ def save_purchase(details, name=None, modified=None, submit=0):
 			return get_purchase(existing)
 		doc = frappe.new_doc("Purchase Order")
 		doc.update({"company": SEVAMRITA_COMPANY, KEY: key, "owner": _user(), "currency": frappe.get_cached_value("Company", SEVAMRITA_COMPANY, "default_currency"), "conversion_rate": 1})
+		if doc.meta.has_field(followups.REVIEW_REQUIRED):
+			doc.set(followups.REVIEW_REQUIRED, 1)
 	proposed = data.get("supplier_details")
 	supplier = cstr(data.get("supplier")).strip()
 	if proposed is not None:
@@ -748,24 +809,84 @@ def _validate_expense_account(name):
 
 
 @frappe.whitelist(methods=["POST"])
+def submit_supplier_bill(name, details):
+	"""Send a private supplier bill to Accounts without creating an invoice."""
+	from frappe.utils.file_manager import save_file
+
+	order = _order(name, lock=True)
+	if order.owner != _user():
+		frappe.throw(_("Only the original purchase requester can send this bill to Accounts."), frappe.PermissionError)
+	_approved(order)
+	if cint(order.get(followups.REVIEW_REQUIRED)):
+		frappe.throw(_("Submit the supplier bill for manager approval from My purchase requests."), frappe.PermissionError)
+	data = _data(details, {"receipt", "request_key", "previous_submission", "bill_no", "bill_date", "proof"})
+	key = _key(data.get("request_key"))
+	receipt = _bill_receipt(order, data.get("receipt"), lock=True)
+	current = _supplier_bill_submission(receipt.name, receipt.get(BILL_SUBMISSION)) or {}
+	if current.get("submission_key") == key:
+		return get_purchase(name, view="requests")
+	if cstr(data.get("previous_submission")) != cstr(current.get("submission_key")):
+		frappe.throw(_("This bill changed. Reopen the order before uploading again."), frappe.TimestampMismatchError)
+	if all(flt(row.billed_amt) + 0.005 >= flt(row.amount) for row in receipt.items):
+		frappe.throw(_("This delivery has already been fully invoiced."))
+	if not receipt.meta.has_field(BILL_SUBMISSION):
+		frappe.throw(_("Supplier bill uploads require the site's latest migration."))
+	bill_no = cstr(data.get("bill_no")).strip()
+	if len(bill_no) > 140:
+		frappe.throw(_("Enter an invoice number of up to 140 characters."))
+	bill_date = _date(data["bill_date"], "Invoice date") if data.get("bill_date") else None
+	if not data.get("proof"):
+		frappe.throw(_("Attach the supplier's bill."))
+	[(filename, content)] = parse_proof_documents([data["proof"]])
+	file = save_file(filename, content, receipt.doctype, receipt.name, is_private=1)
+	frappe.db.set_value(receipt.doctype, receipt.name, BILL_SUBMISSION, frappe.as_json({
+		"submission_key": key, "file": file.name, "bill_no": bill_no, "bill_date": bill_date,
+		"submitted_by": _user(), "submitted_on": now_datetime(),
+	}))
+	_audit(receipt, "replacement supplier bill sent to Accounts" if current else "supplier bill sent to Accounts", _user())
+	return get_purchase(name, view="requests")
+
+
+@frappe.whitelist(methods=["POST"])
 def record_supplier_invoice(name, details):
 	_require_accounts()
 	doc = _order(name, lock=True)
 	_approved(doc)
-	data = _data(details, {"request_key", "receipt", "bill_no", "bill_date", "due_date", "items", "proof", "tax_breakup", "budget_override_reason"})
+	data = _data(details, {"request_key", "receipt", "receipts", "supplier_request", "bill_no", "bill_date", "due_date", "items", "proof", "submitted_bill", "tax_breakup", "budget_override_reason"})
 	key = _key(data.get("request_key"))
 	if _duplicate("Purchase Invoice", key, doc):
 		return get_purchase(name)
-	receipt = frappe.get_doc("Purchase Receipt", data.get("receipt"))
-	if receipt.docstatus != 1 or receipt.is_return or receipt.company != doc.company or receipt.supplier != doc.supplier or any(row.purchase_order != doc.name for row in receipt.items):
-		frappe.throw(_("Choose a submitted goods receipt belonging to this purchase."))
+	request = followups.require_approved(doc, followups.BILL, data.get("supplier_request"))
+	receipt_names = data.get("receipts") if request else [data.get("receipt")]
+	if (
+		not isinstance(receipt_names, list) or not 1 <= len(receipt_names) <= 50
+		or any(not isinstance(receipt, str) or not receipt for receipt in receipt_names)
+		or len(receipt_names) != len(set(receipt_names))
+	):
+		frappe.throw(_("Select the recorded deliveries covered by the supplier bill."))
+	receipts = [_bill_receipt(doc, receipt, lock=True) for receipt in sorted(receipt_names)]
 	bill_no = cstr(data.get("bill_no")).strip()
-	if not bill_no or len(bill_no) > 140 or not data.get("proof"):
+	if not bill_no or len(bill_no) > 140 or not (request or data.get("proof") or data.get("submitted_bill")):
 		frappe.throw(_("Enter the supplier invoice number and attach its bill."))
+	source_file = followups.bill_source(request) if request else None
+	if request and (data.get("proof") or data.get("submitted_bill")):
+		frappe.throw(_("Use the supplier bill the manager reviewed."))
+	if request and request.bill_no and bill_no != request.bill_no:
+		frappe.throw(_("The invoice number must match the manager-approved request."))
+	if not request and data.get("submitted_bill"):
+		if data.get("proof"):
+			frappe.throw(_("Choose either the requester's bill or a replacement file."))
+		receipt = receipts[0]
+		submission = _supplier_bill_submission(receipt.name, receipt.get(BILL_SUBMISSION))
+		if not submission or data["submitted_bill"] != submission["submission_key"]:
+			frappe.throw(_("The requester changed the bill. Reopen the order and review the latest file."), frappe.TimestampMismatchError)
+		source_file = frappe.get_doc("File", submission["file"])
 	frappe.db.sql("SELECT name FROM `tabSupplier` WHERE name=%s FOR UPDATE", doc.supplier)
 	if frappe.db.exists("Purchase Invoice", {"supplier": doc.supplier, "company": doc.company, "bill_no": bill_no, "docstatus": ["!=", 2]}):
 		frappe.throw(_("This supplier invoice number has already been recorded."))
 	bill_date = _date(data.get("bill_date"), "Invoice date")
+	if request and request.bill_date and bill_date != getdate(request.bill_date):
+		frappe.throw(_("The invoice date must match the manager-approved request."))
 	due = _date(data.get("due_date") or bill_date, "Payment due date", future=True)
 	if due < bill_date:
 		frappe.throw(_("Payment due date cannot be before the invoice date."))
@@ -786,7 +907,10 @@ def record_supplier_invoice(name, details):
 	actor = _user()
 	with _accounting_context():
 		from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_invoice
-		invoice = make_purchase_invoice(receipt.name)
+		invoice = None
+		use_merged_taxes = len(receipts) > 1 and _has_legacy_taxes(doc)
+		for receipt in receipts:
+			invoice = make_purchase_invoice(receipt.name, target_doc=invoice, args={"merge_taxes": use_merged_taxes})
 		if not invoice or not invoice.items:
 			frappe.throw(_("This delivery has already been fully invoiced."))
 		if {row.pr_detail for row in invoice.items} != set(choices):
@@ -807,7 +931,7 @@ def record_supplier_invoice(name, details):
 		invoice.owner = actor
 		invoice.allocate_advances_automatically = 0
 		invoice.only_include_allocated_payments = 1
-		references = {row.name: row.get(ITEM_REFERENCE) for row in receipt.items}
+		references = {row.name: row.get(ITEM_REFERENCE) for receipt in receipts for row in receipt.items}
 		for row in invoice.items:
 			row.expense_account = choices[row.pr_detail]
 			row.set(ITEM_REFERENCE, references[row.pr_detail])
@@ -815,6 +939,10 @@ def record_supplier_invoice(name, details):
 		invoice.calculate_taxes_and_totals()
 		if gross_prices:
 			_check_gross_total(invoice)
+		if request and flt(invoice.grand_total, 2) != flt(request.amount, 2):
+			frappe.throw(_("The matched deliveries total {0}. Select deliveries matching the approved bill of {1}.").format(
+				flt(invoice.grand_total, 2), flt(request.amount, 2),
+			))
 		violations = get_supplier_bill_budget_violations(invoice)
 		strict = [row.message for row in violations if row.mode == "Strict"]
 		if strict:
@@ -831,7 +959,14 @@ def record_supplier_invoice(name, details):
 		invoice.set("advances", [row for row in invoice.advances if row.reference_type == "Payment Entry" and row.reference_name in allowed_payments])
 		invoice.insert()
 		_share_with_requester(invoice, doc.owner)
-		_evidence(invoice.doctype, invoice.name, data["proof"])
+		if source_file and request:
+			source_file.create_attachment_copy(invoice.doctype, invoice.name, ignore_permissions=True)
+		elif source_file:
+			from frappe.utils.file_manager import save_file
+
+			save_file(source_file.file_name, source_file.get_content(encodings=[]), invoice.doctype, invoice.name, is_private=1)
+		else:
+			_evidence(invoice.doctype, invoice.name, data["proof"])
 		workflow = frappe.db.get_value("Workflow", {"document_type": "Purchase Invoice", "is_active": 1}, "name")
 		if workflow:
 			transitions = get_transitions(invoice)
@@ -846,6 +981,7 @@ def record_supplier_invoice(name, details):
 		_audit(invoice, "supplier bill authorised for payment; order advances applied", actor)
 		if strict:
 			_audit(invoice, _("Budget override: {0}").format(escape(override)), actor)
+	followups.complete(request, invoice.name, actor)
 	return {**get_purchase(name), "budget_warnings": [row.message for row in violations if row.mode == "Warn Only"]}
 
 
@@ -854,7 +990,7 @@ def record_vendor_payment(name, details):
 	_require_accounts()
 	doc = _order(name, lock=True)
 	_approved(doc)
-	data = _data(details, {"request_key", "invoice", "amount", "paid_from", "posting_date", "reference_no", "reference_date", "mode_of_payment"})
+	data = _data(details, {"request_key", "invoice", "supplier_request", "amount", "paid_from", "posting_date", "reference_no", "reference_date", "mode_of_payment"})
 	key = _key(data.get("request_key"))
 	existing = frappe.db.get_value("Payment Entry", {KEY: key}, "name")
 	if existing:
@@ -874,18 +1010,24 @@ def record_vendor_payment(name, details):
 	if not account or account.company != doc.company or account.is_group or account.disabled or account.account_type not in ("Bank", "Cash") or account.account_currency != doc.currency:
 		frappe.throw(_("Choose an enabled bank or cash ledger in the purchase currency."))
 	invoice_name = cstr(data.get("invoice")).strip()
+	request = None
 	if invoice_name:
+		if data.get("supplier_request"):
+			frappe.throw(_("A supplier advance request can only be paid against its purchase order."))
 		invoice = frappe.get_doc("Purchase Invoice", invoice_name)
 		if invoice.docstatus != 1 or invoice.is_return or invoice.supplier != doc.supplier or invoice.company != doc.company or any(row.purchase_order != doc.name for row in invoice.items):
 			frappe.throw(_("Choose a posted invoice belonging to this purchase."))
 		maximum = flt(invoice.outstanding_amount, 2)
 		dt, dn = "Purchase Invoice", invoice.name
 	else:
+		request = followups.require_approved(doc, followups.ADVANCE, data.get("supplier_request"))
 		if not _setup()["ready"]:
 			frappe.throw(_("An Accounts Manager must enable supplier advance accounting first."))
-		if flt(doc.per_billed) > 0:
+		if not request and flt(doc.per_billed) > 0:
 			frappe.throw(_("Once a bill is posted, pay its outstanding amount instead of adding an order advance."))
-		maximum = flt(doc.grand_total - doc.advance_paid, 2)
+		if request and flt(amount, 2) != flt(request.amount, 2):
+			frappe.throw(_("The advance payment must match the approved amount."))
+		maximum = followups.advance_remaining(doc, exclude_pending=True) if request else flt(doc.grand_total - doc.advance_paid, 2)
 		dt, dn = "Purchase Order", doc.name
 	if amount > maximum or maximum <= 0:
 		frappe.throw(_("Payment exceeds the remaining amount {0}.").format(maximum))
@@ -912,6 +1054,7 @@ def record_vendor_payment(name, details):
 		pe.insert()
 		pe.submit()
 		_audit(pe, "supplier advance" if not invoice_name else "supplier invoice payment", actor)
+	followups.complete(request, pe.name, actor)
 	return get_purchase(name)
 
 

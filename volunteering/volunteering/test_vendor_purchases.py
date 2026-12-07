@@ -15,14 +15,18 @@ from volunteering.volunteering.accounting_test_utils import (
 	get_or_create_project_with_cost_center, get_or_create_expense_account,
 	mute_accounting_test_emails, save_test_project, set_employee_grade, set_project_budget,
 )
+from volunteering.volunteering.approval_history import get_my_approvals
 from volunteering.volunteering.budget_service import (
 	UNASSIGNED_ACCOUNT, get_document_account_amounts, get_strict_budget_violations,
 )
 from volunteering.volunteering.project_finance import get_spending
+from volunteering.volunteering.purchase_followups import (
+	ACCOUNTS, ADVANCE, BILL, MANAGER, REVIEW_REQUIRED, review_purchase_followup, submit_purchase_followup,
+)
 from volunteering.volunteering.vendor_purchases import (
 	KEY, configure_vendor_advances, create_purchase_master, find_purchase_supplier, get_purchase,
 	get_purchase_workspace, record_goods_received, record_supplier_invoice,
-	record_vendor_payment, review_purchase, save_purchase,
+	record_vendor_payment, review_purchase, save_purchase, submit_supplier_bill,
 )
 
 
@@ -97,9 +101,15 @@ class IntegrationTestVendorPurchases(IntegrationTestCase):
 	def payload(self, amount=1000):
 		return {"request_key": str(uuid4()), "supplier": self.supplier, "project": self.project, "transaction_date": add_days(nowdate(), -2), "schedule_date": nowdate(), "terms": "Kitchen materials for community meals", "items": [{"item_code": self.item, "qty": 10, "rate": amount / 10}]}
 
-	def approved_order(self, amount=1000):
+	def as_legacy(self, order):
+		frappe.db.set_value("Purchase Order", order["name"], REVIEW_REQUIRED, 0, update_modified=False)
+		return order
+
+	def approved_order(self, amount=1000, *, legacy=True):
 		frappe.set_user(self.requester)
 		order = save_purchase(self.payload(amount), submit=1)
+		if legacy:
+			self.as_legacy(order)
 		frappe.set_user(self.manager)
 		return review_purchase(order["name"], "Approve", order["modified"])
 
@@ -122,6 +132,7 @@ class IntegrationTestVendorPurchases(IntegrationTestCase):
 		self.assertEqual(draft["items"][1]["tax_percent"], 0)
 		self.assertEqual(draft["supplier_name"], label)
 		pending = save_purchase(payload, draft["name"], draft["modified"], submit=1)
+		self.as_legacy(pending)
 		second = save_purchase({**payload, "request_key": str(uuid4())}, submit=1)
 		self.assertEqual(pending["workflow_state"], "Pending Approval")
 		self.assertFalse(frappe.db.exists("Supplier", {"supplier_name": label}))
@@ -191,6 +202,18 @@ class IntegrationTestVendorPurchases(IntegrationTestCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "tax-inclusive unit price"):
 			save_purchase(payload)
 
+	def test_approval_history_tracks_the_actor_and_exposes_no_accounts_actions(self):
+		order = self.approved_order()
+		self.assertIn(order["name"], [row["name"] for row in get_my_approvals("purchases")])
+		detail = get_purchase(order["name"], view="approval-history")
+		self.assertIsNotNone(detail["approved_on"])
+		for key in ("edit", "review", "receive", "invoice", "pay"):
+			self.assertFalse(detail["actions"][key])
+		frappe.set_user(self.accounts)
+		self.assertNotIn(order["name"], [row["name"] for row in get_my_approvals("purchases")])
+		with self.assertRaises(frappe.PermissionError):
+			get_purchase(order["name"], view="approval-history")
+
 	def test_rejected_supplier_proposal_stays_on_order(self):
 		name = "Rejected Supplier " + uuid4().hex[:8]
 		payload = self.payload()
@@ -219,6 +242,110 @@ class IntegrationTestVendorPurchases(IntegrationTestCase):
 		writer.add_blank_page(width=595, height=842)
 		writer.write(stream)
 		return record_supplier_invoice(order["name"], {"request_key": str(uuid4()), "receipt": receipt["name"], "bill_no": "HOME-BILL-" + str(uuid4())[:10], "bill_date": add_days(nowdate(), -1), "due_date": nowdate(), "items": [{"receipt_item": row.name, "expense_account": self.expense} for row in receipt["items"]], "proof": {"file_name": "supplier-bill.pdf", "content": base64.b64encode(stream.getvalue()).decode()}, **overrides})
+
+	def test_requester_sends_private_bill_and_accounts_posts_it(self):
+		order = self.approved_order()
+		frappe.set_user(self.requester)
+		order = self.receipt(order)
+		receipt = order["receipts"][0]
+		writer, stream = PdfWriter(), BytesIO()
+		writer.add_blank_page(width=425, height=700)
+		writer.write(stream)
+		key = str(uuid4())
+		payload = {
+			"receipt": receipt.name, "request_key": key, "bill_no": "REQUESTER-" + uuid4().hex[:8],
+			"bill_date": nowdate(),
+			"proof": {"file_name": "requester-supplier-bill.pdf", "content": base64.b64encode(stream.getvalue()).decode()},
+		}
+		with self.assertRaises(frappe.PermissionError):
+			self.invoice(order)
+		frappe.set_user(self.manager)
+		with self.assertRaises(frappe.PermissionError):
+			submit_supplier_bill(order["name"], payload)
+		frappe.set_user(self.requester)
+		uploaded = submit_supplier_bill(order["name"], payload)
+		duplicate = submit_supplier_bill(order["name"], payload)
+		submission = uploaded["receipts"][0]["supplier_bill"]
+		self.assertEqual(submission["submission_key"], key)
+		self.assertEqual(duplicate["receipts"][0]["supplier_bill"]["file"], submission["file"])
+		self.assertEqual(submission["submitted_by"], self.requester)
+		self.assertTrue(submission["file_url"].startswith("/private/files/"))
+		self.assertEqual(uploaded["invoices"], [])
+		self.assertEqual(uploaded["payments"], [])
+		frappe.set_user(self.accounts)
+		ready = {row.name: row.bill_ready for row in get_purchase_workspace("accounts")["orders"]}
+		self.assertTrue(ready[order["name"]])
+		with self.assertRaises(frappe.TimestampMismatchError):
+			self.invoice(order, proof=None, submitted_bill=str(uuid4()))
+		posted = self.invoice(order, proof=None, submitted_bill=key, bill_no=payload["bill_no"], bill_date=nowdate())
+		invoice = posted["invoices"][0]
+		self.assertEqual(invoice.bill_no, payload["bill_no"])
+		self.assertEqual(invoice.grand_total, order["grand_total"])
+		self.assertTrue(frappe.db.exists("File", {"attached_to_doctype": "Purchase Invoice", "attached_to_name": invoice.name, "file_url": submission["file_url"], "is_private": 1}))
+		ready = {row.name: row.bill_ready for row in get_purchase_workspace("accounts")["orders"]}
+		self.assertFalse(ready[order["name"]])
+
+	def test_supplier_bill_and_advance_can_be_requested_before_any_delivery(self):
+		order = self.approved_order(1000, legacy=False)
+		self.assertTrue(order["requires_supplier_review"])
+		frappe.set_user(self.requester)
+		actions = get_purchase(order["name"], "requests")["actions"]
+		self.assertTrue(all(actions[key] for key in ("receive", "upload_supplier_bill", "request_supplier_advance")))
+		writer, stream = PdfWriter(), BytesIO()
+		writer.add_blank_page(width=415, height=701)
+		writer.write(stream)
+		proof = {"file_name": "early-supplier.pdf", "content": base64.b64encode(stream.getvalue()).decode()}
+		bill_payload = {
+			"kind": BILL, "amount": 1000, "bill_no": "SUP-EARLY-" + uuid4().hex[:8], "bill_date": nowdate(),
+			"proof": proof, "request_key": str(uuid4()),
+		}
+		frappe.set_user(self.requester)
+		bill = submit_purchase_followup(order["name"], bill_payload)
+		self.assertEqual(submit_purchase_followup(order["name"], bill_payload)["name"], bill["name"])
+		advance = submit_purchase_followup(order["name"], {
+			"kind": ADVANCE, "amount": 400, "reason": "Supplier requires a deposit", "request_key": str(uuid4()),
+		})
+		self.assertEqual(bill["status"], MANAGER)
+		self.assertEqual(advance["status"], MANAGER)
+		self.assertEqual(get_purchase(order["name"], "requests")["receipts"], [])
+		frappe.set_user(self.accounts)
+		self.assertFalse(any(
+			row["name"] in (bill["name"], advance["name"]) for row in get_purchase_workspace("accounts")["followups"]
+		))
+		with self.assertRaises(frappe.PermissionError):
+			record_vendor_payment(order["name"], self.payment(400, supplier_request=advance["name"]))
+		with self.assertRaises(frappe.PermissionError):
+			record_vendor_payment(order["name"], self.payment(400))
+
+		frappe.set_user(self.manager)
+		queue = get_purchase_workspace("approvals")["followups"]
+		self.assertTrue({bill["name"], advance["name"]}.issubset(row["name"] for row in queue))
+		for request in (bill, advance):
+			self.assertEqual(review_purchase_followup(request["name"], "approve", request["modified"])["status"], ACCOUNTS)
+		frappe.set_user(self.accounts)
+		order = record_vendor_payment(order["name"], self.payment(400, supplier_request=advance["name"]))
+		self.assertEqual(order["advance_paid"], 400)
+		self.assertEqual(order["invoices"], [])
+		frappe.set_user(self.requester)
+		order = self.receipt(order, qty=4)
+		order = self.receipt(order, qty=6)
+		frappe.set_user(self.accounts)
+		details = {"supplier_request": bill["name"], "request_key": str(uuid4()), "bill_no": bill_payload["bill_no"], "bill_date": nowdate(), "due_date": nowdate()}
+		receipts = order["receipts"]
+		with self.assertRaisesRegex(frappe.ValidationError, "matched deliveries"):
+			record_supplier_invoice(order["name"], {
+				**details, "receipts": [receipts[0].name],
+				"items": [{"receipt_item": row.name, "expense_account": self.expense} for row in receipts[0]["items"]],
+			})
+		posted = record_supplier_invoice(order["name"], {
+			**details, "receipts": [receipt.name for receipt in receipts],
+			"items": [{"receipt_item": row.name, "expense_account": self.expense} for receipt in receipts for row in receipt["items"]],
+		})
+		invoice = posted["invoices"][0]
+		self.assertEqual(invoice.grand_total, 1000)
+		self.assertEqual(invoice.total_advance, 400)
+		self.assertEqual(invoice.outstanding_amount, 600)
+		self.assertEqual({row["status"] for row in posted["supplier_requests"]}, {"Processed"})
 
 	def test_full_order_advance_delivery_bill_and_final_payment(self):
 		order = self.approved_order(100000)
@@ -282,6 +409,7 @@ class IntegrationTestVendorPurchases(IntegrationTestCase):
 		two = save_purchase(payload)
 		self.assertEqual(one["name"], two["name"])
 		order = save_purchase(payload, one["name"], one["modified"], submit=1)
+		self.as_legacy(order)
 		frappe.set_user(self.manager)
 		order = review_purchase(order["name"], "Approve", order["modified"])
 		self.assertEqual(
@@ -314,6 +442,7 @@ class IntegrationTestVendorPurchases(IntegrationTestCase):
 		)
 		frappe.set_user(self.requester)
 		order = save_purchase(self.payload(), submit=1)
+		self.as_legacy(order)
 		doc = frappe.get_doc("Purchase Order", order["name"])
 		self.assertEqual(get_strict_budget_violations(doc), [])
 		self.assertNotIn("expense_account", order["items"][0])
@@ -380,6 +509,7 @@ class IntegrationTestVendorPurchases(IntegrationTestCase):
 		data = self.payload()
 		data["items"][0].update({"item_code": item_name, "warehouse": warehouse})
 		order = save_purchase(data, submit=1)
+		self.as_legacy(order)
 		frappe.set_user(self.manager)
 		order = review_purchase(order["name"], "Approve", order["modified"])
 		frappe.set_user(self.accounts)
@@ -501,6 +631,7 @@ class IntegrationTestVendorPurchases(IntegrationTestCase):
 			save_purchase({**data, "taxes_and_charges": template.name})
 		order = save_purchase(data, submit=1)
 		self.assertEqual(order["grand_total"], 1180)
+		self.as_legacy(order)
 		self.assertEqual(order["tax_amount"], 0)
 		frappe.set_user(self.manager)
 		order = review_purchase(order["name"], "Approve", order["modified"])
@@ -514,6 +645,7 @@ class IntegrationTestVendorPurchases(IntegrationTestCase):
 		data = self.payload(1180)
 		data["items"].append({"item_code": self.item, "qty": 2, "rate": 50})
 		order = save_purchase(data, submit=1)
+		self.as_legacy(order)
 		frappe.set_user(self.manager)
 		order = review_purchase(order["name"], "Approve", order["modified"])
 		frappe.set_user(self.accounts)
@@ -531,6 +663,7 @@ class IntegrationTestVendorPurchases(IntegrationTestCase):
 		frappe.set_user(self.requester)
 		data = self.payload(1000)
 		order = save_purchase(data)
+		self.as_legacy(order)
 		frappe.set_user("Administrator")
 		tax_account = frappe.db.get_value("Account", {"company": self.company, "is_group": 0, "account_type": "Tax", "disabled": 0}, "name")
 		legacy = frappe.get_doc("Purchase Order", order["name"])

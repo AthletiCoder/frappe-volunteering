@@ -262,7 +262,7 @@ def _payment_options(doc) -> dict | None:
 
 
 @frappe.whitelist(methods=["POST"])
-def get_expense_claim_work_item(name: str, review_project: str | None = None):
+def get_expense_claim_work_item(name: str, review_project: str | None = None, approval_history=0):
 	if review_project:
 		from volunteering.volunteering.project_finance import (
 			claim_review_status,
@@ -272,8 +272,14 @@ def get_expense_claim_work_item(name: str, review_project: str | None = None):
 
 		require_project_review(review_project)
 	doc = frappe.get_doc("Expense Claim", cstr(name).strip())
+	approved_on = None
 	if review_project:
 		require_review_record(doc, review_project)
+		access = {key: False for key in ("receipt_review", "approval", "classification", "reimbursement")}
+	elif cint(approval_history):
+		from volunteering.volunteering.approval_history import require_approval_history
+
+		approved_on = require_approval_history(doc)
 		access = {key: False for key in ("receipt_review", "approval", "classification", "reimbursement")}
 	else:
 		access = _assert_work_access(doc)
@@ -313,7 +319,7 @@ def get_expense_claim_work_item(name: str, review_project: str | None = None):
 		"reimbursed_amount": flt(doc.total_amount_reimbursed, 2),
 		"access": access,
 		"approval_flags": flags,
-		"payment": _payment_options(doc) if not review_project else None,
+		"payment": _payment_options(doc) if not (review_project or approved_on) else None,
 		"classification": classification_snapshot(doc, labels) if access["classification"] else None,
 		"expenses": [
 			{
@@ -330,6 +336,13 @@ def get_expense_claim_work_item(name: str, review_project: str | None = None):
 			for row in doc.expenses
 		],
 	}
+	if approved_on:
+		from volunteering.volunteering.project_finance import claim_review_status
+
+		result["approved_on"] = approved_on
+		result["stage"], result["pending_with"] = claim_review_status(doc, {})
+		result["approval_recorded"] = True
+		result["timeline"] = _workflow_timeline(doc)
 	if review_project:
 		result["stage"], result["pending_with"] = claim_review_status(doc, {})
 		result["approval_recorded"] = result["stage"] in ("Accounts classification", "Approved / unpaid", "Paid") or doc.get("approval_status") == "Approved"

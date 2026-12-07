@@ -18,13 +18,32 @@
 			eyebrow="Expenses"
 		>
 			<template #actions>
-				<RouterLink v-if="!isCorrection" :to="{ path: '/expense-claim/multiple', query: { project: form.project || route.query.project, for: choosingOther ? 'another-employee' : undefined } }" class="btn-secondary">Submit multiple invoices</RouterLink>
 				<RouterLink to="/expense-claims" class="btn-secondary">My claims</RouterLink>
 				<RouterLink to="/home" class="btn-back">Back to Home</RouterLink>
 			</template>
 		</PageHeader>
 
 		<div v-if="loading" class="text-muted">Loading your claim options…</div>
+		<section v-else-if="result?.claims" class="form-card space-y-4">
+			<h2 class="text-xl font-semibold text-ink">Sent for receipt review</h2>
+			<p>{{ result.claims.length }} invoices totalling {{ money(result.total) }} were sent together. You can track each claim separately.</p>
+			<p v-if="result.filed_for" class="text-sm font-medium">Filed for {{ result.filed_for }}.</p>
+			<ul class="divide-y divide-line rounded-xl border border-line">
+				<li v-for="claim in result.claims" :key="claim.name">
+					<RouterLink :to="{ path: '/expense-claims', query: { claim: claim.name, view: result.filed_for ? 'filed' : undefined } }" class="flex items-center justify-between gap-3 p-4 text-accent hover:bg-bg">
+						<span>{{ claim.name }}</span><span>{{ money(claim.total) }} →</span>
+					</RouterLink>
+				</li>
+			</ul>
+			<div v-if="batchWarnings.length" class="warning-box">
+				<p class="mb-2 font-semibold">Advisories for review</p>
+				<p v-for="warning in batchWarnings" :key="warning" class="mt-1">{{ plainText(warning) }}</p>
+			</div>
+			<div class="flex flex-wrap gap-3">
+				<button type="button" class="btn-primary" @click="startAnother">Submit another expense</button>
+				<RouterLink to="/home" class="btn-secondary">Return Home</RouterLink>
+			</div>
+		</section>
 		<div v-else-if="result" class="space-y-5">
 			<section class="form-card text-center py-8">
 				<div class="success-mark" aria-hidden="true">✓</div>
@@ -79,7 +98,7 @@
 				</div>
 			</section>
 		</div>
-		<form v-else class="form-layout" @submit.prevent="submitClaim">
+		<form v-else class="form-layout" :novalidate="usesInvoiceCards" @submit.prevent="submitClaim">
 			<div class="min-w-0 space-y-5">
 			<div v-if="error" class="error-box" role="alert">{{ error }}</div>
             <div v-if="submissionStatus" class="warning-box" role="status"><p>{{ submissionStatus }}</p><button v-if="!submitting && submission?.pending?.args" type="button" class="btn-secondary mt-3" @click="retrySavedSubmission">Retry saved submission</button></div>
@@ -134,9 +153,10 @@
 			</section>
 
 			<section v-if="!isCorrection" class="form-card">
-				<h2 class="step-title"><span class="step-num step-num--done" aria-hidden="true">{{ stepNo.paid }}</span>How was this paid?</h2>
+				<h2 class="step-title"><span class="step-num step-num--done" aria-hidden="true">{{ stepNo.paid }}</span>{{ hasMultipleInvoices ? 'How were these paid?' : 'How was this paid?' }}</h2>
 				<p v-if="form.claimant" class="text-sm text-muted">{{ defaults.employee_name }} paid personally and will be reimbursed after approval.</p>
-				<div v-else class="grid sm:grid-cols-3 gap-3">
+				<p v-else-if="hasMultipleInvoices" class="mb-3 text-sm text-muted">Use the same payment source for all invoices in this submission.</p>
+				<div v-if="!form.claimant" class="grid sm:grid-cols-3 gap-3">
 					<button
 						v-for="source in sourceChoices"
 						:key="source.value"
@@ -211,7 +231,27 @@
 				</div>
 			</section>
 
-			<section v-if="!isIntegrated || invoicePath" class="space-y-3">
+			<section v-if="usesInvoiceCards" class="min-w-0 space-y-3" aria-labelledby="invoice-section-title">
+				<div class="flex flex-wrap items-end justify-between gap-3">
+					<div class="min-w-0">
+						<h2 id="invoice-section-title" class="step-title !mb-0"><span class="step-num" :class="{ 'step-num--done': itemsComplete }" aria-hidden="true">{{ stepNo.items }}</span>Invoices</h2>
+						<p class="mt-1 text-sm text-muted">Attach one receipt per invoice. Its date determines the accounting period.</p>
+					</div>
+					<button type="button" class="btn-secondary" :disabled="invoiceBusy || invoices.length >= 10" @click="addInvoice">+ Add another invoice</button>
+				</div>
+				<p v-if="hasMultipleInvoices" class="text-sm text-muted">These invoices share the selected project. Each becomes a separate claim with approval based on its own amount.</p>
+				<ExpenseInvoiceCard v-for="(invoice, index) in invoices" :key="invoice.key"
+					:invoice="invoice" :number="index + 1" :open="activeInvoice === invoice.key"
+					:removable="hasMultipleInvoices" :busy="invoiceBusy" :currency="defaults.currency" :today="defaults.expense_date"
+					:accounts="accountOptions" :accounts-disabled="!form.project || loadingAccounts" :money="money"
+					:total="invoiceTotal(invoice)" :ready="isInvoiceReady(invoice)"
+					@toggle="activeInvoice = activeInvoice === invoice.key ? null : invoice.key"
+					@receipt="chooseReceipt($event, invoice)" @add-item="invoice.items.push(blankInvoiceItem())"
+					@remove-item="invoice.items.splice($event, 1)" @remove="removeInvoice(index)"
+				/>
+			</section>
+
+			<section v-else-if="isCorrection || generatesInvoice || legacyExpenseDraft" class="space-y-3">
 				<div class="flex flex-wrap items-end justify-between gap-2">
 					<div>
 						<h2 class="step-title !mb-0"><span class="step-num" :class="{ 'step-num--done': itemsComplete }" aria-hidden="true">{{ stepNo.items }}</span>Expense items</h2>
@@ -221,9 +261,7 @@
 								below supplies the amount and receipt evidence.
 							</template>
 							<template v-else>
-								Attach the bill to the specific item it supports. All items in this
-								claim must have the same bill date, which determines its accounting
-								year. For bills with different dates, use Submit multiple invoices.
+								All items in this claim share the same bill date, which determines its accounting year.
 							</template>
 						</p>
 					</div>
@@ -368,8 +406,9 @@
 					<p class="eyebrow">Total claimed</p>
 					<p class="summary-total">{{ money(total) }}</p>
 					<dl class="summary-list">
-						<div><dt>Items</dt><dd>{{ form.expenses.length }}</dd></div>
-						<div v-if="!generatesInvoice"><dt>Receipts attached</dt><dd :class="receiptsReady === form.expenses.length ? 'text-ok' : ''">{{ receiptsReady }} of {{ form.expenses.length }}</dd></div>
+						<div v-if="usesInvoiceCards"><dt>Invoices</dt><dd>{{ invoices.length }}</dd></div>
+						<div><dt>Items</dt><dd>{{ claimItems.length }}</dd></div>
+						<div v-if="!generatesInvoice"><dt>Receipts attached</dt><dd :class="receiptsReady === receiptRows.length ? 'text-ok' : ''">{{ receiptsReady }} of {{ receiptRows.length }}</dd></div>
 						<div v-if="projectLabel"><dt>Project</dt><dd>{{ projectLabel }}</dd></div>
 						<div v-if="!isCorrection"><dt>Paid via</dt><dd>{{ sourceLabel }}</dd></div>
 					</dl>
@@ -397,7 +436,9 @@
 									? "Resubmit for receipt review"
 									: generatesInvoice
 										? "Sign and submit for receipt review"
-										: "Submit for receipt review"
+										: hasMultipleInvoices
+											? "Submit all invoices for review"
+											: "Submit for receipt review"
 						}}
 					</button>
 				</section>
@@ -405,7 +446,7 @@
 					<p class="text-sm font-semibold text-ink">What happens next</p>
 					<ol class="next-steps mt-3">
 						<li><span class="next-steps__dot">1</span><span>Next: independent receipt review</span></li>
-						<li><span class="next-steps__dot">2</span><span><template v-if="defaults.skips_manager_approval">Then: Accounts classification</template><template v-else>Then: manager approval<template v-if="!form.claimant && defaults.approver?.name"> by {{ defaults.approver.name }}</template></template></span></li>
+						<li><span class="next-steps__dot">2</span><span><template v-if="defaults.skips_manager_approval">Then: Accounts classification</template><template v-else>Then: manager approval<template v-if="hasMultipleInvoices"> for each invoice</template><template v-else-if="!form.claimant && defaults.approver?.name"> by {{ defaults.approver.name }}</template></template></span></li>
 						<li><span class="next-steps__dot">3</span><span>{{ form.claimant ? `Reimbursement due to ${defaults.employee_name}` : form.reimbursement_source === "PERSONAL" ? "Reimbursed to your approved bank account" : "Settled against the selected advance" }}</span></li>
 					</ol>
 				</section>
@@ -415,13 +456,14 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import PageHeader from "../components/PageHeader.vue";
 import Avatar from "../components/Avatar.vue";
 import Icon from "../components/Icon.vue";
 import SearchSelect from "../components/SearchSelect.vue";
 import ExpenseClaimantPicker from "../components/ExpenseClaimantPicker.vue";
+import ExpenseInvoiceCard from "../components/ExpenseInvoiceCard.vue";
 import InvoiceGenerator from "./InvoiceGenerator.vue";
 import { call } from "../lib/frappe";
 import { ExpenseSubmission } from "../lib/expenseSubmission";
@@ -457,6 +499,15 @@ const blankExpense = () => ({
 	receipt_content: "",
 	receipt_attachment: "",
 });
+const accountOptions = ref([]);
+const blankInvoiceItem = () => ({
+	key: itemKey++, description: "", amount: null,
+	account: accountOptions.value.length === 1 ? accountOptions.value[0].value : "",
+});
+const blankInvoice = () => ({
+	key: itemKey++, invoice_date: defaults.value.expense_date, supplier_name: "", invoice_number: "",
+	receipt_filename: "", receipt_content: "", items: [blankInvoiceItem()],
+});
 const form = reactive({
 	claimant: "",
 	project: "",
@@ -465,7 +516,13 @@ const form = reactive({
 	correction_note: "",
 	expenses: [blankExpense()],
 });
-const accountOptions = ref([]);
+const invoices = ref([blankInvoice()]);
+const activeInvoice = ref(invoices.value[0].key);
+const legacyExpenseDraft = ref(false);
+const usesInvoiceCards = computed(() => !isCorrection.value && !legacyExpenseDraft.value && (!isIntegrated.value || invoicePath.value === "EXISTING"));
+const hasMultipleInvoices = computed(() => usesInvoiceCards.value && invoices.value.length > 1);
+const claimItems = computed(() => usesInvoiceCards.value ? invoices.value.flatMap(invoice => invoice.items) : form.expenses);
+const receiptRows = computed(() => usesInvoiceCards.value ? invoices.value : form.expenses);
 const stepNo = computed(() => {
 	let n = 0;
 	const steps = { context: ++n };
@@ -474,8 +531,11 @@ const stepNo = computed(() => {
 	steps.items = ++n;
 	return steps;
 });
-const receiptsReady = computed(() => form.expenses.filter((item) => item.receipt_filename || item.receipt_content || item.receipt_attachment).length);
-const itemsComplete = computed(() => form.expenses.every((item) => item.account && item.description && (generatesInvoice.value || (Number(item.amount) > 0 && (item.receipt_filename || item.receipt_content || item.receipt_attachment)))));
+const invoiceTotal = invoice => invoice.items.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+const completeItem = item => item.account && item.description && Number(item.amount) > 0;
+const isInvoiceReady = invoice => Boolean(invoice.invoice_date && invoice.invoice_date <= defaults.value.expense_date && invoice.receipt_content && invoice.items.every(completeItem));
+const receiptsReady = computed(() => receiptRows.value.filter(item => item.receipt_content || item.receipt_attachment).length);
+const itemsComplete = computed(() => usesInvoiceCards.value ? invoices.value.every(isInvoiceReady) : form.expenses.every(item => generatesInvoice.value ? item.account && item.description : completeItem(item) && (item.receipt_content || item.receipt_attachment)));
 const projectLabel = computed(() => isCorrection.value ? correctionDetail.value?.project_name || correctionDetail.value?.project || "" : defaults.value.projects.find((project) => project.value === form.project)?.label || "");
 const sourceLabel = computed(() => sourceChoices.value?.find?.((source) => source.value === form.reimbursement_source)?.label || "Personal funds");
 const loading = ref(true);
@@ -484,26 +544,45 @@ const readingFiles = ref(false);
 const submitting = ref(false);
 const error = ref("");
 const result = ref(null);
+const batchWarnings = computed(() => [...new Set(result.value?.claims?.flatMap(claim => claim.warnings || []) || [])]);
 const submissionStatus = ref("");
 const choosingOther = ref(false);
 const switchingClaimant = ref(false);
 const claimantPickerKey = ref(0);
 const claimantPending = computed(() => switchingClaimant.value || (choosingOther.value && !form.claimant));
+const invoiceBusy = computed(() => readingFiles.value || submitting.value || switchingClaimant.value);
 let submission;
-async function recoverSubmission() {
-    if (isCorrection.value || !defaults.value.employee) return;
-    submission = new ExpenseSubmission({ slot: defaults.value.employee + (isIntegrated.value ? ":combined" : ":single"), call, status: value => submissionStatus.value = value });
-    const recovered = await submission.restore();
-    if (recovered) { result.value = recovered; return; }
-    const saved = submission.pending?.draft;
-    if (saved) {
-        if (saved.form.claimant) defaults.value = await call(`${API}get_expense_claim_form`, { claimant: saved.form.claimant });
-        Object.assign(form, saved.form);
-        invoicePath.value = saved.invoicePath || "";
-        itemKey = Math.max(itemKey, ...form.expenses.map(item => Number(item.key) + 1));
-        accountOptions.value = await call(`${API}get_project_accounts`, { project: form.project, claimant: form.claimant });
-        submissionStatus.value ||= "Your previous submission is saved on this device. Retry it safely below.";
-    }
+let submitterEmployee;
+async function recoverSubmission({ pendingOnly = false } = {}) {
+	if (isCorrection.value || !submitterEmployee) return;
+	const status = value => submissionStatus.value = value;
+	const primary = new ExpenseSubmission({ slot: submitterEmployee + (isIntegrated.value ? ":combined" : ":single"), call, status });
+	const slots = [primary];
+	// Old multi-invoice attempts have their own storage slot. Retry them with
+	// their original request key even when opened from the unified form.
+	if (!isIntegrated.value) slots.push(new ExpenseSubmission({ slot: submitterEmployee + ":multiple", call, status, store: primary.store }));
+	const entries = await Promise.all(slots.map(async client => ({ client, record: await client.store.get(client.slot) })));
+	const matching = entries.find(entry => entry.record?.args) || (!pendingOnly && entries.find(entry => entry.record));
+	submission = matching?.client || primary;
+	if (!matching) return;
+	const recovered = await submission.restore();
+	if (recovered) { result.value = recovered; return; }
+	const saved = submission.pending?.draft;
+	if (!saved) return;
+	const { claimant, project, reimbursement_source, employee_advance, expenses } = saved.form || saved;
+	if (claimant) defaults.value = await call(`${API}get_expense_claim_form`, { claimant });
+	Object.assign(form, { claimant, project, reimbursement_source, employee_advance });
+	if (expenses) form.expenses = expenses;
+	if (saved.invoices?.length) {
+		invoices.value = saved.invoices;
+		activeInvoice.value = invoices.value[0].key;
+	}
+	invoicePath.value = saved.invoicePath || "";
+	legacyExpenseDraft.value = !saved.invoices && !generatesInvoice.value;
+	const keys = [...form.expenses, ...invoices.value.flatMap(invoice => [invoice, ...invoice.items])];
+	itemKey = Math.max(itemKey, ...keys.map(item => Number(item.key) + 1));
+	accountOptions.value = await call(`${API}get_project_accounts`, { project, claimant });
+	submissionStatus.value ||= "Your previous submission is saved on this device. Retry it safely below.";
 }
 async function retrySavedSubmission() {
     if (submitting.value || !submission?.pending) return;
@@ -512,9 +591,7 @@ async function retrySavedSubmission() {
     catch (e) { error.value = e.message; }
     finally { submitting.value = false; }
 }
-const total = computed(() =>
-	form.expenses.reduce((sum, item) => sum + Number(item.amount || 0), 0),
-);
+const total = computed(() => claimItems.value.reduce((sum, item) => sum + Number(item.amount || 0), 0));
 const generatesInvoice = computed(
 	() => isIntegrated.value && invoicePath.value === "GENERATE" && !isCorrection.value,
 );
@@ -594,7 +671,9 @@ async function loadDefaults() {
 	error.value = "";
 	try {
 		defaults.value = await call(`${API}get_expense_claim_form`);
+		submitterEmployee = defaults.value.employee;
 		form.expenses.forEach((item) => (item.expense_date = defaults.value.expense_date));
+		invoices.value.forEach(invoice => (invoice.invoice_date = defaults.value.expense_date));
 		if (
 			route.query.reimbursement_source === "OWN_ADVANCE" &&
 			defaults.value.own_advances.some(
@@ -664,7 +743,8 @@ async function loadForm() {
 
 async function changeClaimant(claimant) {
 	if (claimant === form.claimant || switchingClaimant.value) return;
-	const hasDetails = form.expenses.some(item => item.description || item.amount || item.receipt_filename || item.supplier_name || item.invoice_number);
+	const hasDetails = [...form.expenses, ...invoices.value].some(row => row.receipt_content || row.supplier_name || row.invoice_number)
+		|| [...form.expenses, ...invoices.value.flatMap(invoice => invoice.items)].some(item => item.description || item.amount);
 	if (hasDetails && !window.confirm("Changing the employee will clear the expense details and receipts. Continue?")) {
 		choosingOther.value = Boolean(form.claimant);
 		claimantPickerKey.value += 1;
@@ -679,6 +759,7 @@ async function changeClaimant(claimant) {
 		form.employee_advance = "";
 		invoicePath.value = claimant && isIntegrated.value ? "EXISTING" : "";
 		form.expenses = [blankExpense()];
+		resetInvoices();
 		form.project = options.projects.length === 1 ? options.projects[0].value : "";
 		await projectChanged();
 	} catch (e) {
@@ -693,7 +774,8 @@ async function changeClaimant(claimant) {
 async function projectChanged() {
 	const request = ++accountRequest;
 	error.value = "";
-	form.expenses.forEach((item) => (item.account = ""));
+	const allItems = () => [...form.expenses, ...invoices.value.flatMap(invoice => invoice.items)];
+	allItems().forEach((item) => (item.account = ""));
 	accountOptions.value = [];
 	if (!form.project) { loadingAccounts.value = false; return; }
 	loadingAccounts.value = true;
@@ -702,13 +784,36 @@ async function projectChanged() {
 		if (request !== accountRequest) return;
 		accountOptions.value = options;
 		if (accountOptions.value.length === 1) {
-			form.expenses.forEach((item) => (item.account = accountOptions.value[0].value));
+			allItems().forEach((item) => (item.account = accountOptions.value[0].value));
 		}
 	} catch (e) {
 		if (request === accountRequest) error.value = e.message || String(e);
 	} finally {
 		if (request === accountRequest) loadingAccounts.value = false;
 	}
+}
+
+function resetInvoices() {
+	invoices.value = [blankInvoice()];
+	activeInvoice.value = invoices.value[0].key;
+}
+
+async function addInvoice() {
+	if (invoices.value.length >= 10) return;
+	const invoice = blankInvoice();
+	invoices.value.push(invoice);
+	activeInvoice.value = invoice.key;
+	await nextTick();
+	document.querySelector(`[data-invoice-key="${invoice.key}"] button`)?.focus();
+}
+
+async function removeInvoice(index) {
+	if (invoices.value.length <= 1) return;
+	invoices.value.splice(index, 1);
+	const next = invoices.value[Math.min(index, invoices.value.length - 1)];
+	activeInvoice.value = next.key;
+	await nextTick();
+	document.querySelector(`[data-invoice-key="${next.key}"] button`)?.focus();
 }
 
 function addExpense() {
@@ -753,14 +858,29 @@ function fileBase64(file) {
 	});
 }
 
-async function submitClaim() {
+async function submitClaim(event) {
 	if (submitting.value || readingFiles.value || claimantPending.value) return;
 	error.value = "";
 	if (isIntegrated.value && !invoicePath.value) {
 		error.value = "Choose whether you already have an invoice or need to prepare one.";
 		return;
 	}
-	if (
+	if (usesInvoiceCards.value) {
+		const invalid = event.currentTarget.querySelector("input:invalid, select:invalid, textarea:invalid");
+		if (invalid) {
+			const panel = invalid.closest("[data-invoice-key]");
+			if (panel) activeInvoice.value = Number(panel.dataset.invoiceKey);
+			await nextTick();
+			invalid.reportValidity();
+			return;
+		}
+		if (loadingAccounts.value || !invoices.value.every(isInvoiceReady)) {
+			const incomplete = invoices.value.find(invoice => !isInvoiceReady(invoice));
+			if (incomplete) activeInvoice.value = incomplete.key;
+			error.value = "Complete each invoice and select a project expense category for every item.";
+			return;
+		}
+	} else if (
 		!generatesInvoice.value &&
 		form.expenses.some((item) => !item.receipt_content && !item.receipt_attachment)
 	) {
@@ -769,6 +889,8 @@ async function submitClaim() {
 	}
 	submitting.value = true;
 	try {
+		const { claimant, project, reimbursement_source, employee_advance } = form;
+		const context = { project, reimbursement_source, employee_advance, ...(claimant ? { claimant } : {}) };
 		// The stable key is only for Vue rendering; it is not claim data.
 		const expenses = form.expenses.map(({ key, receipt_attachment, ...item }) => item);
 		if (isCorrection.value) {
@@ -778,15 +900,16 @@ async function submitClaim() {
 			});
 		} else if (generatesInvoice.value) {
 			const invoicePayload = invoiceGenerator.value?.getSubmissionPayload();
-			const payload = { ...form, expenses };
-			delete payload.correction_note;
-			if (!payload.claimant) delete payload.claimant;
-			result.value = await submission.submit(`${API}submit_generated_invoice_expense_claim`, { claim_payload: payload, invoice_payload: invoicePayload }, { form: JSON.parse(JSON.stringify(form)), invoicePath: invoicePath.value });
+			result.value = await submission.submit(`${API}submit_generated_invoice_expense_claim`, { claim_payload: { ...context, expenses }, invoice_payload: invoicePayload }, { form: JSON.parse(JSON.stringify(form)), invoicePath: invoicePath.value });
+		} else if (usesInvoiceCards.value) {
+			const bills = invoices.value.map(({ key, items, ...details }) => ({ ...details, items: items.map(({ key, ...item }) => item) }));
+			const method = hasMultipleInvoices.value ? "submit_multi_invoice_expense_claim" : "submit_expense_claim";
+			const payload = hasMultipleInvoices.value ? { ...context, invoices: bills } : { ...context, invoice: bills[0] };
+			result.value = await submission.submit(`${API}${method}`, { payload }, {
+				form: context, invoices: JSON.parse(JSON.stringify(invoices.value)), invoicePath: invoicePath.value,
+			});
 		} else {
-			const payload = { ...form, expenses };
-			delete payload.correction_note;
-			if (!payload.claimant) delete payload.claimant;
-			result.value = await submission.submit(`${API}submit_expense_claim`, { payload }, { form: JSON.parse(JSON.stringify(form)), invoicePath: invoicePath.value });
+			result.value = await submission.submit(`${API}submit_expense_claim`, { payload: { ...context, expenses } }, { form: JSON.parse(JSON.stringify(form)), invoicePath: invoicePath.value });
 		}
 		window.scrollTo({ top: 0, behavior: "smooth" });
 	} catch (e) {
@@ -800,16 +923,20 @@ async function submitClaim() {
 async function startAnother() {
 	await submission?.reset();
 	result.value = null;
+	error.value = "";
+	legacyExpenseDraft.value = false;
 	form.project = "";
 	form.reimbursement_source = "PERSONAL";
 	form.employee_advance = "";
 	form.expenses = [blankExpense()];
 	invoicePath.value = form.claimant && isIntegrated.value ? "EXISTING" : "";
 	accountOptions.value = [];
+	resetInvoices();
 	if (defaults.value.projects.length === 1) {
 		form.project = defaults.value.projects[0].value;
-		projectChanged();
+		await projectChanged();
 	}
+	await recoverSubmission({ pendingOnly: true });
 }
 
 function setGeneratedInvoiceTotal(value) {

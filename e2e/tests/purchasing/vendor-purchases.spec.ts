@@ -59,7 +59,9 @@ test('employee creates and submits a Home purchase order with the selected proje
 	await page.getByLabel('Item description *', { exact: true }).fill('Stainless steel plates');
 	await expect(page.getByRole('combobox', { name: 'Purchase item *', exact: true })).toHaveCount(0);
 	await page.getByRole('spinbutton', { name: /^Quantity/ }).fill('10');
-	await page.getByLabel('Unit price including taxes (INR) *', { exact: true }).fill('100');
+	const unitPrice = page.getByLabel('Unit price including taxes (INR) *', { exact: true });
+	await expect(unitPrice).toHaveAccessibleDescription(/Leave the base price and tax fields blank/);
+	await unitPrice.fill('100');
 	await expect(page.getByLabel('Purchase tax template', { exact: true })).toHaveCount(0);
 	await expect(page.getByRole('checkbox', { name: 'Record included tax breakup (optional)' })).toHaveCount(0);
 	await page.getByLabel('Purpose and order instructions').fill('Plates for the community meal programme');
@@ -99,6 +101,7 @@ test('requester enters a supplier and optional item code, with reuse suggested f
 	await page.getByLabel('Quantity *', { exact: true }).fill('2.5');
 	await page.getByLabel('Unit base price (INR)', { exact: true }).fill('100');
 	await page.getByLabel('Tax (%)', { exact: true }).fill('18');
+	await expect(page.getByLabel('Tax (%)', { exact: true })).toHaveAccessibleDescription(/₹100 plus 18% gives ₹118 per unit/);
 	await expect(page.getByLabel('Unit price including taxes (INR) *', { exact: true })).toHaveValue('118');
 	expect(await page.locator('.purchase-page').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
 	await page.getByRole('button', { name: 'Submit purchase for approval', exact: true }).click();
@@ -215,6 +218,97 @@ test('Accounts optionally records included taxes without increasing the bill tot
 	expect(submitted).not.toHaveProperty('record_tax_breakup');
 	await page.getByText('Included tax breakup — Accounts record', { exact: true }).click();
 	await expect(page.getByText('Tax-inclusive cost: ₹1,180.00', { exact: true })).toBeVisible();
+});
+
+test('bill and advance travel through manager approval independently of delivery', async ({ page }) => {
+	const current: any = purchase(true);
+	current.actions.receive = true;
+	current.actions.upload_supplier_bill = true;
+	current.actions.request_supplier_advance = true;
+	current.actions.invoice = true;
+	current.requires_supplier_review = true;
+	current.advance_request_maximum = 1000;
+	current.supplier_requests = [];
+	const data = { ...workspace(true, [current]), followups: [] as any[] };
+	let posted: any;
+	await mock(page, data, current, (name, payload) => {
+		if (name === 'submit_purchase_followup') {
+			expect(payload.details).not.toHaveProperty('receipt');
+			const isBill = payload.details.kind === 'Supplier Bill';
+			if (isBill) expect(payload.details.proof.file_name).toBe('supplier-proof.png');
+			const request = {
+				...payload.details, name: isBill ? 'BILL-1' : 'ADVANCE-1', status: 'Pending Manager Approval',
+				purchase_order: current.name, supplier_name: current.supplier_name, project: current.project,
+				can_approve: true, approver: 'manager@example.com',
+				file: isBill ? { file_name: 'supplier-proof.png', file_url: '/private/files/supplier-proof.png' } : null,
+			};
+			current.supplier_requests.push(request);
+			data.followups.push(request);
+			return request;
+		}
+		if (name === 'review_purchase_followup') {
+			const request = current.supplier_requests.find((row: any) => row.name === payload.name);
+			request.status = 'Pending Accounts';
+			data.followups = data.followups.filter(row => row.name !== request.name);
+			return request;
+		}
+		if (name === 'record_supplier_invoice') {
+			posted = payload.details;
+			return current;
+		}
+	});
+
+	await page.goto('/volunteering/vendor-purchases?order=PUR-ORD-QA');
+	await expect(page.getByRole('button', { name: 'Record goods received', exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Request supplier advance', exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Upload supplier bill', exact: true }).click();
+	await page.getByLabel('Invoice total (INR) *', { exact: true }).fill('1000');
+	await page.getByLabel('Supplier invoice number (optional)', { exact: true }).fill('SUP-123');
+	await page.getByLabel('Invoice date (optional)', { exact: true }).fill(today);
+	await page.getByLabel('Supplier bill *', { exact: true }).setInputFiles({
+		name: 'supplier-proof.png', mimeType: 'image/png',
+		buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlVAAAAAASUVORK5CYII=', 'base64'),
+	});
+	await page.getByRole('button', { name: 'Submit for manager approval', exact: true }).click();
+	await expect(page.getByRole('status').filter({ hasText: 'Supplier request submitted for manager approval.' })).toBeVisible();
+	await page.getByRole('button', { name: 'Request supplier advance', exact: true }).click();
+	await page.getByLabel('Advance amount (INR) *', { exact: true }).fill('300');
+	await page.getByLabel('Reason for the advance *', { exact: true }).fill('Supplier deposit');
+	await page.getByRole('button', { name: 'Submit for manager approval', exact: true }).click();
+	await expect(page.getByText('Pending Manager Approval', { exact: true })).toHaveCount(2);
+	await expect(page.getByRole('button', { name: 'Authorise supplier bill', exact: true })).toHaveCount(0);
+
+	await page.goto('/volunteering/purchase-approvals');
+	for (const kind of ['Supplier Bill', 'Supplier Advance']) {
+		const request = page.locator('article').filter({ has: page.getByRole('heading', { name: new RegExp(kind) }) });
+		await request.getByText('Review request', { exact: true }).click();
+		await request.getByRole('button', { name: 'Approve request', exact: true }).click();
+		await expect(request).toHaveCount(0);
+	}
+	await page.goto('/volunteering/purchase-accounts?order=PUR-ORD-QA');
+	await expect(page.getByText('Awaiting a recorded delivery')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Record approved advance', exact: true })).toBeVisible();
+	for (const [id, qty] of [['PR-PART-1', 4], ['PR-PART-2', 6]] as const) {
+		current.receipts.push({
+			name: id, posting_date: today, grand_total: qty * 100,
+			items: [{ name: `ITEM-${id}`, item_name: 'Steel plates', qty, amount: qty * 100, rate: 100, billed_amt: 0 }],
+		});
+	}
+	await page.reload();
+	await page.getByRole('button', { name: 'Match deliveries and post bill', exact: true }).click();
+	await expect(page.getByLabel('Supplier invoice number *', { exact: true })).toHaveValue('SUP-123');
+	await page.getByRole('checkbox', { name: /PR-PART-1/ }).check();
+	await expect(page.getByRole('button', { name: 'Authorise and post bill', exact: true })).toBeDisabled();
+	await page.getByRole('checkbox', { name: /PR-PART-2/ }).check();
+	for (const select of await page.getByRole('combobox', { name: 'Expense ledger *', exact: true }).all()) {
+		await select.fill('Programme');
+		await page.getByRole('listbox', { name: 'Expense ledger *', exact: true }).getByRole('option').first().click();
+	}
+	await page.getByRole('button', { name: 'Authorise and post bill', exact: true }).click();
+	await expect(page.getByRole('status').filter({ hasText: 'Supplier bill authorised and posted.' })).toBeVisible();
+	expect(posted.supplier_request).toBe('BILL-1');
+	expect(posted.receipts).toEqual(['PR-PART-1', 'PR-PART-2']);
+	expect(posted.proof).toBeNull();
 });
 
 test('Accounts breakup rejects excessive tax, and unchecking omits it from the bill', async ({ page }) => {

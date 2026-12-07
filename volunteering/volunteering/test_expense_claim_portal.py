@@ -13,7 +13,7 @@ from volunteering.volunteering.accounting_setup import (
 	ensure_expense_claim_filer_role,
 	setup_accounting_custom_fields,
 )
-from volunteering.volunteering.approval_routing import get_document_approval_amount
+from volunteering.volunteering.approval_routing import get_amount_approval_level, get_document_approval_amount
 from volunteering.volunteering.accounting_test_utils import (
 	allow_project_expense_account,
 	get_or_create_department,
@@ -166,6 +166,40 @@ class IntegrationTestExpenseClaimPortal(IntegrationTestCase):
 		)
 		self.assertEqual(file_row.is_private, 1)
 		self.assertEqual(file_row.file_url, claim.expenses[0].receipt_attachment)
+
+	def test_single_invoice_attaches_one_private_receipt_to_multiple_items(self):
+		frappe.set_user(self.user)
+		payload = self._payload()
+		item = payload.pop("expenses")[0]
+		payload["invoice"] = {
+			"invoice_date": item["expense_date"], "invoice_number": item["invoice_number"],
+			"supplier_name": item["supplier_name"], "receipt_filename": item["receipt_filename"],
+			"receipt_content": item["receipt_content"],
+			"items": [
+				{"account": item["account"], "description": "Line one", "amount": 75},
+				{"account": item["account"], "description": "Line two", "amount": 50},
+			],
+		}
+		result = submit_expense_claim(payload)
+		claim = frappe.get_doc("Expense Claim", result["name"])
+		self.assertEqual(result["total"], 125)
+		self.assertEqual(len(claim.expenses), 2)
+		self.assertEqual(claim.expenses[0].receipt_attachment, claim.expenses[1].receipt_attachment)
+		self.assertEqual(frappe.db.count("File", {"attached_to_doctype": "Expense Claim", "attached_to_name": claim.name, "is_private": 1}), 1)
+		old_url = claim.expenses[0].receipt_attachment
+		frappe.set_user("Administrator")
+		review_receipts(claim.name, "request_correction", "Upload the corrected bill.")
+		frappe.set_user(self.user)
+		rows = get_my_expense_claim(claim.name)["expenses"]
+		for row in rows:
+			for field in ("category", "sanctioned_amount", "receipt_attachment"):
+				row.pop(field)
+		rows[0].update(receipt_filename="corrected.pdf", receipt_content=base64.b64encode(_valid_pdf()).decode())
+		resubmit_expense_claim(claim.name, {"expenses": rows})
+		claim.reload()
+		self.assertNotEqual(claim.expenses[0].receipt_attachment, old_url)
+		self.assertEqual(claim.expenses[0].receipt_attachment, claim.expenses[1].receipt_attachment)
+		self.assertEqual(frappe.db.count("File", {"attached_to_doctype": "Expense Claim", "attached_to_name": claim.name, "is_private": 1}), 1)
 
 	def test_accounts_manager_can_inspect_claim_before_receipt_review(self):
 		manager = get_or_create_user(
@@ -419,9 +453,12 @@ class IntegrationTestExpenseClaimPortal(IntegrationTestCase):
 				self.assertEqual(gl_row.posting_date, claim.posting_date)
 				self.assertEqual(gl_row.fiscal_year, expected_year)
 			self.assertEqual({row.expense_submission_id for row in claims}, {result["submission_id"]})
+			self.assertEqual([get_document_approval_amount(claim) for claim in claims], [125, 225])
+			with patch("volunteering.volunteering.approval_routing.get_accounting_settings", return_value=frappe._dict(tier_1_limit=150, tier_2_limit=250)):
+				self.assertEqual([get_amount_approval_level(claim) for claim in claims], [1, 2])
 			for claim in claims:
 				self.assertEqual(claim.workflow_state, "Pending Receipt Review")
-				self.assertEqual(get_document_approval_amount(claim), 350)
+				self.assertEqual(claim.expense_submission_total, 350)
 				self.assertEqual(claim.expenses[0].receipt_attachment, claim.expenses[1].receipt_attachment)
 				self.assertEqual(
 					frappe.db.count("File", {"attached_to_doctype": "Expense Claim", "attached_to_name": claim.name}),

@@ -106,11 +106,8 @@ test.describe("Employee expense portal @ui @expense-portal", () => {
     await expect(
       page.getByRole("heading", { name: "Expense item 2", exact: true }),
     ).toBeVisible();
-    await page
-      .getByRole("article")
-      .last()
-      .getByRole("button", { name: "Remove", exact: true })
-      .click();
+    await page.getByRole("article", { name: "Invoice 1", exact: true })
+      .getByRole("button", { name: "Remove expense item 2", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "Expense item 2", exact: true }),
     ).toHaveCount(0);

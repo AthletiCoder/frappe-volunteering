@@ -18,7 +18,7 @@
 				<strong>Manager review follows the reporting chain.</strong>
 				<p class="mt-2 text-muted">
 					If a claim exceeds the assigned reviewer’s limit, they can escalate it to the next reviewer.
-					When invoices are submitted together, their combined total determines approval authority.
+					When invoices are submitted together, each invoice’s own amount determines approval authority.
 				</p>
 			</section>
 

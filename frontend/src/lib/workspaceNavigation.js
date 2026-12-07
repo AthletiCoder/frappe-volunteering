@@ -72,15 +72,20 @@ export function buildSidebarItems(payload) {
 	if (workspaces.length) items.push({ section: "Workspaces" }, ...workspaces);
 
 	const browse = [];
+	const approvalLink = (kind) => payload?.flags?.show_approval_history
+		? [{ href: `/volunteering/approved-requests/${kind}`, label: "Approved by me", icon: "document-history" }]
+		: [];
 	const projects = actionLinks(actions.projects || []);
 	if (nav.projects && !projects.length) projects.push({ href: "/volunteering/projects?view=approved", label: "Approved projects", icon: "folder-check" });
 	addGroup(browse, "projects", "Projects", "folder", projects);
 	// Any future money action remains discoverable even before Home chooses to highlight it.
-	addGroup(browse, "expenses", "Expenses & invoices", "receipt", actionLinks(money.filter((action) => action.id !== "advance")));
+	addGroup(browse, "expenses", "Expenses & invoices", "receipt", [
+		...actionLinks(money.filter((action) => action.id !== "advance")), ...approvalLink("expenses"),
+	]);
 	const advances = actionLinks(money, ["advance"]);
 	if (nav.advances && !advances.length) advances.push({ href: "/volunteering/advances", label: "Advance requests", icon: "wallet" });
-	addGroup(browse, "advances", "Advances", "wallet", advances);
-	addGroup(browse, "purchasing", "Purchasing", "invoice", actionLinks(actions.purchasing || []));
+	addGroup(browse, "advances", "Advances", "wallet", [...advances, ...approvalLink("advances")]);
+	addGroup(browse, "purchasing", "Purchasing", "invoice", [...actionLinks(actions.purchasing || []), ...approvalLink("purchases")]);
 	addGroup(browse, "time", "Time & leave", "clock", actionLinks(actions.time || []));
 	addGroup(browse, "collaboration", "Collaboration", "chat", actionLinks(actions.collaboration || []));
 	const organisation = actionLinks(actions.organisation || []);
@@ -100,7 +105,7 @@ export function buildSidebarItems(payload) {
 
 // "+ New": every request a person can start, grouped by what it is for.
 const NEW_GROUPS = [
-	["Money", [["claim", "Submit an expense", "receipt"], ["claim_multiple", "Submit several invoices", "invoice-claim"], ["invoice_expense_claim", "Invoice and expense together", "invoice-claim"], ["invoice_generator", "Prepare an invoice", "invoice"], ["advance", "Request an advance", "coins"]]],
+	["Money", [["claim", "Submit an expense", "receipt"], ["invoice_expense_claim", "Invoice and expense together", "invoice-claim"], ["invoice_generator", "Prepare an invoice", "invoice"], ["advance", "Request an advance", "coins"]]],
 	["Time", [["log_work", "Log work", "clock"], ["leave", "Apply for leave", "calendar-away"], ["wfh", "Work from home", "home"], ["fix_attendance", "Fix attendance", "calendar-check"]]],
 	["Projects and purchasing", [["create_project", "Propose a project", "document-plus"], ["my_purchase_requests", "Raise a purchase request", "vendor"]]],
 ];
@@ -108,8 +113,6 @@ const NEW_GROUPS = [
 export function buildNewActions(payload) {
 	const all = Object.values(payload?.actions || {}).flat();
 	const byId = new Map(all.map((action) => [action.id, action]));
-	const claim = byId.get("claim");
-	if (claim) byId.set("claim_multiple", { id: "claim_multiple", route: "/volunteering/expense-claim/multiple", hint: "For bills with different dates." });
 	return NEW_GROUPS.map(([title, entries]) => ({
 		title,
 		items: entries.flatMap(([id, label, icon]) => {

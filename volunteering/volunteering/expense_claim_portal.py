@@ -493,7 +493,17 @@ def submit_expense_claim(payload, request_key=None):
 	data = frappe.parse_json(payload)
 	from volunteering.volunteering.expense_claim_requests import submit_once
 
-	return submit_once("single", request_key, data, lambda: _submit_expense_claim_data(data))
+	return submit_once("single", request_key, data, lambda: _submit_single_invoice_or_expenses(data))
+
+
+def _submit_single_invoice_or_expenses(data):
+	if not isinstance(data, dict) or "invoice" not in data:
+		return _submit_expense_claim_data(data)
+	if "expenses" in data:
+		frappe.throw(_("Provide either invoice details or expense items."))
+	claim = data.copy()
+	rows, receipt = _invoice_expenses(claim.pop("invoice"), 1)
+	return _submit_expense_claim_data({**claim, "expenses": rows}, shared_receipt=receipt)
 
 
 def _invoice_posting_date(expenses, company):
@@ -501,7 +511,7 @@ def _invoice_posting_date(expenses, company):
 	dates = {getdate(row.get("expense_date")) for row in expenses}
 	if len(dates) != 1:
 		frappe.throw(
-			_("Invoices with different dates need separate accounting claims. Use Submit multiple invoices.")
+			_("Invoices with different dates need separate accounting claims. Use Add another invoice in the expense form.")
 		)
 	date = dates.pop()
 	_require_invoice_fiscal_year(date, company)
@@ -640,6 +650,32 @@ def submit_multi_invoice_expense_claim(payload, request_key=None):
 	return submit_once("multiple", request_key, data, lambda: _submit_multi_invoice_expense_claim(data))
 
 
+def _invoice_expenses(invoice, number):
+	if not isinstance(invoice, dict) or set(invoice) - {
+		"invoice_date", "invoice_number", "supplier_name", "receipt_filename", "receipt_content", "items",
+	}:
+		frappe.throw(_("Invoice {0} contains unsupported fields.").format(number))
+	if not invoice.get("invoice_date"):
+		frappe.throw(_("Enter the date shown on invoice {0}.").format(number))
+	date = getdate(invoice["invoice_date"])
+	if date > getdate(nowdate()):
+		frappe.throw(_("Invoice {0} cannot have a future date.").format(number))
+	receipt = _receipt(invoice, number)
+	supplier = _text(invoice.get("supplier_name"), _("Supplier / payee"), 160)
+	invoice_number = _text(invoice.get("invoice_number"), _("Invoice number"), 100)
+	items = invoice.get("items")
+	if not isinstance(items, list) or not items:
+		frappe.throw(_("Add at least one expense item to invoice {0}.").format(number))
+	rows = []
+	for item in items:
+		if not isinstance(item, dict) or set(item) - {"account", "description", "amount"}:
+			frappe.throw(_("Invoice {0} has an invalid expense item.").format(number))
+		rows.append({
+			**item, "expense_date": date, "supplier_name": supplier, "invoice_number": invoice_number,
+		})
+	return rows, receipt
+
+
 def _submit_multi_invoice_expense_claim(payload):
 	"""One employee submission, one dated accounting claim and receipt per invoice.
 
@@ -668,39 +704,12 @@ def _submit_multi_invoice_expense_claim(payload):
 	accounts = {row["value"] for row in _account_options(project)}
 	prepared = []
 	file_bytes = 0
-	for index, invoice in enumerate(invoices):
-		if not isinstance(invoice, dict) or set(invoice) - {
-			"invoice_date", "invoice_number", "supplier_name", "receipt_filename",
-			"receipt_content", "items",
-		}:
-			frappe.throw(_("Invoice {0} contains unsupported fields.").format(index + 1))
-		if not invoice.get("invoice_date"):
-			frappe.throw(_("Enter the date shown on invoice {0}.").format(index + 1))
-		date = getdate(invoice["invoice_date"])
-		if date > getdate(nowdate()):
-			frappe.throw(_("Invoice {0} cannot have a future date.").format(index + 1))
-		_require_invoice_fiscal_year(date, company)
-		receipt = _receipt(invoice, index + 1)
+	for number, invoice in enumerate(invoices, 1):
+		rows, receipt = _invoice_expenses(invoice, number)
+		_require_invoice_fiscal_year(rows[0]["expense_date"], company)
 		file_bytes += len(receipt[1])
 		if file_bytes > MAX_TOTAL_FILE_BYTES:
 			frappe.throw(_("The combined invoice files must be 25 MB or smaller."))
-		supplier = _text(invoice.get("supplier_name"), _("Supplier / payee"), 160)
-		number = _text(invoice.get("invoice_number"), _("Invoice number"), 100)
-		items = invoice.get("items")
-		if not isinstance(items, list) or not items:
-			frappe.throw(_("Add at least one expense item to invoice {0}.").format(index + 1))
-		rows = []
-		for item in items:
-			if not isinstance(item, dict) or set(item) - {"account", "description", "amount"}:
-				frappe.throw(_("Invoice {0} has an invalid expense item.").format(index + 1))
-			rows.append({
-				"expense_date": date,
-				"account": item.get("account"),
-				"supplier_name": supplier,
-				"invoice_number": number,
-				"description": item.get("description"),
-				"amount": item.get("amount"),
-			})
 		_normalised, _attachments, invoice_total = _normalise_expenses(
 			rows, accounts, shared_receipt=receipt
 		)
@@ -715,8 +724,7 @@ def _submit_multi_invoice_expense_claim(payload):
 			frappe.throw(
 				_("The manager has no single paid advance that can cover the full invoice submission.")
 			)
-	# This fixed total is a floor for every linked claim's approval authority.
-	# Later corrections that increase the bundle use the current combined total.
+	# Keep the combined total for traceability. Each claim uses its own amount for approval.
 	submission_id = frappe.generate_hash(length=16)
 	savepoint = f"expense_submission_{submission_id}"
 	frappe.db.savepoint(savepoint)
@@ -885,6 +893,10 @@ def resubmit_expense_claim(name: str, payload):
 		frappe.throw(_("The claim Project belongs to a different Company."))
 	allowed_accounts = {row["value"] for row in _account_options(project)}
 	current = {row.name: row for row in doc.expenses}
+	receipt_urls = {row.get("receipt_attachment") for row in doc.expenses}
+	shared_receipt = bool(doc.get("expense_submission_id")) or (
+		len(doc.expenses) > 1 and len(receipt_urls) == 1 and all(receipt_urls)
+	)
 	replacements = []
 	total = 0.0
 	for index, item in enumerate(items):
@@ -937,7 +949,7 @@ def resubmit_expense_claim(name: str, payload):
 	corrected_dates = {getdate(row.expense_date) for row in doc.expenses}
 	if len(corrected_dates) == 1:
 		doc.posting_date = _invoice_posting_date(doc.expenses, doc.company)
-	if doc.get("expense_submission_id"):
+	if shared_receipt:
 		if len(corrected_dates) != 1:
 			frappe.throw(_("All items on this invoice must use its one invoice date."))
 		if len(replacements) > 1:
@@ -972,11 +984,15 @@ def resubmit_expense_claim(name: str, payload):
 
 	for index, row, file_data, old_url in replacements:
 		file_doc = _attach_receipt(doc.name, index, file_data)
-		if doc.get("expense_submission_id"):
+		if shared_receipt:
 			for expense in doc.expenses:
 				frappe.db.set_value(expense.doctype, expense.name, "receipt_attachment", file_doc.file_url)
 		else:
 			frappe.db.set_value(row.doctype, row.name, "receipt_attachment", file_doc.file_url)
+		if not old_url or old_url == file_doc.file_url or frappe.db.exists(
+			"Expense Claim Detail", {"parent": doc.name, "receipt_attachment": old_url}
+		):
+			continue
 		old_file = frappe.db.get_value(
 			"File",
 			{

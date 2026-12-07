@@ -687,6 +687,16 @@ for _doctype in ("Purchase Receipt", "Purchase Invoice", "Payment Entry"):
 		"fieldtype": "Data", "unique": 1, "read_only": 1, "hidden": 1, "no_copy": 1,
 	})
 
+ACCOUNTING_CUSTOM_FIELDS["Purchase Receipt"].append({
+	"fieldname": "home_supplier_bill_submission", "label": "Supplier bill sent to Accounts",
+	"fieldtype": "Small Text", "read_only": 1, "hidden": 1, "no_copy": 1,
+})
+
+ACCOUNTING_CUSTOM_FIELDS["Purchase Order"].append({
+	"fieldname": "home_supplier_payment_review_required", "label": "Supplier payment review required",
+	"fieldtype": "Check", "read_only": 1, "hidden": 1, "no_copy": 1,
+})
+
 for _doctype in ("Purchase Order Item", "Purchase Receipt Item", "Purchase Invoice Item"):
 	ACCOUNTING_CUSTOM_FIELDS.setdefault(_doctype, []).append({
 		"fieldname": "home_purchase_item_reference", "label": "Requested item code",

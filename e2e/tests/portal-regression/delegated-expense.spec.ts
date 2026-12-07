@@ -33,9 +33,9 @@ test('An Expense Claim Filer files for an employee without Accounts or HR access
     await page.getByRole('link', { name: 'File a claim for another employee', exact: true }).click();
     await expect(page.getByRole('combobox', { name: 'Employee to reimburse *', exact: true })).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Project *', exact: true })).toBeDisabled();
-    await page.getByRole('link', { name: 'Submit multiple invoices', exact: true }).click();
+    await page.getByRole('button', { name: '+ Add another invoice', exact: true }).click();
     await expect(page.getByRole('combobox', { name: 'Employee to reimburse *', exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'Single invoice form', exact: true }).click();
+    await page.getByRole('button', { name: 'Remove invoice', exact: true }).click();
     const picker = page.getByRole('combobox', { name: 'Employee to reimburse *', exact: true });
     await picker.fill(claimant.employee);
     await picker.press('Enter');

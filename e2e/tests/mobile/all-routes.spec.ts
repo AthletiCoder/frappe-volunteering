@@ -256,9 +256,10 @@ test("multi-invoice claims and donation list, entry and receipt setup", async ({
     await openRoute(
       page,
       PERSONAS.employee,
-      "/volunteering/expense-claim/multiple",
-      "Submit multiple invoices",
+      "/volunteering/expense-claim",
+      "Submit an expense",
     );
+    await page.getByRole("button", { name: "+ Add another invoice" }).click();
     await auditMobileLayout(page, testInfo, "multi-invoice-claim");
   });
   await test.step("general-donation", async () => {

@@ -252,9 +252,16 @@ def _pending_claim_names(advance_name: str) -> list[str]:
 
 
 @frappe.whitelist(methods=["POST"])
-def get_advance_work_item(name: str):
+def get_advance_work_item(name: str, approval_history=0):
 	doc = frappe.get_doc("Employee Advance", cstr(name).strip())
-	access = _assert_work_access(doc)
+	approved_on = None
+	if cint(approval_history):
+		from volunteering.volunteering.approval_history import require_approval_history
+
+		approved_on = require_approval_history(doc)
+		access = {"approval": False, "disbursement": False, "return": False}
+	else:
+		access = _assert_work_access(doc)
 	flags = (
 		get_approver_action_flags("Employee Advance", doc.name)
 		if access["approval"]
@@ -289,8 +296,9 @@ def get_advance_work_item(name: str):
 		"outstanding_to_pay": _outstanding_to_pay(doc),
 		"access": access,
 		"approval_flags": flags,
-		"payment": _payment_options(doc),
-		"return_options": _return_options(doc),
+		"approved_on": approved_on,
+		"payment": _payment_options(doc) if access["disbursement"] else None,
+		"return_options": _return_options(doc) if access["return"] else None,
 		"pending_claims": _pending_claim_names(doc.name) if access["return"] else [],
 		"expense_claims": _claims_for_advance(doc.name) if (access["disbursement"] or access["return"]) else [],
 	}
