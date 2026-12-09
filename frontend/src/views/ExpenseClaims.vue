@@ -2,11 +2,11 @@
 	<div>
 		<PageHeader
 			:eyebrow="selected ? 'Expense claim' : 'Expenses'"
-			:title="selected ? selected.name : 'My reimbursement claims'"
+			:title="selected ? selected.name : filedView ? 'Claims filed for others' : 'My reimbursement claims'"
 			:subtitle="
 				selected
 					? `${selected.project_name || selected.project || 'No project'} · ${selected.stage}`
-					: 'Track receipt review, approval and payment for every claim you have raised.'
+					: filedView ? 'Track the claims you entered for colleagues.' : 'Track receipt review, approval and payment for your claims.'
 			"
 		>
 			<template #actions>
@@ -24,7 +24,6 @@
 				<RouterLink v-else to="/expense-claim" class="btn-primary"
 					>Submit an expense</RouterLink
 				>
-				<RouterLink v-if="!selected" to="/expense-claim/multiple" class="btn-secondary">Submit multiple invoices</RouterLink>
 				<RouterLink to="/home" class="btn-back">Home</RouterLink>
 			</template>
 		</PageHeader>
@@ -33,6 +32,10 @@
 		<p v-if="loading" class="text-muted" role="status">Loading your claims…</p>
 
 		<template v-if="!loading && !selected">
+			<nav v-if="canFileForOthers" class="mb-4 flex flex-wrap gap-2" aria-label="Claims view">
+				<RouterLink to="/expense-claims" :class="filedView ? 'btn-secondary' : 'btn-primary'" :aria-current="filedView ? undefined : 'page'">My claims</RouterLink>
+				<RouterLink :to="{ path: '/expense-claims', query: { view: 'filed' } }" :class="filedView ? 'btn-primary' : 'btn-secondary'" :aria-current="filedView ? 'page' : undefined">Filed for others</RouterLink>
+			</nav>
 			<div class="list-board">
 				<aside class="min-w-0 space-y-4">
 					<div class="filter-rail kit-panel" role="group" aria-label="Filter claims by status">
@@ -53,7 +56,7 @@
 					<div v-if="!filtered.length" class="kit-panel flex flex-col items-center px-6 py-12 text-center">
 						<span class="flex h-12 w-12 items-center justify-center rounded-2xl bg-navy-50 text-navy-900"><Icon name="receipt" /></span>
 						<h2 class="mt-3 text-base font-semibold text-ink">No matching claims</h2>
-						<p class="mt-1 text-sm text-muted">{{ claims.length ? "Try another status or search." : "You have not raised an expense claim yet." }}</p>
+						<p class="mt-1 text-sm text-muted">{{ claims.length ? "Try another status or search." : filedView ? "You have not filed any claims for colleagues yet." : "You have not raised an expense claim yet." }}</p>
 						<RouterLink to="/expense-claim" class="btn-primary mt-4 inline-flex">Submit an expense</RouterLink>
 					</div>
 					<div v-else class="kit-panel overflow-hidden">
@@ -61,6 +64,7 @@
 						<button v-for="claim in filtered" :key="claim.name" type="button" class="list-row group" @click="openDetail(claim.name)">
 							<span class="min-w-0">
 								<span class="flex flex-wrap items-center gap-x-2"><strong class="text-sm text-ink">{{ claim.name }}</strong><span class="text-xs text-muted">{{ date(claim.posting_date) }}</span></span>
+								<span v-if="filedView" class="mt-0.5 block text-xs font-semibold text-ink">For {{ claim.employee_name }}</span>
 								<span class="mt-0.5 block truncate text-[13px] text-ink-2">{{ claim.purpose || "No purpose recorded" }}</span>
 								<span class="block truncate text-xs text-muted">{{ claim.project_name || claim.project || "No project" }}</span>
 							</span>
@@ -86,6 +90,8 @@
 					<div class="min-w-0 flex-1">
 						<span :class="['status-pill', statusClass(selected.stage)]">{{ selected.stage }}</span>
 						<h2 class="mt-3 font-display text-lg font-semibold text-ink">{{ selected.next_action }}</h2>
+						<p v-if="selected.filed_for_other" class="mt-1 text-sm font-medium text-ink">Filed for {{ selected.employee_name }}</p>
+						<p v-else-if="selected.filed_by" class="mt-1 text-sm text-muted">Filed for you by {{ selected.filed_by }}</p>
 						<p v-if="selected.pending_with" class="mt-1 text-sm text-muted">Currently with {{ selected.pending_with }}</p>
 					</div>
 					<div class="shrink-0 text-left sm:text-right">
@@ -108,7 +114,7 @@
 					<section v-if="selected.related_invoices?.length > 1" class="kit-panel overflow-hidden">
 						<header class="border-b border-line px-5 py-4">
 							<h2 class="font-display text-base font-semibold text-ink">Invoices in this submission</h2>
-							<p class="mt-1 text-sm text-muted">Combined amount for approval: {{ money(selected.expense_submission_total, selected.currency) }}. Each invoice is reviewed and posted separately.</p>
+							<p class="mt-1 text-sm text-muted">Total submitted together {{ money(selected.expense_submission_total, selected.currency) }}. This claim is approved using its own amount.</p>
 						</header>
 						<button v-for="invoice in selected.related_invoices" :key="invoice.name" type="button" class="list-row group" :aria-current="invoice.name === selected.name ? 'true' : undefined" @click="openDetail(invoice.name)">
 							<span class="min-w-0"><strong class="text-sm text-ink">{{ invoice.name }}</strong><span class="block text-xs text-muted">{{ date(invoice.posting_date) }} · {{ invoice.workflow_state }}</span></span>
@@ -204,6 +210,8 @@ const loading = ref(true);
 const error = ref("");
 const claims = ref([]);
 const counts = ref({});
+const canFileForOthers = ref(false);
+const filedView = computed(() => route.query.view === "filed");
 const selected = ref(null);
 const closeAction = ref(""), withdrawalReason = ref(""), closing = ref(false);
 const stage = ref("All");
@@ -228,7 +236,7 @@ const filtered = computed(() => {
 	return claims.value.filter(
 		(claim) =>
 			(stage.value === "All" || claim.stage === stage.value) &&
-			`${claim.name} ${claim.project_name || ""} ${claim.project || ""} ${claim.purpose || ""}`
+			`${claim.name} ${claim.employee_name || ""} ${claim.project_name || ""} ${claim.project || ""} ${claim.purpose || ""}`
 				.toLowerCase()
 				.includes(needle),
 	);
@@ -238,13 +246,16 @@ async function load() {
 	loading.value = true;
 	error.value = "";
 	try {
-		const result = await call(`${API}get_my_expense_claims`);
+		const result = await call(`${API}get_my_expense_claims`, { view: filedView.value ? "filed" : "mine" });
 		claims.value = result.claims || [];
 		counts.value = result.counts || {};
+		canFileForOthers.value = !!result.can_file_for_others;
 		if (route.query.claim) await loadDetail(String(route.query.claim));
 		else selected.value = null;
 	} catch (e) {
 		error.value = e.message || String(e);
+		claims.value = [];
+		counts.value = {};
 		selected.value = null;
 	} finally {
 		loading.value = false;
@@ -272,11 +283,11 @@ async function loadDetail(name) {
 }
 
 async function openDetail(name) {
-	await router.push({ path: "/expense-claims", query: { claim: name } });
+	await router.push({ path: "/expense-claims", query: { claim: name, view: filedView.value ? "filed" : undefined } });
 }
 
 async function closeDetail() {
-	await router.push({ path: "/expense-claims" });
+	await router.push({ path: "/expense-claims", query: { view: filedView.value ? "filed" : undefined } });
 }
 
 function money(value, currency = "INR") {
@@ -322,6 +333,7 @@ function statusClass(value) {
 }
 
 watch(() => route.fullPath, load);
+watch(filedView, () => { stage.value = "All"; search.value = ""; });
 onMounted(load);
 </script>
 

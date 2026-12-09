@@ -10,7 +10,9 @@
 			"
 		>
 			<template #actions>
-				<button v-if="selected" type="button" class="btn-secondary" @click="closeDetail">
+				<RouterLink v-if="approvalHistory" to="/approved-requests/expenses" class="btn-secondary">Back to my approvals</RouterLink>
+				<RouterLink v-else-if="reviewProject" :to="{ path: '/projects', query: { project: reviewProject, spending: 'claims' } }" class="btn-secondary">Back to project spending</RouterLink>
+				<button v-else-if="selected" type="button" class="btn-secondary" @click="closeDetail">
 					Back to queue
 				</button>
 				<RouterLink to="/home" class="btn-back">Home</RouterLink>
@@ -21,7 +23,7 @@
 		<p v-if="success" class="success-box mb-4" role="status">{{ success }}</p>
 		<p v-if="loading" class="text-muted" role="status">Loading expense claims…</p>
 
-		<template v-if="!loading && !selected">
+		<template v-if="!loading && !selected && !readOnly">
 			<div class="list-board">
 				<aside class="min-w-0">
 					<div class="filter-rail kit-panel" role="group" aria-label="Queues">
@@ -68,8 +70,9 @@
 		</template>
 
 		<template v-if="!loading && selected">
-			<div class="triage">
+			<div :class="readOnly ? 'mx-auto max-w-5xl' : 'triage'">
 				<QueueRail
+					v-if="!readOnly"
 					class="triage__rail hidden xl:flex"
 					:items="railItems"
 					:active-key="selected.name"
@@ -81,9 +84,12 @@
 			<section class="form-card mb-5">
 				<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
 					<Summary label="Employee" :value="selected.employee_name" />
+					<Summary v-if="selected.filed_by" label="Filed by" :value="selected.filed_by" />
 					<Summary label="Project" :value="selected.project_name || selected.project" />
 					<Summary label="Payment source" :value="selected.source" />
-					<Summary label="Workflow" :value="selected.workflow_state" />
+					<Summary label="Workflow" :value="selected.stage || selected.workflow_state" />
+					<Summary v-if="selected.pending_with" label="Pending with" :value="selected.pending_with" />
+					<Summary v-if="selected.approved_on" label="Approved by you" :value="date(selected.approved_on)" />
 					<Summary label="Accounting date" :value="date(selected.posting_date)" />
 				</div>
 				<div class="grid gap-3 grid-cols-2 sm:grid-cols-3 mt-4">
@@ -93,7 +99,7 @@
 					/>
 					<Amount
 						label="Sanctioned"
-						:value="money(selected.sanctioned_amount, selected.currency)"
+						:value="reviewProject && !selected.approval_recorded ? '—' : money(selected.sanctioned_amount, selected.currency)"
 					/>
 					<Amount
 						label="Already settled"
@@ -101,9 +107,15 @@
 					/>
 				</div>
 			</section>
+			<section v-if="readOnly && (selected.remark || selected.receipt_review_notes || selected.classification_note)" class="form-card mb-5 space-y-2">
+				<h2 class="form-title">Claim notes</h2>
+				<p v-if="selected.remark" class="whitespace-pre-wrap text-sm">{{ selected.remark }}</p>
+				<p v-if="selected.receipt_review_notes" class="whitespace-pre-wrap text-sm"><strong>Receipt review</strong> · {{ selected.receipt_review_notes }}</p>
+				<p v-if="selected.classification_note" class="whitespace-pre-wrap text-sm"><strong>Accounts classification</strong> · {{ selected.classification_note }}</p>
+			</section>
 			<section v-if="selected.related_invoices?.length > 1" class="form-card mb-5">
 				<h2 class="form-title">Linked invoice submission</h2>
-				<p class="text-sm text-muted mb-3">Approval limit is checked against the full submission of {{ money(selected.approval_basis, selected.currency) }}. Each invoice has its own receipt review, classification and accounting date.</p>
+				<p class="text-sm text-muted mb-3">Approval authority for this invoice is based on {{ money(selected.approval_basis, selected.currency) }}. Each linked invoice is reviewed separately.</p>
 				<div class="divide-y divide-line">
 					<div v-for="invoice in selected.related_invoices" :key="invoice.name" class="flex w-full justify-between gap-3 py-3 text-left text-sm text-muted">
 						<span>{{ invoice.name }} · {{ date(invoice.posting_date) }} · {{ invoice.workflow_state }}</span><span>{{ money(invoice.total_claimed_amount, selected.currency) }}</span>
@@ -128,6 +140,12 @@
 						</div>
 						<strong>{{ money(item.amount, selected.currency) }}</strong>
 					</div>
+					<ul v-if="item.allocations?.length" class="mt-3 space-y-1 rounded-lg bg-soft px-3 py-2 text-sm">
+						<li v-for="allocation in item.allocations" :key="allocation.expense_account" class="flex justify-between gap-3">
+							<span>{{ allocation.expense_account }}</span>
+							<strong>{{ money(allocation.amount, selected.currency) }}</strong>
+						</li>
+					</ul>
 					<a
 						v-if="item.receipt_attachment"
 						:href="item.receipt_attachment"
@@ -137,6 +155,22 @@
 						>Open private receipt</a
 					>
 				</article>
+			</section>
+			<section v-if="selected.payments?.length" class="form-card mb-5">
+				<h2 class="form-title">Payment history</h2>
+				<div v-for="entry in selected.payments" :key="entry.name" class="expense-row text-sm">
+					<div class="flex flex-wrap justify-between gap-2"><strong>{{ entry.name }}</strong><strong>{{ money(entry.amount, selected.currency) }}</strong></div>
+					<p class="mt-1 text-muted">Posted {{ date(entry.posting_date) }} · {{ entry.paid_from }}</p>
+					<p v-if="entry.reference_no" class="mt-1 text-muted">{{ entry.reference_no }} · {{ date(entry.reference_date) }}</p>
+				</div>
+			</section>
+			<section v-if="selected.timeline?.length" class="form-card mb-5">
+				<h2 class="form-title">Claim history</h2>
+				<div v-for="(event, index) in selected.timeline" :key="index" class="expense-row text-sm">
+					<div class="flex flex-wrap justify-between gap-2"><strong>{{ event.label }}</strong><span class="text-muted">{{ date(event.when) }}</span></div>
+					<p v-if="event.by" class="text-muted">{{ event.by }}</p>
+					<p v-if="event.detail" class="mt-1 whitespace-pre-wrap">{{ event.detail }}</p>
+				</div>
 			</section>
 
 			<section v-if="selected.access.receipt_review" class="form-card mb-5">
@@ -207,6 +241,7 @@
 					<button
 						type="button"
 						class="btn-danger"
+						v-if="selected.approval_flags.can_reject"
 						:disabled="busy"
 						@click="decide('reject')"
 					>
@@ -236,7 +271,7 @@
 			<section v-if="selected.access.classification" class="form-card mb-5">
 				<h2 class="form-title">Accounts classification</h2>
 				<p class="form-hint">
-					The manager has approved these amounts. Allocate every sanctioned item to one
+					Allocate every sanctioned item to one
 					or more Expense Accounts. This submits the claim and posts the expense liability;
 					payment remains a separate later step.
 				</p>
@@ -412,6 +447,9 @@ import { call } from "../lib/frappe";
 const API = "volunteering.volunteering.expense_claim_workflow_portal.";
 const route = useRoute();
 const router = useRouter();
+const reviewProject = computed(() => String(route.query.review_project || ""));
+const approvalHistory = computed(() => route.query.approved === "1");
+const readOnly = computed(() => Boolean(reviewProject.value || approvalHistory.value));
 const loading = ref(true);
 const busy = ref(false);
 const error = ref("");
@@ -486,6 +524,7 @@ const classificationValid = computed(
 const approvalMessage = computed(
 	() =>
 		selected.value?.approval_flags?.manager_float_message ||
+		(selected.value?.approval_flags?.approval_conflict ? "Escalate this claim to another reviewer. Your grade’s settings do not allow you to approve it." : "") ||
 		(selected.value?.approval_flags?.strict_budget_messages || []).join(" "),
 );
 
@@ -505,9 +544,11 @@ async function load() {
 	loading.value = true;
 	error.value = "";
 	try {
-		queuePayload.value = await call(`${API}get_expense_claim_work_queue`);
-		if (!visibleTabs.value.some((item) => item.key === tab.value)) {
-			tab.value = visibleTabs.value[0]?.key || "approval";
+		if (!readOnly.value) {
+			queuePayload.value = await call(`${API}get_expense_claim_work_queue`);
+			if (!visibleTabs.value.some((item) => item.key === tab.value)) {
+				tab.value = visibleTabs.value[0]?.key || "approval";
+			}
 		}
 		if (route.query.claim) await loadDetail(String(route.query.claim));
 		else selected.value = null;
@@ -520,7 +561,9 @@ async function load() {
 }
 
 async function loadDetail(name) {
-	selected.value = await call(`${API}get_expense_claim_work_item`, { name });
+	selected.value = await call(`${API}get_expense_claim_work_item`, {
+		name, review_project: reviewProject.value || undefined, approval_history: approvalHistory.value ? 1 : undefined,
+	});
 	review.notes = "";
 	Object.keys(sanctioned).forEach((key) => delete sanctioned[key]);
 	selected.value.expenses.forEach((item) => (sanctioned[item.name] = Number(item.amount || 0)));
@@ -558,8 +601,8 @@ async function runAction(task, message) {
 	error.value = "";
 	success.value = "";
 	try {
-		await task();
-		success.value = message;
+		const result = await task();
+		success.value = typeof message === "function" ? message(result) : message;
 		await router.push({ path: "/expense-claim-workflow", query: { view: tab.value } });
 		await load();
 	} catch (e) {
@@ -578,7 +621,9 @@ function verifyReceipts() {
 				decision: "verify",
 				notes: review.notes,
 			}),
-		"Receipts verified; the claim is now with its manager.",
+		(result) => result.workflow_state === "Pending Accounts Classification"
+			? "Receipts verified. The claim is now with Accounts for classification."
+			: "Receipts verified; the claim is now with its manager.",
 	);
 }
 function requestCorrection() {
@@ -697,7 +742,7 @@ function date(value) {
 
 watch(() => route.fullPath, load);
 watch(tab, (value) => {
-	if (!selected.value && !route.query.claim && route.query.view !== value)
+	if (!readOnly.value && !selected.value && !route.query.claim && route.query.view !== value)
 		router.replace({ path: "/expense-claim-workflow", query: { view: value } });
 });
 onMounted(load);

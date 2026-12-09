@@ -74,6 +74,7 @@ def after_migrate():
 	remove_obsolete_accounting_custom_fields()
 	ensure_project_types()
 	ensure_accounting_roles()
+	ensure_expense_claim_filer_role()
 	ensure_receipt_reviewer_permissions()
 	ensure_expense_claim_accounts_permissions()
 	ensure_workflow_actions()
@@ -816,6 +817,17 @@ def ensure_accounting_roles():
 		)
 
 
+def ensure_expense_claim_filer_role():
+	from volunteering.volunteering.expense_claim_permissions import EXPENSE_CLAIM_FILER_ROLE
+
+	if not frappe.db.exists("Role", EXPENSE_CLAIM_FILER_ROLE):
+		frappe.get_doc({
+			"doctype": "Role",
+			"role_name": EXPENSE_CLAIM_FILER_ROLE,
+			"desk_access": 0,
+		}).insert(ignore_permissions=True)
+
+
 def ensure_receipt_reviewer_permissions():
 	"""Receipt reviewers can read claims but cannot edit or submit them."""
 	from frappe.permissions import add_permission, update_permission_property
@@ -922,8 +934,6 @@ def ensure_accounting_settings():
 		settings.post_facto_max_days = 7
 	if settings.post_facto_max_per_month is None:
 		settings.post_facto_max_per_month = 2
-	if settings.get("vendor_payment_threshold") is None:
-		settings.vendor_payment_threshold = 5000
 	if settings.get("cash_payment_limit") is None:
 		settings.cash_payment_limit = 2000
 	if settings.get("invoice_split_window_days") is None:

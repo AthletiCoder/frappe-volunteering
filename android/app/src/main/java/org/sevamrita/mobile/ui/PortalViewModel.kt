@@ -21,6 +21,7 @@ import org.sevamrita.mobile.data.DemoLogins
 import org.sevamrita.mobile.data.SecureSessionStore
 import org.sevamrita.mobile.data.Server
 import org.sevamrita.mobile.data.display
+import org.sevamrita.mobile.data.strings
 import org.sevamrita.mobile.data.text
 import org.sevamrita.mobile.data.items
 
@@ -67,6 +68,7 @@ data class PortalState(
     val timeBalancePreview: JSONObject = JSONObject(),
     val timeView: String = "mine",
     val purchaseView: String = "requests",
+    val purchaseProject: String = "",
     val purchaseWorkspace: JSONObject = JSONObject(),
     val chatHome: JSONObject = JSONObject(),
     val chatRoom: JSONObject = JSONObject(),
@@ -469,7 +471,7 @@ class PortalViewModel(application: Application) : AndroidViewModel(application) 
                 return true
             }
             if (previous.page == Page.PURCHASES) {
-                openPurchases(previous.purchaseView, recordHistory = false)
+                openPurchases(previous.purchaseView, recordHistory = false, projectScope = previous.purchaseProject)
                 return true
             }
             navigationRevision++
@@ -571,19 +573,25 @@ class PortalViewModel(application: Application) : AndroidViewModel(application) 
       }
     }
 
-    fun openPurchases(view: String, name: String = "", project: String = "", recordHistory: Boolean = true) {
+    fun openPurchases(view: String, name: String = "", project: String = "", recordHistory: Boolean = true, projectScope: String = "") {
         val page = if (name.isBlank()) Page.PURCHASES else Page.PURCHASE
         if (recordHistory) navigateErpState(page, name)
         val revision = ++navigationRevision
-        state.value = state.value.copy(page = page, detailId = name, purchaseView = view,
-            purchaseWorkspace = if (view == state.value.purchaseView) state.value.purchaseWorkspace else JSONObject(),
+        state.value = state.value.copy(page = page, detailId = name, purchaseView = view, purchaseProject = projectScope,
+            purchaseWorkspace = if (view == state.value.purchaseView && projectScope == state.value.purchaseProject)
+                state.value.purchaseWorkspace else JSONObject(),
             data = JSONObject(), form = JSONObject().put("project", project), error = "", notice = "")
         runTask {
-            val workspace = api.call(PURCHASE + "get_purchase_workspace", JSONObject().put("view", view))
+            val args = JSONObject().put("view", view).put("project", projectScope.ifBlank { null })
+            val workspace = api.call(PURCHASE + "get_purchase_workspace", args)
             val order = if (name.isBlank()) JSONObject() else api.call(PURCHASE + "get_purchase",
-                JSONObject().put("view", view).put("name", name))
+                args.put("name", name))
             if (revision == navigationRevision) state.value = state.value.copy(purchaseWorkspace = workspace, data = order)
         }
+    }
+
+    suspend fun findPurchaseSuppliers(pan: String): JSONObject = withContext(Dispatchers.IO) {
+        api.call(PURCHASE + "find_purchase_supplier", JSONObject().put("pan", pan))
     }
 
     fun purchaseAction(method: String, args: JSONObject, onSuccess: () -> Unit) = runTask {
@@ -603,8 +611,14 @@ class PortalViewModel(application: Application) : AndroidViewModel(application) 
             if (before.page == Page.PURCHASES && target.isNotBlank()) {
                 state.value = state.value.copy(form = JSONObject())
             }
-            openPurchases(before.purchaseView, name = target, recordHistory = before.page != Page.PURCHASE)
-            state.value = state.value.copy(notice = "Purchase updated.")
+            val project = if (method == "save_purchase" && before.purchaseProject.isNotBlank()) {
+                response.text("project").ifBlank { before.purchaseProject }
+            } else before.purchaseProject
+            openPurchases(before.purchaseView, name = target, recordHistory = before.page != Page.PURCHASE, projectScope = project)
+            val notice = if (method == "record_supplier_invoice") {
+                (listOf("Supplier bill authorised and posted.") + response.strings("budget_warnings")).joinToString("\n")
+            } else "Purchase updated."
+            state.value = state.value.copy(notice = notice)
         }
     }
 
@@ -618,7 +632,9 @@ class PortalViewModel(application: Application) : AndroidViewModel(application) 
                 else -> null
             }
             if (view != null) {
-                openPurchases(view, uri.getQueryParameter("order").orEmpty(), uri.getQueryParameter("project").orEmpty())
+                val project = uri.getQueryParameter("project").orEmpty()
+                if (uri.getQueryParameter("new") == "1") openPurchases(view, project = project)
+                else openPurchases(view, name = uri.getQueryParameter("order").orEmpty(), projectScope = project)
                 return
             }
         }
@@ -947,9 +963,6 @@ class PortalViewModel(application: Application) : AndroidViewModel(application) 
         val context = JSONObject().put("project", claim.text("project"))
             .put("reimbursement_source", claim.text("reimbursement_source"))
             .put("employee_advance", claim.text("employee_advance"))
-            .put("is_emergency", claim.optBoolean("is_emergency"))
-            .put("emergency_date", claim.text("emergency_date"))
-            .put("emergency_reason", claim.text("emergency_reason"))
             .put("expense", JSONObject().put("expense_date", expense.text("expense_date"))
                 .put("account", expense.text("account")).put("description", expense.text("description"))
                 .put("amount", expense.optDouble("amount")))

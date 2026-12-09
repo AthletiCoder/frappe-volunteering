@@ -117,8 +117,8 @@ assertions from unresolved permissions/attendance/vendor issues and coverage gap
 | AC-BUD-003 | Authorised approver can record a Strict override | critical | `e2e/tests/accounts/budget.spec.ts` | automated |
 | AC-BUD-004 | Budget Health page loads | smoke | `e2e/tests/accounts/smoke.spec.ts` | automated |
 | AC-CLM-001 | Reimbursement happy path to Approved | critical | `e2e/tests/accounts/claim.spec.ts` | automated |
-| AC-CLM-002 | Monthly Reimbursement Cap blocks excess | critical | `e2e/tests/accounts/claim.spec.ts` | automated |
-| AC-CLM-003 | Monthly Reimbursement Cap 0 = unlimited | regression | `e2e/tests/accounts/claim.spec.ts` | automated |
+| AC-CLM-002 | Saved legacy monthly cap does not block submission | critical | `e2e/tests/accounts/claim.spec.ts` | automated |
+| AC-CLM-003 | Employee can submit multiple claims in one month | regression | `e2e/tests/accounts/claim.spec.ts` | automated |
 | AC-CLM-004 | Reject expense claim | regression | `e2e/tests/accounts/claim.spec.ts` | automated |
 | AC-CLM-005 | Claim requires receipts before submit | regression | `e2e/tests/accounts/claim.spec.ts` | automated |
 | AC-MFL-001 | Out of Pocket firm reimbursement (not manager float) | critical | `e2e/tests/accounts/manager-float.spec.ts` | automated |
@@ -128,7 +128,7 @@ assertions from unresolved permissions/attendance/vendor issues and coverage gap
 | AC-MFL-005 | Advance Portal lists pending team manager-float request | regression | `e2e/tests/accounts/manager-float.spec.ts` | automated |
 | AC-SET-001 | Accounts Manager edits Approval & Advance Limits | critical | `e2e/tests/accounts/settings.spec.ts` | automated |
 | AC-SET-002 | HR Manager view-only on limits | critical | `e2e/tests/accounts/settings.spec.ts` | automated |
-| AC-SET-003 | Edit Vendor Payment Threshold and Cash Payment Limit | regression | `e2e/tests/accounts/settings.spec.ts` | automated |
+| AC-SET-003 | Legacy claim caps are hidden and the cash payment limit is editable | regression | `e2e/tests/accounts/settings.spec.ts` | automated |
 | AC-SET-004 | Cash payment within limit setting saved | regression | `e2e/tests/accounts/settings.spec.ts` | automated |
 | AC-SET-005 | Advances are not tagged to a project | regression | `e2e/tests/accounts/settings.spec.ts` | automated |
 | AC-VEN-001 | Happy path PO approve | critical | `e2e/tests/accounts/vendor.spec.ts` | automated |
@@ -137,8 +137,7 @@ assertions from unresolved permissions/attendance/vendor issues and coverage gap
 | AC-VEN-004 | Accounts can open Payment Entry form | critical | `e2e/tests/accounts/vendor.spec.ts` | automated |
 | AC-VEN-005 | Pay vendor before bill (advance against PO) | critical | `e2e/tests/accounts/vendor.spec.ts` | automated |
 | AC-VEN-006 | Mark Paid outside system creates Payment Entry | critical | `e2e/tests/accounts/vendor.spec.ts` | automated |
-| AC-VEN-007 | Above vendor threshold without override blocked | critical | `e2e/tests/accounts/vendor.spec.ts` | automated |
-| AC-VEN-008 | Above threshold allowed with Vendor Payment Override Reason | critical | `e2e/tests/accounts/vendor.spec.ts` | automated |
+| AC-VEN-007 | Claims above the legacy vendor threshold enter receipt review | critical | `e2e/tests/accounts/vendor.spec.ts` | automated |
 
 ## Cross-module (3)
 

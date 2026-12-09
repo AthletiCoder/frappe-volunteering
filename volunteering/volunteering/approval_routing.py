@@ -14,6 +14,7 @@ from volunteering.volunteering.authority import (
 	LEGACY_ROLE_EXEC_CHAIR,
 	get_employee_for_user,
 	get_grade_for_employee,
+	get_grade_for_user,
 	user_has_board_of_directors,
 	user_has_executive_board,
 )
@@ -25,6 +26,7 @@ from volunteering.volunteering.authority import (
 )
 from volunteering.volunteering.doctype.volunteering_accounting_settings.volunteering_accounting_settings import (
 	get_accounting_settings,
+	get_grade_limit_map,
 	grade_can_approve,
 	grade_can_approve_expense_claim,
 )
@@ -92,18 +94,6 @@ def get_document_amount(doc):
 
 def get_document_approval_amount(doc):
 	"""Amount used for approval authority, distinct from transaction value."""
-	if doc.doctype == "Expense Claim" and doc.get("expense_submission_id"):
-		# A multi-invoice submission creates separately dated claims for accurate
-		# financial years. The split must never lower the manager's authority tier.
-		rows = frappe.get_all(
-			"Expense Claim",
-			filters={"expense_submission_id": doc.expense_submission_id},
-			fields=["name", "total_claimed_amount"],
-		)
-		current_total = sum(
-			flt(row.total_claimed_amount) for row in rows if row.name != doc.name
-		) + get_document_amount(doc)
-		return max(flt(doc.get("expense_submission_total")), flt(current_total, 2))
 	if doc.doctype == "Employee Advance" and doc.get("employee"):
 		from volunteering.volunteering.employee_advance_controls import (
 			get_advance_approval_exposure,
@@ -199,13 +189,13 @@ def walk_approval_chain(employee, amount, start_after_employee=None):
 		current = manager
 
 
-def find_first_approver(employee, amount, start_after_employee=None, require_authority=True):
+def find_first_approver(employee, amount, start_after_employee=None, require_authority=True, excluded_users=()):
 	"""Return a reporting manager; sequential workflows pass ``require_authority=False``."""
 	first = None
 	for user, _emp, _grade, can_approve in walk_approval_chain(
 		employee, amount, start_after_employee=start_after_employee
 	):
-		if not user:
+		if not user or user in excluded_users:
 			continue
 		if first is None:
 			first = user
@@ -213,11 +203,23 @@ def find_first_approver(employee, amount, start_after_employee=None, require_aut
 			return user
 	if first:
 		return first
-	return get_fallback_board_approver()
+	return get_fallback_board_approver(excluded_users)
 
 
-def get_fallback_board_approver():
-	return _authority_fallback_board_approver()
+def get_fallback_board_approver(excluded_users=()):
+	return _authority_fallback_board_approver(excluded_users)
+
+
+def delegated_claim_approver_exclusions(doc):
+	"""Exclude claimants and filers whose grade disallows delegated approval."""
+	if doc.doctype == "Expense Claim" and doc.get("owner") not in (None, "", "Administrator"):
+		requester = get_requester_user(doc)
+		if doc.owner != requester:
+			grade = get_grade_for_user(doc.owner)
+			if get_grade_limit_map().get(grade, {}).get("allow_delegated_claim_approval"):
+				return {requester}
+			return {doc.owner, requester}
+	return set()
 
 
 def user_can_approve_amount(user, amount, doctype=None):
@@ -242,7 +244,8 @@ def assign_pending_approver(doc):
 		return
 
 	require_authority = doc.doctype not in SEQUENTIAL_APPROVAL_DOCTYPES
-	approver = find_first_approver(employee, amount, require_authority=require_authority)
+	excluded = delegated_claim_approver_exclusions(doc)
+	approver = find_first_approver(employee, amount, require_authority=require_authority, excluded_users=excluded)
 	if approver and approver == requester:
 		# Skip self — escalate one more hop
 		emp = get_employee_for_user(approver)
@@ -254,7 +257,7 @@ def assign_pending_approver(doc):
 			else get_fallback_board_approver()
 		)
 
-	doc.pending_approver = approver or get_fallback_board_approver()
+	doc.pending_approver = approver or get_fallback_board_approver(excluded)
 
 
 def escalate_to_next_approver(doc):
@@ -263,15 +266,17 @@ def escalate_to_next_approver(doc):
 	current_user = doc.get("pending_approver") or frappe.session.user
 	current_emp = get_employee_for_user(current_user)
 	amount = get_document_approval_amount(doc)
+	excluded = delegated_claim_approver_exclusions(doc)
 
 	next_approver = find_first_approver(
 		requester_emp,
 		amount,
 		start_after_employee=current_emp,
 		require_authority=doc.doctype not in SEQUENTIAL_APPROVAL_DOCTYPES,
+		excluded_users=excluded,
 	)
 	if not next_approver or next_approver == current_user:
-		next_approver = get_fallback_board_approver()
+		next_approver = get_fallback_board_approver(excluded)
 
 	if not next_approver or next_approver == current_user:
 		frappe.throw(_("No higher approver found in the reporting chain."))
@@ -298,7 +303,7 @@ def get_amount_approval_level(doc):
 def get_requester_minimum_level(doc):
 	requester = get_requester_user(doc)
 
-	if doc.doctype != "Employee Advance" and user_has_board_of_directors(requester):
+	if doc.doctype not in ("Employee Advance", "Expense Claim") and user_has_board_of_directors(requester):
 		frappe.throw(
 			_("Board of Directors cannot create {0} requests.").format(doc.doctype),
 			title=_("Not Allowed"),
@@ -347,6 +352,9 @@ def assign_expense_approver(doc):
 
 	department = frappe.db.get_value("Employee", doc.employee, "department")
 	dept_head = get_department_head_user(department)
+	excluded = delegated_claim_approver_exclusions(doc)
+	if dept_head in excluded:
+		dept_head = find_first_approver(doc.employee, get_document_approval_amount(doc), excluded_users=excluded)
 	if dept_head:
 		doc.expense_approver = dept_head
 
@@ -374,6 +382,8 @@ def validate_no_self_approval(doc):
 	requester = get_requester_user(doc)
 	if frappe.session.user == requester:
 		frappe.throw(_("You cannot approve your own {0}.").format(doc.doctype))
+	if frappe.session.user in delegated_claim_approver_exclusions(previous):
+		frappe.throw(_("The person who filed this claim cannot approve it."))
 
 
 def validate_approver_authority(doc):
@@ -465,6 +475,8 @@ def validate_expense_claim_review_assignment(doc):
 
 	assigned = previous.get("pending_approver")
 	routing_changed = doc.get("pending_approver") != assigned
+	if doc.workflow_state == "Rejected" and frappe.session.user == previous.owner and previous.owner != "Administrator":
+		frappe.throw(_("The person who filed this claim cannot reject it."))
 	if doc.workflow_state in ("Pending Accounts Classification", "Approved", "Rejected") or routing_changed:
 		if frappe.session.user != assigned:
 			frappe.throw(
@@ -472,14 +484,16 @@ def validate_expense_claim_review_assignment(doc):
 			)
 
 	if routing_changed and doc.workflow_state == PENDING_APPROVAL:
+		excluded = delegated_claim_approver_exclusions(doc)
 		next_user = find_first_approver(
 			get_requester_employee(doc),
 			get_document_approval_amount(doc),
 			start_after_employee=get_employee_for_user(assigned),
 			require_authority=False,
+			excluded_users=excluded,
 		)
 		if not next_user or next_user == assigned:
-			next_user = get_fallback_board_approver()
+			next_user = get_fallback_board_approver(excluded)
 		if doc.pending_approver != next_user:
 			frappe.throw(
 				_(
@@ -550,8 +564,7 @@ def before_accounting_document_save(doc, method=None):
 	validate_advance_review_assignment(doc)
 	validate_expense_claim_review_assignment(doc)
 
-	# Advance requests are available to every eligible employee, including board
-	# grades. EC/PO retain their existing board-request rule; self-approval is blocked.
+	# Board members may file claims and advances. Purchase requests retain their own rule.
 	get_requester_minimum_level(doc)
 	if doc.doctype == "Expense Claim" and doc.workflow_state == "Pending Receipt Review":
 		# Receipt review deliberately precedes manager routing. Keeping these
@@ -614,6 +627,10 @@ def on_accounting_workflow_state_change(doc, method=None):
 	"""Send email alert when routed to a pending approval state."""
 	if doc.doctype not in ACCOUNTING_WORKFLOW_DOCTYPES:
 		return
+	if doc.doctype == "Expense Claim" and doc.workflow_state in ("Pending Accounts Classification", "Approved"):
+		from volunteering.volunteering.approval_history import record_expense_approval
+
+		record_expense_approval(doc, doc.get_doc_before_save())
 	if doc.doctype == "Expense Claim" and doc.workflow_state == "Pending Receipt Review":
 		previous = doc.get_doc_before_save()
 		if not previous or previous.workflow_state != doc.workflow_state:
@@ -826,6 +843,11 @@ def get_approver_action_flags(doctype, name):
 	can_approve = True
 	if use_grade_approval():
 		can_approve = user_can_approve_amount(frappe.session.user, amount, doc.doctype)
+	approval_conflict = doc.doctype == "Expense Claim" and (
+		frappe.session.user == get_requester_user(doc)
+		or frappe.session.user in delegated_claim_approver_exclusions(doc)
+	)
+	can_approve = can_approve and not approval_conflict
 	strict_budget_messages = []
 	strict_budget_blocked = False
 	if can_approve and doc.doctype in ("Expense Claim", "Purchase Order"):
@@ -843,7 +865,10 @@ def get_approver_action_flags(doctype, name):
 		"is_pending_approver": True,
 		"can_approve": can_approve,
 		"can_escalate": not can_approve,
-		"can_reject": True,
+		"can_reject": doc.doctype != "Expense Claim" or frappe.session.user == "Administrator" or (
+			frappe.session.user != doc.owner and not approval_conflict
+		),
+		"approval_conflict": approval_conflict,
 		"amount": amount,
 		"strict_budget_blocked": strict_budget_blocked,
 		"strict_budget_messages": strict_budget_messages,

@@ -34,6 +34,20 @@ def _has_full_access(user, roles):
 
 
 _HR_ROLES = frozenset({"HR Manager", "HR User", "System Manager", "Administrator"})
+EXPENSE_CLAIM_FILER_ROLE = "Expense Claim Filer"
+
+
+def can_file_for_another_employee(user=None, *, home=False):
+	"""Check the broader staff grant, plus the project-scoped filer role in Home."""
+	user = user or frappe.session.user
+	if user == "Administrator":
+		return True
+	roles = set(frappe.get_roles(user))
+	return bool(
+		roles.intersection(ACCOUNTS_ROLES | _HR_ROLES)
+		or user_is_board_level(user)
+		or (home and EXPENSE_CLAIM_FILER_ROLE in roles)
+	)
 
 
 def validate_expense_claim_employee_self_only(doc, method=None):
@@ -45,11 +59,7 @@ def validate_expense_claim_employee_self_only(doc, method=None):
 	Approvers/managers must still be able to save someone else's claim during
 	Approve / Escalate / Reject — only block create or reassigning ``employee``.
 	"""
-	if frappe.session.user == "Administrator":
-		return
-
-	roles = set(frappe.get_roles())
-	if roles.intersection(ACCOUNTS_ROLES | _HR_ROLES) or user_is_board_level(frappe.session.user):
+	if can_file_for_another_employee():
 		return
 
 	own_employee = get_employee_for_user(frappe.session.user)
@@ -58,7 +68,8 @@ def validate_expense_claim_employee_self_only(doc, method=None):
 
 	if doc.is_new():
 		if doc.get("employee") and doc.employee != own_employee:
-			frappe.throw(_("You can only create Expense Claims for yourself."))
+			if not (doc.flags.get("home_delegated_claim") and can_file_for_another_employee(home=True)):
+				frappe.throw(_("You can only create Expense Claims for yourself."))
 		return
 
 	previous = doc.get_doc_before_save()
@@ -98,6 +109,8 @@ def get_permission_query_conditions(user):
 		conditions.append(f"`tabExpense Claim`.employee = {frappe.db.escape(own_employee)}")
 
 	user_esc = frappe.db.escape(user)
+	if can_file_for_another_employee(user, home=True):
+		conditions.append(f"`tabExpense Claim`.owner = {user_esc}")
 	conditions.append(f"`tabExpense Claim`.pending_approver = {user_esc}")
 	if frappe.db.has_column("Expense Claim", "expense_approver"):
 		conditions.append(f"`tabExpense Claim`.expense_approver = {user_esc}")
@@ -144,6 +157,15 @@ def has_permission(doc, ptype, user):
 	own_employee = get_employee_for_user(user)
 	if own_employee and doc.get("employee") == own_employee:
 		return True
+
+	if doc.get("owner") == user and can_file_for_another_employee(user, home=True):
+		if ptype in ("read", "select", "print"):
+			return True
+		if ptype == "write" and doc.docstatus == 0:
+			# Allow the initial workflow submission. Later corrections belong
+			# to the claimant, and review follows the assigned workflow roles.
+			if frappe.db.get_value("Expense Claim", doc.name, "workflow_state") == "Draft":
+				return True
 
 	if doc.get("pending_approver") == user or doc.get("expense_approver") == user:
 		return True

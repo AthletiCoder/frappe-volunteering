@@ -1,0 +1,34 @@
+{
+ "doctype": "DocType",
+ "name": "Supplier Payment Request",
+ "module": "Volunteering",
+ "autoname": "field:request_key",
+ "engine": "InnoDB",
+ "field_order": ["request_key", "purchase_order", "kind", "status", "approver", "amount", "reason", "bill_no", "bill_date", "bill_file", "bill_hash", "approved_by", "approved_on", "review_note", "processed_by", "processed_on", "result_name"],
+ "fields": [
+  {"fieldname":"request_key","fieldtype":"Data","label":"Request key","reqd":1,"unique":1,"read_only":1},
+  {"fieldname":"purchase_order","fieldtype":"Link","options":"Purchase Order","label":"Purchase order","reqd":1,"search_index":1},
+  {"fieldname":"kind","fieldtype":"Select","options":"Supplier Bill\nSupplier Advance","label":"Type","reqd":1},
+  {"fieldname":"status","fieldtype":"Select","options":"Pending Manager Approval\nPending Accounts\nRejected\nProcessed","label":"Status","reqd":1,"search_index":1},
+  {"fieldname":"approver","fieldtype":"Link","options":"User","label":"Assigned reviewer","search_index":1},
+  {"fieldname":"amount","fieldtype":"Currency","label":"Amount","precision":"2","reqd":1},
+  {"fieldname":"reason","fieldtype":"Small Text","label":"Request note"},
+  {"fieldname":"bill_no","fieldtype":"Data","label":"Supplier invoice number","length":140},
+  {"fieldname":"bill_date","fieldtype":"Date","label":"Supplier invoice date"},
+  {"fieldname":"bill_file","fieldtype":"Link","options":"File","label":"Supplier bill"},
+  {"fieldname":"bill_hash","fieldtype":"Data","label":"Bill checksum","hidden":1},
+  {"fieldname":"approved_by","fieldtype":"Link","options":"User","label":"Approved by"},
+  {"fieldname":"approved_on","fieldtype":"Datetime","label":"Approved on"},
+  {"fieldname":"review_note","fieldtype":"Small Text","label":"Review note"},
+  {"fieldname":"processed_by","fieldtype":"Link","options":"User","label":"Processed by"},
+  {"fieldname":"processed_on","fieldtype":"Datetime","label":"Processed on"},
+  {"fieldname":"result_name","fieldtype":"Data","label":"Accounting record"}
+ ],
+ "permissions": [
+  {"role":"Employee","read":1},
+  {"role":"Expense Approver","read":1},
+  {"role":"Accounts User","read":1},
+  {"role":"Accounts Manager","read":1}
+ ],
+ "track_changes": 1
+}

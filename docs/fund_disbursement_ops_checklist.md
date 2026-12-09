@@ -13,7 +13,6 @@ bench --site YOUR_SITE clear-cache
 2. On each **Employee**: set **Designation** and **Reports To**.
 3. Open **Volunteering Accounting Settings**:
    - Designation Approval Limits (seeded defaults)
-   - Vendor Payment Threshold (₹5,000)
    - Cash Payment Limit (₹2,000)
    - Budget Override Role (optional; Board of Directors grade is always authorised)
    - Max Blocking Unsettled Advances (1)
@@ -63,7 +62,7 @@ Edit in Desk → **Wiki Document**. If pages already existed, paste updated cont
 
 1. Small Expense Claim → employee selects Project and one of its allowed Expense Accounts → receipt reviewer verifies → reports-to manager approves.
 2. Amount above manager limit → Escalate or Reject only (no Approve).
-3. EC above vendor threshold without override reason → blocked on submit path.
+3. An Expense Claim above the old vendor threshold enters receipt review.
 4. Multiple Employee Advances of any positive amount while earlier requests are pending or paid balances remain fully outstanding → allowed. Start with the immediate reporting manager, then review/escalate one person at a time. At each review, compare that employee's live total outstanding advances (including the current request) with the reviewer's authority. Project/bank eligibility, approval and freeze controls still apply.
 5. Supplier Payment Entry against Approved PO → allowed; against Draft PO → blocked.
 6. Cash Payment Entry above limit → blocked.

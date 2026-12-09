@@ -635,10 +635,6 @@ export class ExpenseClaimFormPage extends DeskForm {
 		}, name);
 	}
 
-	async saveExpectVendorWarning(): Promise<void> {
-		await this.save({ expectWarning: /vendor|threshold|Prefer/i });
-	}
-
 	async saveAndSubmit(
 		request: APIRequestContext,
 		options?: {

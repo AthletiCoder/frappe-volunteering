@@ -37,12 +37,15 @@ from volunteering.volunteering.expense_claim_portal import (
 	_expense_labels,
 	_project_names,
 	_related_submission_claims,
+	_workflow_timeline,
+	claim_filer_name,
 )
 from volunteering.volunteering.home_cutover import home_project_filter, is_home_project
 from volunteering.volunteering.receipt_review import (
 	PENDING_RECEIPT_REVIEW,
 	RECEIPT_REVIEWER_ROLE,
 	REVIEW_STATUS_VERIFIED,
+	receipt_reviewer_has_conflict,
 	review_receipts,
 )
 
@@ -68,7 +71,7 @@ def _can_receipt_review(doc, user: str) -> bool:
 		and (user == "Administrator" or RECEIPT_REVIEWER_ROLE in _roles(user))
 		and doc.docstatus == 0
 		and doc.workflow_state == PENDING_RECEIPT_REVIEW
-		and _requester_user(doc) != user
+		and not receipt_reviewer_has_conflict(doc, user)
 	)
 
 
@@ -78,6 +81,7 @@ def _can_approve(doc, user: str) -> bool:
 		and doc.docstatus == 0
 		and doc.workflow_state == "Pending Approval"
 		and doc.get("pending_approver") == user
+		and _requester_user(doc) != user
 	)
 
 
@@ -154,6 +158,8 @@ def get_expense_claim_work_queue():
 		employee = frappe.db.get_value("Employee", {"user_id": user}, "name")
 		if employee and user != "Administrator":
 			filters["employee"] = ["!=", employee]
+		if user != "Administrator":
+			filters["owner"] = ["!=", user]
 		queues["receipt_review"] = [
 			_queue_row(row, "receipt_review")
 			for row in frappe.get_all(
@@ -256,9 +262,27 @@ def _payment_options(doc) -> dict | None:
 
 
 @frappe.whitelist(methods=["POST"])
-def get_expense_claim_work_item(name: str):
+def get_expense_claim_work_item(name: str, review_project: str | None = None, approval_history=0):
+	if review_project:
+		from volunteering.volunteering.project_finance import (
+			claim_review_status,
+			require_project_review,
+			require_review_record,
+		)
+
+		require_project_review(review_project)
 	doc = frappe.get_doc("Expense Claim", cstr(name).strip())
-	access = _assert_work_access(doc)
+	approved_on = None
+	if review_project:
+		require_review_record(doc, review_project)
+		access = {key: False for key in ("receipt_review", "approval", "classification", "reimbursement")}
+	elif cint(approval_history):
+		from volunteering.volunteering.approval_history import require_approval_history
+
+		approved_on = require_approval_history(doc)
+		access = {key: False for key in ("receipt_review", "approval", "classification", "reimbursement")}
+	else:
+		access = _assert_work_access(doc)
 	projects = _project_names([doc.project])
 	labels = _expense_labels(doc.project)
 	flags = (
@@ -271,10 +295,11 @@ def get_expense_claim_work_item(name: str):
 			"can_reject": False,
 		}
 	)
-	return {
+	result = {
 		"name": doc.name,
 		"employee": doc.employee,
 		"employee_name": doc.employee_name or doc.employee,
+		"filed_by": claim_filer_name(doc),
 		"project": doc.project,
 		"project_name": projects.get(doc.project) or doc.project,
 		"posting_date": doc.posting_date,
@@ -294,7 +319,7 @@ def get_expense_claim_work_item(name: str):
 		"reimbursed_amount": flt(doc.total_amount_reimbursed, 2),
 		"access": access,
 		"approval_flags": flags,
-		"payment": _payment_options(doc),
+		"payment": _payment_options(doc) if not (review_project or approved_on) else None,
 		"classification": classification_snapshot(doc, labels) if access["classification"] else None,
 		"expenses": [
 			{
@@ -311,6 +336,36 @@ def get_expense_claim_work_item(name: str):
 			for row in doc.expenses
 		],
 	}
+	if approved_on:
+		from volunteering.volunteering.project_finance import claim_review_status
+
+		result["approved_on"] = approved_on
+		result["stage"], result["pending_with"] = claim_review_status(doc, {})
+		result["approval_recorded"] = True
+		result["timeline"] = _workflow_timeline(doc)
+	if review_project:
+		result["stage"], result["pending_with"] = claim_review_status(doc, {})
+		result["approval_recorded"] = result["stage"] in ("Accounts classification", "Approved / unpaid", "Paid") or doc.get("approval_status") == "Approved"
+		result["timeline"] = _workflow_timeline(doc)
+		result["classification_note"] = doc.get("account_classification_note")
+		for item, expense in zip(result["expenses"], doc.expenses, strict=True):
+			item["allocations"] = [
+				{"expense_account": row.expense_account, "amount": flt(row.allocated_amount, 2)}
+				for row in doc.get("account_allocations") or []
+				if row.expense_detail == expense.name
+			]
+			if not item["allocations"] and doc.docstatus != 0 and expense.default_account:
+				item["allocations"] = [{"expense_account": expense.default_account, "amount": item["sanctioned_amount"]}]
+		result["payments"] = frappe.db.sql(
+			"""select entry.name, entry.posting_date, entry.reference_date, entry.reference_no,
+				entry.paid_from, entry.paid_to, ref.allocated_amount as amount
+			from `tabPayment Entry Reference` ref
+			join `tabPayment Entry` entry on entry.name = ref.parent and entry.docstatus = 1
+			where ref.reference_doctype = 'Expense Claim' and ref.reference_name = %s
+			order by entry.posting_date, entry.name""",
+			doc.name, as_dict=True,
+		)
+	return result
 
 
 @frappe.whitelist(methods=["POST"])
@@ -319,8 +374,8 @@ def review_expense_claim_receipts(name: str, decision: str, notes: str = "", che
 	doc = frappe.get_doc("Expense Claim", cstr(name).strip())
 	if not _can_receipt_review(doc, frappe.session.user):
 		frappe.throw(_("This expense claim is not awaiting your receipt review."), frappe.PermissionError)
-	review_receipts(doc.name, decision, notes)
-	return {"name": doc.name, "decision": decision}
+	result = review_receipts(doc.name, decision, notes)
+	return {"name": doc.name, "decision": decision, "workflow_state": result["workflow_state"]}
 
 
 def _parse_sanctioned_amounts(value) -> dict[str, float]:
@@ -407,6 +462,11 @@ def classify_expense_claim_accounts(name: str, allocations=None, note: str = "")
 		frappe.throw(_("This claim is not awaiting your Accounts classification."), frappe.PermissionError)
 	rows = frappe.parse_json(allocations) if isinstance(allocations, str) else allocations
 	set_account_allocations(doc, rows, note)
+	if not doc.pending_approver and not doc.get("budget_override_reason"):
+		from volunteering.volunteering.budget_service import get_strict_budget_violations
+
+		if get_strict_budget_violations(doc):
+			doc.budget_override_reason = cstr(note).strip()
 	doc.save(ignore_permissions=True)
 	doc.add_comment(
 		"Comment",

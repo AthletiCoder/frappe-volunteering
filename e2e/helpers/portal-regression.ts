@@ -18,6 +18,15 @@ export async function portalCall(page: Page, method: string, args: Record<string
 	}, { method, args });
 }
 
+export async function withdrawTestExpenseClaim(page: Page, name: string) {
+	const claim = await portalCall(page, 'volunteering.volunteering.expense_claim_portal.get_my_expense_claim', { name });
+	await portalCall(page, 'volunteering.volunteering.expense_claim_withdrawal.withdraw_expense_claim', {
+		name,
+		expected_modified: claim.modified,
+		reason: 'Local regression test complete',
+	});
+}
+
 export async function chooseSearch(page: Page, label: string, search: string) {
 	const select = page.getByRole('combobox', { name: label, exact: true });
 	await select.fill(search);

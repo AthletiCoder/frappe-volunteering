@@ -11,7 +11,6 @@ const Advances = () => import("./views/Advances.vue");
 const AdvanceWorkflow = () => import("./views/AdvanceWorkflow.vue");
 const InvoiceGenerator = () => import("./views/InvoiceGenerator.vue");
 const ExpenseClaim = () => import("./views/ExpenseClaim.vue");
-const MultiInvoiceExpenseClaim = () => import("./views/MultiInvoiceExpenseClaim.vue");
 const ExpenseClaims = () => import("./views/ExpenseClaims.vue");
 const ExpenseClaimWorkflow = () => import("./views/ExpenseClaimWorkflow.vue");
 const Projects = () => import("./views/Projects.vue");
@@ -31,6 +30,7 @@ const FiscalYears = () => import("./views/FiscalYears.vue");
 const WorkLogs = () => import("./views/WorkLogs.vue");
 const TimeLeave = () => import("./views/TimeLeave.vue");
 const VendorPurchases = () => import("./views/VendorPurchases.vue");
+const ApprovalHistory = () => import("./views/ApprovalHistory.vue");
 const Collaboration = () => import("./views/Collaboration.vue");
 const CampaignDashboard = () => import("./views/CampaignDashboard.vue");
 
@@ -46,6 +46,7 @@ const router = createRouter({
 		{ path: "/vendor-purchases", component: VendorPurchases, name: "VendorPurchases", props: { workspaceView: "requests" }, beforeEnter: to => to.query.view === "payments" ? { path: "/purchase-accounts", query: to.query } : undefined },
 		{ path: "/purchase-approvals", component: VendorPurchases, name: "PurchaseApprovals", props: { workspaceView: "approvals" } },
 		{ path: "/purchase-accounts", component: VendorPurchases, name: "PurchaseAccounts", props: { workspaceView: "accounts" } },
+		{ path: "/approved-requests/:kind(expenses|advances|purchases)", component: ApprovalHistory, name: "ApprovalHistory" },
 		{ path: "/donations", component: Donations, name: "Donations" },
 		{ path: "/opening-balances", component: OpeningBalances, name: "OpeningBalances" },
 		{ path: "/fiscal-years", component: FiscalYears, name: "FiscalYears" },
@@ -82,7 +83,7 @@ const router = createRouter({
 			name: "InvoiceExpenseClaim",
 		},
 		{ path: "/expense-claim", component: ExpenseClaim, name: "ExpenseClaim" },
-		{ path: "/expense-claim/multiple", component: MultiInvoiceExpenseClaim, name: "MultiInvoiceExpenseClaim" },
+		{ path: "/expense-claim/multiple", redirect: to => ({ name: "ExpenseClaim", query: to.query }) },
 		{ path: "/expense-claims", component: ExpenseClaims, name: "ExpenseClaims" },
 		{
 			path: "/expense-claim-workflow",

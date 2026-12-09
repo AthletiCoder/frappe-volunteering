@@ -10,7 +10,7 @@ Every expenditure should follow **one** path. Start at **Home** (`/volunteering/
 
 ## Prefer vendor payment
 
-Above the **Vendor Payment Threshold** (default ₹5,000, configurable in Volunteering Accounting Settings), use a Purchase Order.
+Use a Purchase Order when the organisation is buying directly from a supplier.
 
 | Step | Who |
 |------|-----|
@@ -20,8 +20,6 @@ Above the **Vendor Payment Threshold** (default ₹5,000, configurable in Volunt
 
 **Pay before tax invoice:** Approved PO → Payment Entry against PO (supplier advance) → later PI from PO clears the advance.
 
-If you must reimburse above the threshold, fill **Vendor Payment Override Reason**.
-
 ## Employee Advance
 
 - Multiple advance requests of any positive amount are allowed regardless of grade or previous outstanding balances. Each request starts with the reporting manager and moves up one reviewer at a time. At each step, the reviewer is allowed to approve only if their authority covers the employee's live total outstanding advances, including this request; otherwise they must escalate. Project/bank eligibility and freeze controls still apply.
@@ -29,6 +27,8 @@ If you must reimburse above the threshold, fill **Vendor Payment Override Reason
 - Select an intended active project in which you are a member; this is informational and does not commit budget. Settle via Expense Claim **on the Project** the spend belongs to — that is what budget controls check.
 
 ## Expense Claim
+
+Employees may submit eligible expenses of any positive amount for receipt review.
 
 Set **Project** (required). Its Cost Centre is applied automatically. The Project's independent whole-budget and Expense Account controls are checked; linking an advance does not move budget by itself.
 

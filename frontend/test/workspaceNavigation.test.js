@@ -44,6 +44,16 @@ test("employee Home keeps a small personal focus while sidebar retains all work 
 	assert.ok(!focus.personalActions.some((row) => ["claim", "advance"].includes(row.id)));
 });
 
+test("approval history appears under the three request sections for approvers", () => {
+	const links = buildSidebarItems({ flags: { show_approval_history: true } });
+	for (const [group, kind] of [["expenses", "expenses"], ["advances", "advances"], ["purchasing", "purchases"]]) {
+		assert.ok(links.find((item) => item.id === group).children.some(
+			(link) => link.label === "Approved by me" && link.href === `/volunteering/approved-requests/${kind}`,
+		));
+	}
+	assert.ok(!buildSidebarItems({}).flatMap((item) => item.children || []).some((link) => link.label === "Approved by me"));
+});
+
 test("combined management roles keep every permitted link but Home shows selected responsibilities", () => {
 	const payload = {
 		flags: { show_member_projects: false, can_create_projects: true },
@@ -121,7 +131,7 @@ test("+ New and Records are built only from the person's permitted actions", asy
 	} };
 	const groups = buildNewActions(payload);
 	assert.deepEqual(groups.map((group) => group.title), ["Money", "Time"]);
-	assert.deepEqual(groups[0].items.map((item) => item.id), ["claim", "claim_multiple", "advance"]);
+	assert.deepEqual(groups[0].items.map((item) => item.id), ["claim", "advance"]);
 	assert.ok(!groups.flatMap((group) => group.items).some((item) => item.id === "donations"));
 	const kinds = buildRecordKinds(payload);
 	assert.deepEqual(kinds.map((kind) => kind.id), ["claim", "advance", "leave", "log_work"]);

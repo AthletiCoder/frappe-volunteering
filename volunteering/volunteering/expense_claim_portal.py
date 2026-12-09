@@ -22,8 +22,10 @@ from frappe import _
 from frappe.model.workflow import apply_workflow
 from frappe.utils import cint, cstr, flt, getdate, nowdate
 
+from volunteering.volunteering.approval_routing import get_requester_user
 from volunteering.volunteering.authority import get_employee_for_user
 from volunteering.volunteering.employee_advance_controls import advance_residual_amount
+from volunteering.volunteering.expense_claim_permissions import can_file_for_another_employee
 from volunteering.volunteering.home_cutover import (
 	home_project_filter,
 	is_home_advance,
@@ -34,12 +36,14 @@ from volunteering.volunteering.manager_float_service import (
 	REIMBURSEMENT_OUT_OF_POCKET,
 	list_fundable_manager_advances,
 )
+from volunteering.volunteering.receipt_review import skips_manager_approval
 
 MAX_EXPENSES = 10
 MAX_INVOICES = 10
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_TOTAL_FILE_BYTES = 25 * 1024 * 1024
 ALLOWED_SOURCE_VALUES = frozenset({"PERSONAL", "OWN_ADVANCE", "MANAGER_ADVANCE"})
+LEGACY_EMERGENCY_FIELDS = ("is_emergency", "emergency_date", "emergency_reason")
 
 
 def _claim_stage(row) -> str:
@@ -74,7 +78,7 @@ def _next_claim_action(row) -> str:
 		"Needs correction": _("Correct the receipts and resubmit"),
 		"Receipt review": _("Waiting for independent receipt review"),
 		"Manager approval": _("Waiting for manager approval"),
-		"Accounts classification": _("Manager approved; waiting for Accounts to classify and post it"),
+		"Accounts classification": _("Waiting for Accounts to classify and post the claim"),
 		"Approved / unpaid": _("Waiting for Accounts to reimburse or settle it"),
 		"Rejected": _("Review the decision before resubmitting"),
 		"Paid": _("Complete"),
@@ -115,6 +119,7 @@ def _claim_summary(row, project_names=None) -> dict:
 	approved = stage in ("Accounts classification", "Approved / unpaid", "Paid")
 	return {
 		"name": row.name,
+		"employee_name": row.get("employee_name") or "",
 		"expense_submission_id": row.get("expense_submission_id") or "",
 		"expense_submission_total": flt(row.get("expense_submission_total"), 2),
 		"posting_date": row.posting_date,
@@ -141,14 +146,21 @@ def _claim_summary(row, project_names=None) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-def get_my_expense_claims():
-	"""Employee-safe list of every claim belonging to the signed-in employee."""
+def get_my_expense_claims(view="mine"):
+	"""List personal claims, or claims this authorised filer entered for colleagues."""
 	employee = _require_employee()
+	filters = {"employee": employee, **home_project_filter()}
+	if view == "filed":
+		_require_delegated_claim_permission()
+		filters.update(employee=["!=", employee], owner=frappe.session.user)
+	elif view != "mine":
+		frappe.throw(_("Choose a valid claims view."))
 	rows = frappe.get_all(
 		"Expense Claim",
-		filters={"employee": employee, **home_project_filter()},
+		filters=filters,
 		fields=[
 			"name",
+			"employee_name",
 			"expense_submission_id",
 			"expense_submission_total",
 			"posting_date",
@@ -175,7 +187,10 @@ def get_my_expense_claims():
 	counts = {"All": len(claims)}
 	for claim in claims:
 		counts[claim["stage"]] = counts.get(claim["stage"], 0) + 1
-	return {"employee": employee, "claims": claims, "counts": counts}
+	return {
+		"employee": employee, "claims": claims, "counts": counts,
+		"can_file_for_others": can_file_expense_claim_for_others(),
+	}
 
 
 def _expense_labels(project: str | None) -> dict[str, str]:
@@ -256,12 +271,19 @@ def _workflow_timeline(doc) -> list[dict]:
 	return sorted(events, key=lambda event: str(event.get("when") or ""))
 
 
+def claim_filer_name(doc) -> str:
+	if doc.owner and doc.owner != get_requester_user(doc):
+		return frappe.db.get_value("User", doc.owner, "full_name") or doc.owner
+	return ""
+
+
 @frappe.whitelist(methods=["POST"])
 def get_my_expense_claim(name: str):
 	"""Employee-safe detail for one of the signed-in employee's claims."""
 	employee = _require_employee()
 	doc = frappe.get_doc("Expense Claim", cstr(name).strip())
-	if doc.employee != employee:
+	own = doc.employee == employee
+	if not own and (doc.owner != frappe.session.user or not can_file_expense_claim_for_others()):
 		frappe.throw(_("You can only view your own expense claims."), frappe.PermissionError)
 	require_home_project(doc.project)
 	projects = _project_names([doc.project])
@@ -269,7 +291,7 @@ def get_my_expense_claim(name: str):
 	from volunteering.volunteering.expense_claim_withdrawal import can_withdraw
 
 	summary = _claim_summary(doc, projects)
-	can_correct = doc.docstatus == 0 and doc.workflow_state in (
+	can_correct = own and doc.docstatus == 0 and doc.workflow_state in (
 		"Receipt Correction Required",
 		"Rejected",
 	)
@@ -289,8 +311,10 @@ def get_my_expense_claim(name: str):
 			"is_emergency": cint(doc.get("is_emergency")),
 			"emergency_reason": doc.get("emergency_reason") or "",
 			"can_correct": can_correct,
-			"can_withdraw": can_withdraw(doc),
-			"can_delete": doc.docstatus == 0 and doc.workflow_state == "Draft",
+			"can_withdraw": own and can_withdraw(doc),
+			"can_delete": own and doc.docstatus == 0 and doc.workflow_state == "Draft",
+			"filed_for_other": not own,
+			"filed_by": claim_filer_name(doc),
 			"withdrawn_by": doc.get("withdrawn_by"),
 			"withdrawn_on": doc.get("withdrawn_on"),
 			"withdrawal_reason": doc.get("withdrawal_reason"),
@@ -334,30 +358,116 @@ def _related_submission_claims(doc):
 	)
 
 
-@frappe.whitelist(methods=["POST"])
-def get_expense_claim_form():
-	employee = _require_employee()
-	employee_values = frappe.db.get_value(
-		"Employee",
-		employee,
-		["employee_name", "company", "department", "reports_to"],
+def can_file_expense_claim_for_others():
+	return (
+		"Employee" in frappe.get_roles()
+		and can_file_for_another_employee(home=True)
+		and frappe.has_permission("Expense Claim", "create")
+	)
+
+
+def _require_delegated_claim_permission():
+	if not can_file_expense_claim_for_others():
+		frappe.throw(_("You do not have permission to file claims for other employees."), frappe.PermissionError)
+
+
+def _requires_shared_project(employee_user):
+	return employee_user != frappe.session.user and not can_file_for_another_employee()
+
+
+def _claimant(claimant=None):
+	own = _require_employee()
+	target = cstr(claimant).strip() or own
+	if target != own:
+		_require_delegated_claim_permission()
+	person = frappe.db.get_value(
+		"Employee", target,
+		["name", "employee_name", "company", "department", "reports_to", "status", "user_id"],
 		as_dict=True,
 	)
+	if not person or person.status != "Active" or not person.user_id:
+		frappe.throw(_("Choose an active employee with a linked user account."), frappe.PermissionError)
+	if target != own and (
+		person.company != frappe.db.get_value("Employee", own, "company")
+		or not frappe.db.get_value("User", person.user_id, "enabled")
+	):
+		frappe.throw(_("Choose an active employee in your company with an enabled user account."), frappe.PermissionError)
+	return person, target != own
+
+
+@frappe.whitelist(methods=["POST"])
+def get_expense_claimants():
+	"""Only list colleagues with a project that could accept a claim."""
+	own = _require_employee()
+	_require_delegated_claim_permission()
+	shared_projects = None
+	if not can_file_for_another_employee():
+		shared_projects = _project_memberships(frappe.session.user)
+		if not shared_projects:
+			return []
+	company = frappe.db.get_value("Employee", own, "company")
+	project = frappe.qb.DocType("Project")
+	budget = frappe.qb.DocType("Project Account Budget")
+	member = frappe.qb.DocType("Project Participant")
+	employee = frappe.qb.DocType("Employee")
+	user = frappe.qb.DocType("User")
+	query = (
+		frappe.qb.from_(employee)
+		.join(user).on(user.name == employee.user_id)
+		.join(member).on(member.user == employee.user_id)
+		.join(project).on(project.name == member.parent)
+		.join(budget).on(budget.parent == project.name)
+		.select(employee.name, employee.employee_name, employee.department)
+		.distinct()
+		.where(
+			(employee.company == company) & (employee.name != own)
+			& (employee.status == "Active") & (user.enabled == 1)
+			& (member.parenttype == "Project") & (member.parentfield == "project_participants")
+			& (project.company == company) & (project.project_setup_version > 0)
+			& (project.operational_status == "Active") & (project.budget_status != "Closed")
+			& (project.is_archived == 0) & (budget.parenttype == "Project")
+			& (budget.parentfield == "account_budgets") & (budget.is_active == 1)
+		)
+		.orderby(employee.employee_name, employee.name)
+	)
+	if shared_projects is not None:
+		query = query.where(member.parent.isin(sorted(shared_projects)))
+	rows = query.run(as_dict=True)
+	return [
+		{"value": row.name, "label": row.employee_name, "description": " · ".join(filter(None, (row.department, row.name)))}
+		for row in rows
+	]
+
+
+@frappe.whitelist(methods=["POST"])
+def get_expense_claim_form(claimant=None):
+	employee_values, delegated = _claimant(claimant)
+	employee = employee_values.name
+	shared_with = frappe.session.user if _requires_shared_project(employee_values.user_id) else None
+	projects = _claimable_projects(employee_values.user_id, company=employee_values.company, shared_with=shared_with)
+	if shared_with and not projects:
+		frappe.throw(
+			_("Choose an employee who shares an eligible project with you."), frappe.PermissionError
+		)
+	can_file_for_others = can_file_expense_claim_for_others()
 	manager_employee = employee_values.reports_to
 	manager = (
 		frappe.db.get_value("Employee", manager_employee, ["employee_name", "user_id"], as_dict=True)
 		if manager_employee
 		else None
 	)
-	manager_advances = list_fundable_manager_advances(manager_employee, 0, home_only=True)
+	manager_advances = [] if delegated else list_fundable_manager_advances(manager_employee, 0, home_only=True)
 	return {
 		"employee": employee,
 		"employee_name": employee_values.employee_name or employee,
 		"department": employee_values.department,
 		"currency": frappe.db.get_value("Company", employee_values.company, "default_currency") or "INR",
 		"expense_date": nowdate(),
-		"projects": _claimable_projects(frappe.session.user),
-		"own_advances": _own_advances(employee, employee_values.company),
+		"can_file_for_others": can_file_for_others,
+		"skips_manager_approval": skips_manager_approval(employee),
+		"requires_shared_project": can_file_for_others and not can_file_for_another_employee(),
+		"projects": projects,
+		"own_advances": [] if delegated else _own_advances(employee, employee_values.company),
 		"manager_advance": {
 			"available": bool(manager_advances),
 			"manager_name": manager.employee_name if manager else None,
@@ -371,8 +481,8 @@ def get_expense_claim_form():
 
 
 @frappe.whitelist(methods=["POST"])
-def get_project_accounts(project: str):
-	employee = _require_employee()
+def get_project_accounts(project: str, claimant=None):
+	employee, _delegated = _claimant(claimant)
 	project_doc = _validate_claim_project(project, employee)
 	return _account_options(project_doc)
 
@@ -383,7 +493,17 @@ def submit_expense_claim(payload, request_key=None):
 	data = frappe.parse_json(payload)
 	from volunteering.volunteering.expense_claim_requests import submit_once
 
-	return submit_once("single", request_key, data, lambda: _submit_expense_claim_data(data))
+	return submit_once("single", request_key, data, lambda: _submit_single_invoice_or_expenses(data))
+
+
+def _submit_single_invoice_or_expenses(data):
+	if not isinstance(data, dict) or "invoice" not in data:
+		return _submit_expense_claim_data(data)
+	if "expenses" in data:
+		frappe.throw(_("Provide either invoice details or expense items."))
+	claim = data.copy()
+	rows, receipt = _invoice_expenses(claim.pop("invoice"), 1)
+	return _submit_expense_claim_data({**claim, "expenses": rows}, shared_receipt=receipt)
 
 
 def _invoice_posting_date(expenses, company):
@@ -391,7 +511,7 @@ def _invoice_posting_date(expenses, company):
 	dates = {getdate(row.get("expense_date")) for row in expenses}
 	if len(dates) != 1:
 		frappe.throw(
-			_("Invoices with different dates need separate accounting claims. Use Submit multiple invoices.")
+			_("Invoices with different dates need separate accounting claims. Use Add another invoice in the expense form.")
 		)
 	date = dates.pop()
 	_require_invoice_fiscal_year(date, company)
@@ -411,10 +531,18 @@ def _require_invoice_fiscal_year(date, company):
 		)
 
 
+def _reimbursement_source(data, delegated):
+	source = cstr(data.get("reimbursement_source") or "PERSONAL").strip().upper()
+	if source not in ALLOWED_SOURCE_VALUES:
+		frappe.throw(_("Choose a valid reimbursement source."))
+	if delegated and (source != "PERSONAL" or data.get("employee_advance")):
+		frappe.throw(_("Claims filed for another employee must use personal reimbursement."))
+	return source
+
+
 def _submit_expense_claim_data(
 	data, *, submission_id=None, submission_total=None, shared_receipt=None, advance_remaining=None
 ):
-	employee = _require_employee()
 	if not isinstance(data, dict):
 		frappe.throw(_("Expense claim details must be a valid object."))
 	allowed = {
@@ -422,26 +550,22 @@ def _submit_expense_claim_data(
 		"purpose",
 		"reimbursement_source",
 		"employee_advance",
-		"is_emergency",
-		"emergency_date",
-		"emergency_reason",
+		*LEGACY_EMERGENCY_FIELDS,
 		"expenses",
+		"claimant",
 	}
 	if set(data) - allowed:
 		frappe.throw(_("The expense claim contains unsupported fields."))
 
-	project = _validate_claim_project(data.get("project"), employee)
-	employee_values = frappe.db.get_value("Employee", employee, ["company", "department"], as_dict=True)
-	if project.company != employee_values.company:
-		frappe.throw(_("The selected Project belongs to a different Company."))
+	employee_values, delegated = _claimant(data.get("claimant"))
+	employee = employee_values.name
+	project = _validate_claim_project(data.get("project"), employee_values)
 	accounts = {row["value"] for row in _account_options(project)}
 	expenses, attachments, total = _normalise_expenses(
 		data.get("expenses"), accounts, shared_receipt=shared_receipt
 	)
 	posting_date = _invoice_posting_date(expenses, employee_values.company)
-	source = cstr(data.get("reimbursement_source") or "PERSONAL").strip().upper()
-	if source not in ALLOWED_SOURCE_VALUES:
-		frappe.throw(_("Choose a valid reimbursement source."))
+	source = _reimbursement_source(data, delegated)
 
 	# Older clients may still send a claim-level purpose. The employee portal no
 	# longer asks for it because every line already requires a description and
@@ -451,18 +575,6 @@ def _submit_expense_claim_data(
 		purpose = " · ".join(dict.fromkeys(row["description"] for row in expenses))
 		if len(purpose) > 500:
 			purpose = purpose[:497].rstrip() + "..."
-	is_emergency = cint(data.get("is_emergency"))
-	emergency_reason = _text(data.get("emergency_reason"), _("Emergency reason"), 500)
-	emergency_date = data.get("emergency_date")
-	if is_emergency:
-		if not emergency_reason:
-			frappe.throw(
-				_("Explain the emergency and why the normal prior-purchase process could not be followed.")
-			)
-		emergency_date = getdate(emergency_date or nowdate())
-		if emergency_date > getdate(nowdate()):
-			frappe.throw(_("Emergency date cannot be in the future."))
-
 	company_currency = frappe.db.get_value("Company", employee_values.company, "default_currency") or "INR"
 	doc = frappe.get_doc(
 		{
@@ -480,12 +592,6 @@ def _submit_expense_claim_data(
 			"reimbursement_source": (
 				REIMBURSEMENT_MANAGER_ADVANCE if source == "MANAGER_ADVANCE" else REIMBURSEMENT_OUT_OF_POCKET
 			),
-			"is_emergency": is_emergency,
-			"emergency_date": emergency_date if is_emergency else None,
-			"emergency_reason": emergency_reason if is_emergency else None,
-			# Existing spend controls use this field to recognise an emergency
-			# exception.  Keep its employee-facing text in the dedicated field.
-			"vendor_override_reason": emergency_reason if is_emergency else None,
 			"expenses": expenses,
 		}
 	)
@@ -501,6 +607,8 @@ def _submit_expense_claim_data(
 
 	# Use normal document permission checks.  The service supplies internal
 	# accounting values but never bypasses the employee's create permission.
+	if delegated:
+		doc.flags.home_delegated_claim = True
 	doc.insert()
 	for index, file_data in attachments:
 		file_doc = _attach_receipt(doc.name, index, file_data)
@@ -527,8 +635,10 @@ def _submit_expense_claim_data(
 		"name": doc.name,
 		"workflow_state": doc.workflow_state,
 		"receipt_review_status": doc.get("receipt_review_status"),
+		"skips_manager_approval": skips_manager_approval(employee),
 		"total": flt(doc.total_claimed_amount),
 		"warnings": warnings,
+		**({"filed_for": employee_values.employee_name} if delegated else {}),
 	}
 
 
@@ -538,6 +648,32 @@ def submit_multi_invoice_expense_claim(payload, request_key=None):
 
 	data = frappe.parse_json(payload)
 	return submit_once("multiple", request_key, data, lambda: _submit_multi_invoice_expense_claim(data))
+
+
+def _invoice_expenses(invoice, number):
+	if not isinstance(invoice, dict) or set(invoice) - {
+		"invoice_date", "invoice_number", "supplier_name", "receipt_filename", "receipt_content", "items",
+	}:
+		frappe.throw(_("Invoice {0} contains unsupported fields.").format(number))
+	if not invoice.get("invoice_date"):
+		frappe.throw(_("Enter the date shown on invoice {0}.").format(number))
+	date = getdate(invoice["invoice_date"])
+	if date > getdate(nowdate()):
+		frappe.throw(_("Invoice {0} cannot have a future date.").format(number))
+	receipt = _receipt(invoice, number)
+	supplier = _text(invoice.get("supplier_name"), _("Supplier / payee"), 160)
+	invoice_number = _text(invoice.get("invoice_number"), _("Invoice number"), 100)
+	items = invoice.get("items")
+	if not isinstance(items, list) or not items:
+		frappe.throw(_("Add at least one expense item to invoice {0}.").format(number))
+	rows = []
+	for item in items:
+		if not isinstance(item, dict) or set(item) - {"account", "description", "amount"}:
+			frappe.throw(_("Invoice {0} has an invalid expense item.").format(number))
+		rows.append({
+			**item, "expense_date": date, "supplier_name": supplier, "invoice_number": invoice_number,
+		})
+	return rows, receipt
 
 
 def _submit_multi_invoice_expense_claim(payload):
@@ -550,8 +686,8 @@ def _submit_multi_invoice_expense_claim(payload):
 	if not isinstance(data, dict):
 		frappe.throw(_("Expense submission details must be a valid object."))
 	allowed = {
-		"project", "reimbursement_source", "employee_advance", "is_emergency",
-		"emergency_date", "emergency_reason", "invoices",
+		"project", "reimbursement_source", "employee_advance",
+		*LEGACY_EMERGENCY_FIELDS, "invoices", "claimant",
 	}
 	if set(data) - allowed:
 		frappe.throw(_("The expense submission contains unsupported fields."))
@@ -560,54 +696,27 @@ def _submit_multi_invoice_expense_claim(payload):
 		frappe.throw(_("Add between 2 and {0} invoices.").format(MAX_INVOICES))
 
 	# Validate the entire bundle and its receipts before creating any documents.
-	employee = _require_employee()
-	project = _validate_claim_project(data.get("project"), employee)
-	company = frappe.db.get_value("Employee", employee, "company")
-	if project.company != company:
-		frappe.throw(_("The selected Project belongs to a different Company."))
+	employee_values, delegated = _claimant(data.get("claimant"))
+	employee = employee_values.name
+	project = _validate_claim_project(data.get("project"), employee_values)
+	source = _reimbursement_source(data, delegated)
+	company = employee_values.company
 	accounts = {row["value"] for row in _account_options(project)}
 	prepared = []
 	file_bytes = 0
-	for index, invoice in enumerate(invoices):
-		if not isinstance(invoice, dict) or set(invoice) - {
-			"invoice_date", "invoice_number", "supplier_name", "receipt_filename",
-			"receipt_content", "items",
-		}:
-			frappe.throw(_("Invoice {0} contains unsupported fields.").format(index + 1))
-		if not invoice.get("invoice_date"):
-			frappe.throw(_("Enter the date shown on invoice {0}.").format(index + 1))
-		date = getdate(invoice["invoice_date"])
-		if date > getdate(nowdate()):
-			frappe.throw(_("Invoice {0} cannot have a future date.").format(index + 1))
-		_require_invoice_fiscal_year(date, company)
-		receipt = _receipt(invoice, index + 1)
+	for number, invoice in enumerate(invoices, 1):
+		rows, receipt = _invoice_expenses(invoice, number)
+		_require_invoice_fiscal_year(rows[0]["expense_date"], company)
 		file_bytes += len(receipt[1])
 		if file_bytes > MAX_TOTAL_FILE_BYTES:
 			frappe.throw(_("The combined invoice files must be 25 MB or smaller."))
-		supplier = _text(invoice.get("supplier_name"), _("Supplier / payee"), 160)
-		number = _text(invoice.get("invoice_number"), _("Invoice number"), 100)
-		items = invoice.get("items")
-		if not isinstance(items, list) or not items:
-			frappe.throw(_("Add at least one expense item to invoice {0}.").format(index + 1))
-		rows = []
-		for item in items:
-			if not isinstance(item, dict) or set(item) - {"account", "description", "amount"}:
-				frappe.throw(_("Invoice {0} has an invalid expense item.").format(index + 1))
-			rows.append({
-				"expense_date": date,
-				"account": item.get("account"),
-				"supplier_name": supplier,
-				"invoice_number": number,
-				"description": item.get("description"),
-				"amount": item.get("amount"),
-			})
 		_normalised, _attachments, invoice_total = _normalise_expenses(
 			rows, accounts, shared_receipt=receipt
 		)
 		prepared.append((rows, receipt, invoice_total))
 
 	total = flt(sum(row[2] for row in prepared), 2)
-	if cstr(data.get("reimbursement_source")).strip().upper() == "MANAGER_ADVANCE":
+	if source == "MANAGER_ADVANCE":
 		manager_employee = frappe.db.get_value("Employee", employee, "reports_to")
 		if not manager_employee or not list_fundable_manager_advances(
 			manager_employee, total, home_only=True
@@ -615,8 +724,7 @@ def _submit_multi_invoice_expense_claim(payload):
 			frappe.throw(
 				_("The manager has no single paid advance that can cover the full invoice submission.")
 			)
-	# This fixed total is a floor for every linked claim's approval authority.
-	# Later corrections that increase the bundle use the current combined total.
+	# Keep the combined total for traceability. Each claim uses its own amount for approval.
 	submission_id = frappe.generate_hash(length=16)
 	savepoint = f"expense_submission_{submission_id}"
 	frappe.db.savepoint(savepoint)
@@ -634,7 +742,7 @@ def _submit_multi_invoice_expense_claim(payload):
 				advance_remaining=advance_remaining,
 			)
 			results.append(result)
-			if cstr(data.get("reimbursement_source")).upper() == "OWN_ADVANCE":
+			if source == "OWN_ADVANCE":
 				claim = frappe.get_doc("Expense Claim", result["name"])
 				allocated = sum(flt(row.allocated_amount) for row in claim.advances)
 				if advance_remaining is None:
@@ -650,6 +758,7 @@ def _submit_multi_invoice_expense_claim(payload):
 		"submission_id": submission_id,
 		"total": total,
 		"claims": results,
+		**({"filed_for": employee_values.employee_name} if delegated else {}),
 	}
 
 
@@ -659,9 +768,8 @@ def _generated_invoice_claim_context(claim):
 		"project": claim.get("project"),
 		"reimbursement_source": claim.get("reimbursement_source"),
 		"employee_advance": claim.get("employee_advance"),
-		"is_emergency": claim.get("is_emergency"),
-		"emergency_date": claim.get("emergency_date"),
-		"emergency_reason": claim.get("emergency_reason"),
+		# Preserve the signature context of in-flight requests from older clients.
+		**{key: claim[key] for key in LEGACY_EMERGENCY_FIELDS if key in claim},
 		"expense": {
 			"expense_date": expense.get("expense_date"),
 			"account": expense.get("account"),
@@ -695,6 +803,8 @@ def _submit_generated_invoice_expense_claim(claim_payload, invoice_payload):
 	invoice = deepcopy(frappe.parse_json(invoice_payload))
 	if not isinstance(claim, dict) or not isinstance(invoice, dict):
 		frappe.throw(_("Claim and invoice details must be valid objects."))
+	if cstr(claim.get("claimant")).strip():
+		frappe.throw(_("Attach an existing invoice when filing for another employee."))
 	expenses = claim.get("expenses")
 	if not isinstance(expenses, list) or len(expenses) != 1 or not isinstance(expenses[0], dict):
 		frappe.throw(_("A generated invoice must be submitted against exactly one expense item."))
@@ -783,6 +893,10 @@ def resubmit_expense_claim(name: str, payload):
 		frappe.throw(_("The claim Project belongs to a different Company."))
 	allowed_accounts = {row["value"] for row in _account_options(project)}
 	current = {row.name: row for row in doc.expenses}
+	receipt_urls = {row.get("receipt_attachment") for row in doc.expenses}
+	shared_receipt = bool(doc.get("expense_submission_id")) or (
+		len(doc.expenses) > 1 and len(receipt_urls) == 1 and all(receipt_urls)
+	)
 	replacements = []
 	total = 0.0
 	for index, item in enumerate(items):
@@ -816,7 +930,7 @@ def resubmit_expense_claim(name: str, payload):
 		if expense_date > getdate(nowdate()):
 			frappe.throw(_("Expense item {0} cannot use a future date.").format(index + 1))
 		amount = flt(item.get("amount"), 2)
-		if not math.isfinite(amount) or amount <= 0 or amount > 999_999_999:
+		if not math.isfinite(amount) or amount <= 0:
 			frappe.throw(_("Enter a valid positive amount for expense item {0}.").format(index + 1))
 
 		row.expense_date = expense_date
@@ -835,7 +949,7 @@ def resubmit_expense_claim(name: str, payload):
 	corrected_dates = {getdate(row.expense_date) for row in doc.expenses}
 	if len(corrected_dates) == 1:
 		doc.posting_date = _invoice_posting_date(doc.expenses, doc.company)
-	if doc.get("expense_submission_id"):
+	if shared_receipt:
 		if len(corrected_dates) != 1:
 			frappe.throw(_("All items on this invoice must use its one invoice date."))
 		if len(replacements) > 1:
@@ -870,11 +984,15 @@ def resubmit_expense_claim(name: str, payload):
 
 	for index, row, file_data, old_url in replacements:
 		file_doc = _attach_receipt(doc.name, index, file_data)
-		if doc.get("expense_submission_id"):
+		if shared_receipt:
 			for expense in doc.expenses:
 				frappe.db.set_value(expense.doctype, expense.name, "receipt_attachment", file_doc.file_url)
 		else:
 			frappe.db.set_value(row.doctype, row.name, "receipt_attachment", file_doc.file_url)
+		if not old_url or old_url == file_doc.file_url or frappe.db.exists(
+			"Expense Claim Detail", {"parent": doc.name, "receipt_attachment": old_url}
+		):
+			continue
 		old_file = frappe.db.get_value(
 			"File",
 			{
@@ -897,6 +1015,7 @@ def resubmit_expense_claim(name: str, payload):
 		"name": doc.name,
 		"workflow_state": doc.workflow_state,
 		"receipt_review_status": doc.get("receipt_review_status"),
+		"skips_manager_approval": skips_manager_approval(doc.employee),
 		"total": flt(doc.total_claimed_amount, 2),
 	}
 
@@ -926,8 +1045,8 @@ def _require_employee() -> str:
 	return employee
 
 
-def _claimable_projects(user: str) -> list[dict]:
-	projects = frappe.get_all(
+def _project_memberships(user: str) -> set[str]:
+	return set(frappe.get_all(
 		"Project Participant",
 		filters={
 			"user": user,
@@ -935,17 +1054,24 @@ def _claimable_projects(user: str) -> list[dict]:
 			"parentfield": "project_participants",
 		},
 		pluck="parent",
-	)
+	))
+
+
+def _claimable_projects(user: str, company=None, *, shared_with=None) -> list[dict]:
+	projects = _project_memberships(user)
+	if shared_with:
+		projects &= _project_memberships(shared_with)
 	if not projects:
 		return []
 	rows = frappe.get_all(
 		"Project",
 		filters={
-			"name": ["in", projects],
+			"name": ["in", sorted(projects)],
 			"project_setup_version": [">", 0],
 			"operational_status": "Active",
 			"budget_status": ["!=", "Closed"],
 			"is_archived": 0,
+			**({"company": company} if company else {}),
 		},
 		fields=["name", "project_name", "company"],
 		order_by="project_name asc",
@@ -969,23 +1095,27 @@ def _claimable_projects(user: str) -> list[dict]:
 	]
 
 
-def _validate_claim_project(project: str | None, employee: str):
+def _validate_claim_project(project: str | None, employee):
 	project = cstr(project).strip()
 	if not project:
 		frappe.throw(_("Select a Project."))
 	doc = frappe.get_doc("Project", project)
-	user = frappe.session.user
-	if not cint(doc.get("project_setup_version")) or not any(
-		row.user == user for row in doc.get("project_participants") or []
-	):
+	user = employee.user_id
+	members = {row.user for row in doc.get("project_participants") or []}
+	if not cint(doc.get("project_setup_version")) or user not in members:
 		frappe.throw(
 			_("You must be a listed member of this Project to submit bills."), frappe.PermissionError
+		)
+	if _requires_shared_project(user) and frappe.session.user not in members:
+		frappe.throw(
+			_("You must be a listed member of this Project to file for another employee."),
+			frappe.PermissionError,
 		)
 	if doc.operational_status != "Active":
 		frappe.throw(_("New claims require an Active Project."))
 	if doc.budget_status == "Closed" or cint(doc.get("is_archived")):
 		frappe.throw(_("This Project is closed for new expense claims."))
-	if doc.company != frappe.db.get_value("Employee", employee, "company"):
+	if doc.company != employee.company:
 		frappe.throw(_("The selected Project belongs to a different Company."))
 	return doc
 
@@ -1069,7 +1199,7 @@ def _normalise_expenses(expenses, allowed_accounts: set[str], shared_receipt=Non
 		if date > getdate(nowdate()):
 			frappe.throw(_("Expense item {0} cannot use a future date.").format(index + 1))
 		amount = flt(item.get("amount"), 2)
-		if not math.isfinite(amount) or amount <= 0 or amount > 999_999_999:
+		if not math.isfinite(amount) or amount <= 0:
 			frappe.throw(_("Enter a valid positive amount for expense item {0}.").format(index + 1))
 		file_data = None if shared_receipt else _receipt(item, index + 1)
 		if file_data:

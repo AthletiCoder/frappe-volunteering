@@ -4,13 +4,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -22,7 +20,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -64,9 +61,6 @@ fun MultiClaimScreen(state: PortalState, model: PortalViewModel) {
     var project by remember(form) { mutableStateOf(state.detailId) }
     var source by remember(form) { mutableStateOf("PERSONAL") }
     var advance by remember(form) { mutableStateOf("") }
-    var emergency by remember(form) { mutableStateOf(false) }
-    var emergencyDate by remember(form) { mutableStateOf(LocalDate.now().toString()) }
-    var emergencyReason by remember(form) { mutableStateOf("") }
     var pickingBill by remember(form) { mutableStateOf<Int?>(null) }
     var error by remember(form) { mutableStateOf("") }
     val accounts = state.data.items("value")
@@ -92,15 +86,6 @@ fun MultiClaimScreen(state: PortalState, model: PortalViewModel) {
             if (source == "OWN_ADVANCE") SelectField("Paid advance *", advance,
                 form.items("own_advances").map { it.text("name") to "${it.text("name")} · ${money(it.optDouble("residual"))}" }) { advance = it }
             if (source == "MANAGER_ADVANCE") Text("Available from manager: ${money(form.optJSONObject("manager_advance")?.optDouble("maximum_available") ?: 0.0)}")
-        } }
-        item { SectionCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(emergency, { emergency = it }); Text("These were emergency expenses")
-            }
-            if (emergency) {
-                DateField("Emergency date *", emergencyDate) { emergencyDate = it }
-                OutlinedTextField(emergencyReason, { emergencyReason = it }, label = { Text("Why was prior approval unavailable? *") }, modifier = Modifier.fillMaxWidth())
-            }
         } }
         items(bills, key = { it.key }) { bill -> SectionCard {
             Text("Invoice ${bills.indexOf(bill) + 1}", fontWeight = FontWeight.Bold)
@@ -132,7 +117,6 @@ fun MultiClaimScreen(state: PortalState, model: PortalViewModel) {
                 error = when {
                     project.isBlank() -> "Choose a project."
                     source == "OWN_ADVANCE" && advance.isBlank() -> "Choose a paid advance."
-                    emergency && emergencyReason.isBlank() -> "Explain the emergency."
                     accounts.isEmpty() -> "No expense break-up is available for this project."
                     bills.any { runCatching { LocalDate.parse(it.date) > today }.getOrDefault(true) } -> "Invoice dates must be valid and not in the future."
                     bills.any { it.evidence == null } -> "Attach a receipt to every invoice."
@@ -151,9 +135,8 @@ fun MultiClaimScreen(state: PortalState, model: PortalViewModel) {
                             .put("receipt_content", bill.evidence!!.base64).put("items", items))
                     }
                     val payload = JSONObject().put("project", project).put("reimbursement_source", source)
-                        .put("is_emergency", if (emergency) 1 else 0).put("invoices", invoices)
+                        .put("invoices", invoices)
                     if (source == "OWN_ADVANCE") payload.put("employee_advance", advance)
-                    if (emergency) payload.put("emergency_date", emergencyDate).put("emergency_reason", emergencyReason.trim())
                     model.submitMultiClaim(payload)
                 }
             }, enabled = !state.busy && form.items("projects").isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Submit all invoices for review") }
