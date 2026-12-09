@@ -1,0 +1,29 @@
+{
+ "actions": [],
+ "creation": "2026-11-29 10:00:00",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "question"
+ ],
+ "fields": [
+  {
+   "fieldname": "question",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Question",
+   "reqd": 1
+  }
+ ],
+ "istable": 1,
+ "modified": "2026-11-29 10:00:00",
+ "modified_by": "Administrator",
+ "module": "Volunteering",
+ "name": "Campaign Question",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

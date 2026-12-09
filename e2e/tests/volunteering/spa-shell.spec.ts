@@ -161,7 +161,7 @@ test.describe("SPA shell @smoke @volunteering", () => {
       const nav = page.getByRole("navigation", { name: "Sections" });
       await expect(nav.getByRole("link", { name: "Home" })).toBeVisible();
       const menu = await openMenu(page, "Campaign dashboard");
-      await expect(menu.locator('a[href="/desk/volunteering"]')).toHaveCount(1);
+      await expect(menu.locator('a[href="/volunteering/campaign-dashboard"]')).toHaveCount(1);
     });
   });
 
