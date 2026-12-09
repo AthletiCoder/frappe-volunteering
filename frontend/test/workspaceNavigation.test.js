@@ -93,7 +93,7 @@ test("accounts users get settlement and read-only ledgers but not manager-only c
 
 test("unassigned users see no role-specific links", () => {
 	const items = buildSidebarItems({ actions: {}, nav: {}, waiting_count: 0 });
-	assert.deepEqual(items.map((item) => item.label), ["Home", "Waiting", "Profile"]);
+	assert.deepEqual(items.map((item) => item.label), ["Home", "Waiting"]);
 	assert.deepEqual(homeFocus({ actions: {}, flags: {} }), { roleActions: [], projectActions: [], personalActions: [] });
 });
 
