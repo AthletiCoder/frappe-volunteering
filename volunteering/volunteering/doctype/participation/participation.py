@@ -311,7 +311,9 @@ def update_participation_field(name, fieldname, value=None, modified=None):
     doc.check_permission("write")
 
     if modified:
-        doc._original_modified = modified
+        # Frappe compares the stored timestamp with `modified` as the save
+        # starts, so a row the client saw before someone else's edit is refused.
+        doc.modified = modified
 
     if fieldname == "temp_phone" and value:
         value = format_mobile_number(value)
