@@ -143,7 +143,7 @@ test.describe('Vendor payment @accounts @ui', () => {
 			await pe.expectFormBlocked();
 		});
 
-		test('AC-VEN-007 @regression @critical: Above vendor threshold without override blocked', async ({
+		test('AC-VEN-007 @regression @critical: Claims above the legacy vendor threshold enter receipt review', async ({
 			page,
 			request,
 		}) => {
@@ -167,7 +167,7 @@ test.describe('Vendor payment @accounts @ui', () => {
 				amount: 6000,
 				expenseAccount: masters.expense_account,
 			});
-			await claim.saveExpectVendorWarning();
+			await claim.saveAndSubmit(request, { reviewReceipts: false });
 		});
 	});
 
@@ -285,56 +285,5 @@ test.describe('Vendor payment @accounts @ui', () => {
 			);
 			expect(Number(outstanding)).toBe(0);
 		});
-	});
-
-	test('AC-VEN-008 @regression @critical: Above threshold allowed with Vendor Payment Override Reason', async ({
-		browser,
-		request,
-	}) => {
-		await e2eCall(
-			request,
-			'set_single_setting',
-			{
-				doctype: 'Volunteering Accounting Settings',
-				field: 'vendor_payment_threshold',
-				value: 5000,
-			},
-			'admin',
-		);
-		const project = await getE2eProject(request);
-		const masters = await getE2eMasters(request);
-
-		let claimName = '';
-		await withPersona(browser, 'employee_b', async (page) => {
-			const claim = new ExpenseClaimFormPage(page);
-			await claim.openNew();
-			await claim.fillClaim({
-				project,
-				amount: 6000,
-				expenseAccount: masters.expense_account,
-				vendorOverrideReason: 'Vendor does not accept POs',
-			});
-			claimName = await claim.saveAndSubmit(request);
-		});
-
-		const workflowState = await e2eCall<string>(
-			request,
-			'get_doc_field',
-			{ doctype: 'Expense Claim', name: claimName, field: 'workflow_state' },
-			'admin',
-		);
-		expect(workflowState).toBe('Pending Approval');
-
-		const reason = await e2eCall<string>(
-			request,
-			'get_doc_field',
-			{
-				doctype: 'Expense Claim',
-				name: claimName,
-				field: 'vendor_override_reason',
-			},
-			'admin',
-		);
-		expect(reason).toMatch(/vendor|po/i);
 	});
 });

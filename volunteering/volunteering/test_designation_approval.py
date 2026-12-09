@@ -134,6 +134,8 @@ class TestApproverActionFlags(UnitTestCase):
 		doc.name = "EC-1"
 		doc.doctype = "Expense Claim"
 		doc.workflow_state = "Pending Approval"
+		doc.owner = "employee@example.com"
+		doc.employee = None
 		doc.pending_approver = frappe.session.user
 		# This authority-only fixture has no project budget or manager-float source.
 		doc.project = None

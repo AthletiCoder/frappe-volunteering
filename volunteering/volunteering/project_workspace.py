@@ -557,12 +557,15 @@ def validate_project_claim_access(doc, method=None):
 
 
 def _capabilities(doc=None):
+	from volunteering.volunteering.project_finance import can_review_project_finance
+
 	return {
 		"current_user": frappe.session.user,
 		"can_create": can_propose_project(),
 		"can_manage": is_project_manager(),
 		"can_propose_changes": bool(doc and can_propose_changes(doc)),
 		"can_view_financials": bool(doc and can_view_finance(doc)),
+		"can_review_spending": bool(doc and can_review_project_finance()),
 		"can_edit_details": False,
 		"can_edit_budgets": can_edit_budgets(),
 		"can_configure": _can_configure(doc),
@@ -653,6 +656,8 @@ def _serialize(doc):
 @frappe.whitelist()
 def get_projects(include_removed=False):
 	_logged_in()
+	from volunteering.volunteering.project_finance import can_review_project_finance
+
 	# The pre-workspace Project records remain in Desk, not the Home catalogue.
 	filters = {"project_setup_version": [">", 0]}
 	if not (cint(include_removed) and is_project_manager()):
@@ -671,7 +676,7 @@ def get_projects(include_removed=False):
 			"modified",
 		],
 		order_by="modified desc",
-		limit_page_length=100,
+		limit_page_length=0 if can_review_project_finance() else 100,
 	)
 	return {"projects": rows, "capabilities": _capabilities()}
 

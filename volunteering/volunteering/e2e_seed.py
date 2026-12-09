@@ -27,6 +27,7 @@ from volunteering.volunteering.accounting_test_utils import (
 	set_employee_grade,
 )
 from volunteering.volunteering.authority import BOARD_OF_DIRECTORS
+from volunteering.volunteering.expense_claim_permissions import EXPENSE_CLAIM_FILER_ROLE
 
 
 def _get_or_create_user(email: str, roles: list[str], first_name: str, password: str) -> str:
@@ -49,7 +50,7 @@ def _get_or_create_user(email: str, roles: list[str], first_name: str, password:
 	# Pin E2E users to the exact role set from PERSONAS (drop legacy board roles).
 	user.set("roles", [])
 	for role in roles:
-		_ensure_role(role, desk_access=0 if role == "NGO Member" else 1)
+		_ensure_role(role, desk_access=int(role not in ("NGO Member", EXPENSE_CLAIM_FILER_ROLE)))
 		user.append("roles", {"role": role})
 	# Always keep Desk User for staff (Frappe adds it often); volunteer stays portal-only
 	if "NGO Member" not in desired and "Desk User" not in desired:
@@ -77,6 +78,14 @@ PERSONAS = {
 		"grade": "Associate",
 		"designation": "Program Officer",
 		"employee_name": "E2E Employee B",
+	},
+	"expense_filer": {
+		"email": "e2e.expense.filer@sevamrita.local",
+		"first_name": "E2E Expense Filer",
+		"roles": ["Employee", EXPENSE_CLAIM_FILER_ROLE],
+		"grade": "Associate",
+		"designation": "Program Officer",
+		"employee_name": "E2E Expense Filer",
 	},
 	"associate": {
 		"email": "e2e.associate@sevamrita.local",
@@ -366,7 +375,7 @@ def seed_e2e_personas(password: str | None = None) -> dict:
 	# Manager heads E2E Operations department
 	frappe.db.set_value("Department", department, "department_head", PERSONAS["manager"]["email"])
 
-	for key in ("employee", "employee_b", "associate", "unpaid"):
+	for key in ("employee", "employee_b", "expense_filer", "associate", "unpaid"):
 		frappe.db.set_value(
 			"Employee",
 			employees[key],

@@ -96,10 +96,10 @@ class TestApprovalRoutingHelpers(UnitTestCase):
 
 	@patch("volunteering.volunteering.approval_routing.get_requester_user")
 	@patch("volunteering.volunteering.approval_routing.user_has_board_of_directors")
-	def test_board_of_directors_grade_cannot_create_requests(self, mock_board, mock_requester):
+	def test_board_of_directors_grade_cannot_create_purchase_requests(self, mock_board, mock_requester):
 		mock_requester.return_value = "chair@example.com"
 		mock_board.return_value = True
-		doc = frappe._dict(doctype="Expense Claim", employee="EMP-1", owner="chair@example.com")
+		doc = frappe._dict(doctype="Purchase Order", owner="chair@example.com")
 		with self.assertRaises(frappe.ValidationError):
 			get_requester_minimum_level(doc)
 

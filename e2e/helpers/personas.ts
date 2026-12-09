@@ -32,6 +32,7 @@ export type PersonaKey =
 	| 'admin'
 	| 'employee'
 	| 'employee_b'
+	| 'expense_filer'
 	| 'associate'
 	| 'manager'
 	| 'director'
@@ -81,6 +82,7 @@ export const PERSONAS: Record<PersonaKey, PersonaCreds> = {
 	admin: cred('admin', 'E2E_ADMIN_USER', process.env.FRAPPE_USER || 'Administrator'),
 	employee: cred('employee', 'E2E_EMPLOYEE_USER', 'e2e.employee@sevamrita.local'),
 	employee_b: cred('employee_b', 'E2E_EMPLOYEE_B_USER', 'e2e.employee.b@sevamrita.local'),
+	expense_filer: cred('expense_filer', 'E2E_EXPENSE_FILER_USER', 'e2e.expense.filer@sevamrita.local'),
 	associate: cred('associate', 'E2E_ASSOCIATE_USER', 'e2e.associate@sevamrita.local'),
 	manager: cred('manager', 'E2E_MANAGER_USER', 'e2e.manager@sevamrita.local'),
 	director: cred('director', 'E2E_DIRECTOR_USER', 'e2e.director@sevamrita.local'),

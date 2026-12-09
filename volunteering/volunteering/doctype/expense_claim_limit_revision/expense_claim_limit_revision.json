@@ -1,0 +1,25 @@
+{
+ "autoname": "hash",
+ "creation": "2026-12-02 00:00:00",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": ["changes"],
+ "fields": [
+  {
+   "fieldname": "changes",
+   "fieldtype": "JSON",
+   "label": "Limit changes",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "modified": "2026-12-02 00:00:00",
+ "module": "Volunteering",
+ "name": "Expense Claim Limit Revision",
+ "permissions": [
+  {"role": "HR Manager", "read": 1},
+  {"role": "Accounts Manager", "read": 1}
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

@@ -246,6 +246,7 @@ def _configure_e2e_project(project: str) -> str:
 			for alias in (
 				"employee",
 				"employee_b",
+				"expense_filer",
 				"associate",
 				"manager",
 				"director",

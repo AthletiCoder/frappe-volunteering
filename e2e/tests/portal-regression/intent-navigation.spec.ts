@@ -20,9 +20,10 @@ for (const width of [320, 390, 1440]) {
       await page.getByRole('button', { name: 'New', exact: true }).click();
       const sheet = page.getByRole('dialog', { name: 'Start something new', exact: true });
       await expect(sheet).toBeVisible();
-      for (const label of ['Submit an expense', 'Submit several invoices', 'Prepare an invoice', 'Request an advance', 'Log work', 'Apply for leave']) {
+      for (const label of ['Submit an expense', 'Prepare an invoice', 'Request an advance', 'Log work', 'Apply for leave']) {
         await expect(sheet.getByRole('link', { name: new RegExp('^' + label) })).toBeVisible();
       }
+      await expect(sheet.getByRole('link', { name: 'Submit several invoices' })).toHaveCount(0);
       await expect(sheet.getByRole('link', { name: /Chart of Accounts|Manage users|Register donations/i })).toHaveCount(0);
       const bounds = await sheet.boundingBox();
       expect(bounds!.x).toBeGreaterThanOrEqual(0);

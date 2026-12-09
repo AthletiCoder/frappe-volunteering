@@ -72,6 +72,7 @@ const props = defineProps({
 			"No matching account. Choose an existing Expense account; new ledger accounts must be created by authorized Accounts staff.",
 	},
 	selectionError: { type: String, default: "Choose an expense account from the suggestions." },
+	selectExactOnType: { type: Boolean, default: true },
 	disabled: Boolean,
 	required: Boolean,
 });
@@ -120,7 +121,7 @@ function type(event) {
 	const matches = props.options.filter(
 		(option) => option.value === query.value || option.label === query.value,
 	);
-	const exact = matches.length === 1 ? matches[0] : undefined;
+	const exact = props.selectExactOnType && matches.length === 1 ? matches[0] : undefined;
 	emit("update:modelValue", exact?.value || "");
 	if (exact) emit("change", exact);
 }

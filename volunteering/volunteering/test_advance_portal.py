@@ -29,6 +29,7 @@ from volunteering.volunteering.advance_workflow_portal import (
 	get_advance_work_queue,
 	record_advance_return,
 )
+from volunteering.volunteering.approval_history import get_my_approvals
 from volunteering.volunteering.approval_routing import (
 	escalate_document,
 	get_approver_action_flags,
@@ -282,6 +283,12 @@ class IntegrationTestAdvanceHome(IntegrationTestCase):
 		decide_advance(name, "approve", "Approved for project materials")
 		self.assertEqual(frappe.db.get_value("Employee Advance", name, "workflow_state"), "Approved")
 		self.assertEqual(frappe.db.get_value("Employee Advance", name, "paid_amount"), 0)
+		self.assertIn(name, [row["name"] for row in get_my_approvals("advances")])
+		self.assertFalse(any(get_advance_work_item(name, approval_history=1)["access"].values()))
+		frappe.set_user(self.other_user)
+		self.assertNotIn(name, [row["name"] for row in get_my_approvals("advances")])
+		with self.assertRaises(frappe.PermissionError):
+			get_advance_work_item(name, approval_history=1)
 
 	@patch("volunteering.volunteering.employee_bank_accounts.get_approved_bank_details")
 	def test_home_reviewer_uses_live_outstanding_and_cannot_skip_chain(self, bank):

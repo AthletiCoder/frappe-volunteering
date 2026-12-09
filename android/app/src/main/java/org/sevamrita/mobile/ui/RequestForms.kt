@@ -10,7 +10,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
@@ -32,7 +30,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -112,8 +109,6 @@ fun ExpenseRequestScreen(
     var invoice by remember(form) { mutableStateOf("") }
     var description by remember(form) { mutableStateOf("") }
     var amount by remember(form) { mutableStateOf("") }
-    var emergency by remember(form) { mutableStateOf(false) }
-    var emergencyReason by remember(form) { mutableStateOf("") }
     var receipt by remember(form) { mutableStateOf<Evidence?>(null) }
     var error by remember { mutableStateOf("") }
     val context = LocalContext.current
@@ -161,13 +156,6 @@ fun ExpenseRequestScreen(
             }
             Text("PDF, PNG or JPEG; up to 5 MB. The bill date sets this claim's accounting period.", color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
         } }
-        item { SectionCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = emergency, onCheckedChange = { emergency = it })
-                Text("This was an emergency expense")
-            }
-            if (emergency) OutlinedTextField(emergencyReason, { emergencyReason = it }, label = { Text("Why was prior approval unavailable? *") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
-        } }
         if (error.isNotBlank()) item { Text(error, color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
         item { Button(onClick = {
             val value = amount.toDoubleOrNull()
@@ -178,7 +166,6 @@ fun ExpenseRequestScreen(
                 description.isBlank() -> "Describe the expense and business purpose."
                 value == null || !value.isFinite() || value <= 0 -> "Enter a positive amount."
                 receipt == null -> "Attach the receipt."
-                emergency && emergencyReason.isBlank() -> "Explain the emergency."
                 else -> ""
             }
             if (error.isBlank()) {
@@ -187,10 +174,8 @@ fun ExpenseRequestScreen(
                     .put("description", description.trim()).put("amount", value)
                     .put("receipt_filename", receipt!!.name).put("receipt_content", receipt!!.base64)
                 val payload = JSONObject().put("project", project).put("reimbursement_source", source)
-                    .put("is_emergency", if (emergency) 1 else 0)
                     .put("expenses", JSONArray().put(bill))
                 if (source == "OWN_ADVANCE") payload.put("employee_advance", advance)
-                if (emergency) payload.put("emergency_date", date).put("emergency_reason", emergencyReason.trim())
                 submit(payload)
             }
         }, enabled = !busy && projects.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Submit for receipt review") } }

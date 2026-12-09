@@ -89,7 +89,7 @@ The Board shall approve this policy, the delegation of financial authority, annu
 
 5.1 Planned purchases should ordinarily be made directly from the supplier through an approved Purchase Order and Purchase Invoice. An employee advance may fund approved operational needs. Reimbursement shall be used when the employee has actually paid personally and the expense is eligible. The selected route shall reflect the real transaction and shall not create a duplicate payment to a supplier or employee.
 
-5.2 The portal's default vendor payment threshold is INR 5,000. Above the saved threshold, reimbursement requires a recorded reason to depart from the preferred vendor route, except for an identified emergency. This amount is an internal routing rule, not a legal procurement threshold. Accounts shall arrange any necessary correction before submission if a Home form does not expose the required reason field.
+5.2 Employees may submit eligible Expense Claims of any positive amount. The claim enters receipt review and then follows the applicable approval and project budget controls.
 
 **Proposed quotation rule.** For planned purchases above INR 25,000, obtain three comparable quotations where practical. Record the basis of selection, including quality, availability and total cost. Sole source, specialist, time critical and donor nominated purchases require a written justification and approval at the applicable spending level. Donor conditions may require a stricter process. Consider the total requirement when applying thresholds.
 
@@ -97,7 +97,7 @@ The Board shall approve this policy, the delegation of financial authority, annu
 
 5.4 Purchase Invoices shall follow the approved Purchase Order chain required by the portal. The native accounting route shall be used by authorised Accounts staff when the required vendor or historical transaction is not available in Home. A limitation in the Home interface shall not justify disguising a supplier transaction as an employee expense.
 
-5.5 Emergency expenses shall identify the event date, business need and reason prior purchasing procedures could not be followed. Receipt review, authority limits, classification and settlement requirements still apply. **Proposed deadline:** submit within one working day and obtain a spending decision within two working days. These are operating deadlines; the current code mainly gives emergency guidance and does not enforce a complete overdue escalation process.
+5.5 Emergency expenses shall identify the event date, business need and reason prior purchasing procedures could not be followed. Use the claim description to record this information in Home. Receipt review, authority limits, classification and settlement requirements still apply. **Proposed deadline:** submit within one working day and obtain a spending decision within two working days.
 
 5.6 Private expenditure, duplicate claims, unsupported personal benefits and purchases outside the Foundation's objects shall not be reimbursed. Conflicts of interest and purchases involving a director, employee or their related party shall be disclosed before approval. Accounts and the Company Secretary shall obtain any statutory approvals in addition to the internal spending decision.
 

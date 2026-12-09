@@ -12,8 +12,9 @@
 					<template v-else><strong>You’re clear.</strong> {{ clearHint }}</template>
 				</p>
 			</div>
-			<div v-if="payload.allowed && (waitingCount || logWork)" class="home-hero__actions">
+			<div v-if="payload.allowed && (waitingCount || logWork || payload.flags?.can_file_expense_claim_for_others)" class="home-hero__actions">
 				<RouterLink v-if="waitingCount" to="/todos" class="hero-btn hero-btn--accent">Review what’s waiting<Icon name="arrow-right" size="sm" /></RouterLink>
+				<RouterLink v-if="payload.flags?.can_file_expense_claim_for_others" :to="{ path: '/expense-claim', query: { for: 'another-employee' } }" class="hero-btn hero-btn--ghost"><Icon name="receipt" size="sm" />File a claim for another employee</RouterLink>
 				<a v-if="logWork" :href="logWork.route" class="hero-btn hero-btn--ghost"><Icon name="clock" size="sm" />Log today’s work</a>
 			</div>
 		</div>
@@ -60,6 +61,7 @@
 								<RouterLink to="/invoice-generator" class="proj-icon" aria-label="Prepare an invoice" data-tip="Prepare an invoice"><Icon name="invoice" size="sm" /></RouterLink>
 								<RouterLink v-if="project.can_place_purchase_order !== false" :to="{ path: '/vendor-purchases', query: { new: '1', project: project.name } }" class="proj-icon" aria-label="Place purchase order" data-tip="Place purchase order"><Icon name="vendor" size="sm" /></RouterLink>
 								<button v-else type="button" class="proj-icon" disabled aria-label="Place purchase order" data-tip="Your approval grade cannot raise purchase orders"><Icon name="vendor" size="sm" /></button>
+								<RouterLink v-if="purchaseLinks[project.name]" :to="purchaseLinks[project.name]" class="proj-icon" aria-label="View purchase orders" data-tip="View purchase orders"><Icon name="document-history" size="sm" /></RouterLink>
 							</div>
 						</div>
 					</article>
@@ -141,7 +143,7 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { homePayload, loadHomePayload } from "../lib/home";
-import { buildRecordKinds, homeFocus } from "../lib/workspaceNavigation";
+import { buildRecordKinds, homeFocus, projectPurchaseLinks } from "../lib/workspaceNavigation";
 import ActionGrid from "../components/ActionGrid.vue";
 import Avatar from "../components/Avatar.vue";
 import Icon from "../components/Icon.vue";
@@ -154,6 +156,9 @@ const showAllProjects = ref(false);
 const payload = computed(() => homePayload.value);
 const focus = computed(() => homeFocus(payload.value));
 const showProjects = computed(() => Boolean(payload.value?.flags?.show_member_projects));
+const purchaseLinks = computed(() => Object.fromEntries((payload.value?.member_projects || []).map((project) =>
+	[project.name, projectPurchaseLinks(payload.value, project.name)[0]?.to],
+)));
 const hasShortcuts = computed(() => Boolean(focus.value.roleActions.length || focus.value.projectActions.length || focus.value.personalActions.length));
 
 const projects = computed(() => payload.value?.member_projects || []);
@@ -374,7 +379,7 @@ onMounted(async () => {
 .proj__track > span { display: block; height: 100%; border-radius: inherit; background: var(--tone); transition: width 600ms var(--ease-out); }
 
 /* One row of actions: the common one labelled, the other three as icon buttons. */
-.proj__actions { margin-top: 0.875rem; display: flex; align-items: center; gap: 0.5rem; }
+.proj__actions { margin-top: 0.875rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 /* Quiet by default: a tinted button in the project's colour, solid only on hover. */
 .proj-primary { display: inline-flex; min-height: 2.375rem; align-items: center; gap: 0.5rem; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--tone) 22%, var(--line)); background: var(--tone-soft); padding: 0.375rem 0.875rem; font-size: 0.8125rem; font-weight: 600; color: var(--tone); transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease, transform 100ms ease; }
 .proj-primary:hover, .proj-primary:focus-visible { border-color: var(--tone); background: var(--tone); color: #fff; }

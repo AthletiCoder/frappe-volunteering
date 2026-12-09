@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { loginViaAPI } from "../../helpers/auth";
 import { PERSONAS } from "../../helpers/personas";
+import { withdrawTestExpenseClaim } from "../../helpers/portal-regression";
 
 const API = "volunteering.volunteering.expense_claim_portal.";
 
@@ -105,18 +106,14 @@ test.describe("Employee expense portal @ui @expense-portal", () => {
     await expect(
       page.getByRole("heading", { name: "Expense item 2", exact: true }),
     ).toBeVisible();
-    await page
-      .getByRole("article")
-      .last()
-      .getByRole("button", { name: "Remove", exact: true })
-      .click();
+    await page.getByRole("article", { name: "Invoice 1", exact: true })
+      .getByRole("button", { name: "Remove expense item 2", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "Expense item 2", exact: true }),
     ).toHaveCount(0);
-    await page.getByLabel("This was an emergency expense").check();
     await expect(
       page.getByLabel("Emergency date *", { exact: true }),
-    ).toBeVisible();
+    ).toHaveCount(0);
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
       path: "test-results/expense-portal/employee-form.png",
@@ -235,7 +232,7 @@ test.describe("Employee expense portal @ui @expense-portal", () => {
     ).toBeVisible();
   });
 
-  test("browser submission attaches the item receipt and enters receipt review", async ({
+  test("a large claim enters receipt review with the item receipt and no emergency checkbox", async ({
     page,
   }) => {
     test.skip(
@@ -260,6 +257,7 @@ test.describe("Employee expense portal @ui @expense-portal", () => {
     await expect(
       page.getByLabel("Purpose of this claim *", { exact: true }),
     ).toHaveCount(0);
+    await expect(page.getByRole("checkbox", { name: /emergency expense/i })).toHaveCount(0);
     await page
       .getByLabel("Supplier / payee", { exact: true })
       .fill("Local demo supplier");
@@ -269,7 +267,7 @@ test.describe("Employee expense portal @ui @expense-portal", () => {
     await page
       .getByLabel("Description and business purpose *", { exact: true })
       .fill("Fictional local test purchase, no real payment");
-    await page.getByLabel(/^Amount \(/).fill("1");
+    await page.getByLabel(/^Amount \(/).fill("12500");
     await page.getByLabel("Receipt evidence *", { exact: true }).setInputFiles({
       name: "local-demo-receipt.png",
       mimeType: "image/png",
@@ -296,26 +294,30 @@ test.describe("Employee expense portal @ui @expense-portal", () => {
         .filter({ hasText: /^HR-EXP-/ })
         .textContent()
     )?.trim();
-    expect(claimName).toBeTruthy();
-    await page.getByRole("link", { name: "Track this claim" }).click();
-    await expect(page).toHaveURL(
-      new RegExp(`/volunteering/expense-claims\\?claim=${claimName}$`),
-    );
-    await expect(
-      page.getByRole("heading", { name: claimName!, exact: true }),
-    ).toBeVisible();
-    await expect(
-      page.getByText("Receipt review", { exact: true }).first(),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: "View attached receipt" }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "Status history" }),
-    ).toBeVisible();
-    await page.screenshot({
-      path: "test-results/expense-portal/submitted-claim.png",
-      fullPage: true,
-    });
+    if (!claimName) throw new Error("Missing claim number after submission.");
+    try {
+      await page.getByRole("link", { name: "Track this claim" }).click();
+      await expect(page).toHaveURL(
+        new RegExp(`/volunteering/expense-claims\\?claim=${claimName}$`),
+      );
+      await expect(
+        page.getByRole("heading", { name: claimName, exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByText("Receipt review", { exact: true }).first(),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("link", { name: "View attached receipt" }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "Status history" }),
+      ).toBeVisible();
+      await page.screenshot({
+        path: "test-results/expense-portal/submitted-claim.png",
+        fullPage: true,
+      });
+    } finally {
+      await withdrawTestExpenseClaim(page, claimName);
+    }
   });
 });

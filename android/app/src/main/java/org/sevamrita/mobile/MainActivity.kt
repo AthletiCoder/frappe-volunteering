@@ -754,6 +754,7 @@ private fun nativeErpRoute(route: String) = route.startsWith("/volunteering/") &
 private fun HomeScreen(state: PortalState, model: PortalViewModel) {
     val home = state.home
     val projects = home.items("member_projects")
+    val purchaseView = projectPurchaseViews(home).firstOrNull()?.first
     val waiting = home.items("waiting").filter { nativeErpRoute(it.text("route")) }
     val drafts = home.items("resume").filter { nativeErpRoute(it.text("route")) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -786,6 +787,9 @@ private fun HomeScreen(state: PortalState, model: PortalViewModel) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SmallAction("Prepare invoice", Modifier.weight(1f)) { model.open(Page.INVOICE) }
                     if (project.optBoolean("can_place_purchase_order")) SmallAction("Purchase order", Modifier.weight(1f)) { model.openPurchases("requests", project = id) }
+                }
+                if (purchaseView != null) SmallAction("View purchase orders", Modifier.fillMaxWidth()) {
+                    model.openPurchases(purchaseView, projectScope = id)
                 }
             }
         }

@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Vadiraj Tirtha Das and contributors
 # For license information, please see license.txt
 
-"""Spend path guards: vendor preference, cash limit, emergency, invoice-split warnings."""
+"""Spend path guards for cash payments, purchases and invoice-split warnings."""
 
 import frappe
 from frappe import _
@@ -12,47 +12,14 @@ from volunteering.volunteering.doctype.volunteering_accounting_settings.voluntee
 	get_accounting_settings,
 )
 
-SPEND_GUIDE_URL = "/help/accounts/how-to-spend"
-
-
 def validate_spend_controls(doc, method=None):
 	if doc.doctype == "Expense Claim":
-		_warn_prefer_vendor_payment(doc)
 		_warn_invoice_split(doc)
-		_validate_emergency(doc)
 	elif doc.doctype == "Purchase Order":
 		_validate_emergency(doc)
 		_warn_invoice_split(doc)
 	elif doc.doctype == "Payment Entry":
 		_validate_cash_payment(doc)
-
-
-def _warn_prefer_vendor_payment(doc):
-	settings = get_accounting_settings()
-	threshold = flt(settings.get("vendor_payment_threshold") or 5000)
-	amount = get_document_amount(doc)
-	if amount <= threshold:
-		return
-
-	if doc.get("is_emergency"):
-		return
-
-	reason = (doc.get("vendor_override_reason") or "").strip()
-	message = _(
-		"Amount {0} is above the vendor payment threshold ({1}). "
-		"Prefer a <a href='/volunteering/vendor-purchases?new=1'>Purchase Order</a> / vendor payment. "
-		"To continue as reimbursement, enter a Vendor Payment Override Reason. "
-		'<a href="{2}" target="_blank">How to spend</a>'
-	).format(
-		frappe.format_value(amount, "Currency"),
-		frappe.format_value(threshold, "Currency"),
-		SPEND_GUIDE_URL,
-	)
-
-	if doc.workflow_state not in (None, "", "Draft", "Rejected") and not reason:
-		frappe.throw(message, title=_("Prefer Vendor Payment"))
-
-	frappe.msgprint(message, indicator="orange", title=_("Prefer Vendor Payment"))
 
 
 def _warn_invoice_split(doc):

@@ -80,7 +80,7 @@ test('personal detail has no approval, bill or payment actions even for an Accou
 	await page.goto('/volunteering/vendor-purchases?order=PO-MINE');
 	await expect(page.getByRole('heading', { name: 'PO-MINE', exact: true })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Edit order', exact: true })).toBeVisible();
-	for (const label of ['Approve purchase order', 'Record supplier bill', 'Record supplier advance', 'Record bill payment'])
+	for (const label of ['Approve purchase order', 'Authorise supplier bill', 'Record supplier advance', 'Record bill payment'])
 		await expect(page.getByRole('button', { name: label, exact: true })).toHaveCount(0);
 	expect(calls.find(call => call.name === 'get_purchase')?.payload).toEqual({ name: 'PO-MINE', view: 'requests' });
 });
@@ -89,7 +89,7 @@ test('approval detail only reviews the request and returns to the pending queue 
 	const calls = await mockPages(page);
 	await page.goto('/volunteering/purchase-approvals?order=PO-REVIEW');
 	await expect(page.getByRole('heading', { name: 'PO-REVIEW', exact: true })).toBeVisible();
-	for (const label of ['Edit order', 'Record goods received', 'Record supplier bill', 'Record supplier advance'])
+	for (const label of ['Edit order', 'Record goods received', 'Authorise supplier bill', 'Record supplier advance'])
 		await expect(page.getByRole('button', { name: label, exact: true })).toHaveCount(0);
 	await page.getByLabel('Review notes').fill('Quotation and quantity checked.');
 	await page.getByRole('button', { name: 'Approve purchase order', exact: true }).click();
@@ -104,7 +104,7 @@ test('Accounts detail processes approved purchases without requester or approval
 	await page.goto('/volunteering/purchase-accounts?order=PO-FINANCE');
 	await expect(page.getByRole('heading', { name: 'PO-FINANCE', exact: true })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Record supplier advance', exact: true })).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Record supplier bill', exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Authorise supplier bill', exact: true })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Edit order', exact: true })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Approve purchase order', exact: true })).toHaveCount(0);
 	expect(calls.find(call => call.name === 'get_purchase')?.payload.view).toBe('accounts');

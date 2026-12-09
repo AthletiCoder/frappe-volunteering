@@ -6,12 +6,20 @@ from frappe.tests import UnitTestCase
 
 from volunteering.volunteering.budget_service import (
 	BUDGET_TRACKED_DOCTYPES,
+	_is_approving,
 	get_allocated_budget,
 	get_document_amount,
 )
 
 
 class UnitTestBudgetService(UnitTestCase):
+	def test_claim_without_a_manager_decision_gets_strict_budget_checks_at_posting(self):
+		previous = frappe._dict(workflow_state="Pending Accounts Classification", pending_approver=None)
+		doc = frappe._dict(doctype="Expense Claim", workflow_state="Approved", get_doc_before_save=lambda: previous)
+		self.assertTrue(_is_approving(doc))
+		previous.pending_approver = "manager@example.com"
+		self.assertFalse(_is_approving(doc))
+
 	def test_budget_tracked_doctypes_are_claims_and_orders(self):
 		self.assertEqual(BUDGET_TRACKED_DOCTYPES, ("Expense Claim", "Purchase Order"))
 		self.assertNotIn("Employee Advance", BUDGET_TRACKED_DOCTYPES)

@@ -8,9 +8,17 @@
   "designation",
   "max_approve_amount",
   "max_expense_claim_amount",
+  "allow_delegated_claim_approval",
   "max_advance_amount"
  ],
  "fields": [
+  {
+   "default": "0",
+   "description": "Allow an assigned approver from this grade to approve an Expense Claim they filed for someone else, within their limit.",
+   "fieldname": "allow_delegated_claim_approval",
+   "fieldtype": "Check",
+   "label": "Approve claims filed for others"
+  },
   {
    "description": "Employee Grade (seniority band) these limits apply to.",
    "fieldname": "designation",
@@ -50,7 +58,7 @@
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-08-13 12:00:00",
+ "modified": "2026-12-02 00:00:00",
  "modified_by": "Administrator",
  "module": "Volunteering",
  "name": "Designation Approval Limit",

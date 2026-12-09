@@ -4,12 +4,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -19,7 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -50,8 +47,6 @@ fun CombinedClaimScreen(state: PortalState, model: PortalViewModel) {
     var description by remember(form) { mutableStateOf("") }
     var amount by remember(form) { mutableStateOf("") }
     var receipt by remember(form) { mutableStateOf<Evidence?>(null) }
-    var emergency by remember(form) { mutableStateOf(false) }
-    var emergencyReason by remember(form) { mutableStateOf("") }
     var error by remember(form) { mutableStateOf("") }
     val accounts = state.data.items("value")
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -79,10 +74,6 @@ fun CombinedClaimScreen(state: PortalState, model: PortalViewModel) {
             SelectField("Expense break-up *", category, accounts.map { it.text("value") to it.display("label") }) { category = it }
             OutlinedTextField(description, { description = it }, label = { Text("Description and business purpose *") }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(amount, { amount = it }, label = { Text("Amount (INR) *") }, modifier = Modifier.fillMaxWidth())
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(emergency, { emergency = it }); Text("This was an emergency expense")
-            }
-            if (emergency) OutlinedTextField(emergencyReason, { emergencyReason = it }, label = { Text("Why was prior approval unavailable? *") }, modifier = Modifier.fillMaxWidth())
         } }
         item { SectionCard {
             Text("Invoice for this expense", fontWeight = FontWeight.Bold)
@@ -107,7 +98,6 @@ fun CombinedClaimScreen(state: PortalState, model: PortalViewModel) {
                     description.isBlank() -> "Describe the expense and business purpose."
                     value == null || !value.isFinite() || value <= 0 -> "Enter a positive amount."
                     runCatching { LocalDate.parse(date) > LocalDate.now() }.getOrDefault(true) -> "Choose a valid invoice date, not in the future."
-                    emergency && emergencyReason.isBlank() -> "Explain the emergency."
                     invoicePath.isBlank() -> "Choose whether to attach or generate an invoice."
                     invoicePath == "EXISTING" && receipt == null -> "Attach the invoice."
                     source == "MANAGER_ADVANCE" && value > (form.optJSONObject("manager_advance")?.optDouble("maximum_available") ?: 0.0) -> "The manager's advance does not cover this expense."
@@ -121,8 +111,6 @@ fun CombinedClaimScreen(state: PortalState, model: PortalViewModel) {
                         .put("receipt_content", receipt!!.base64)
                     val claim = JSONObject().put("project", project).put("reimbursement_source", source)
                         .put("employee_advance", if (source == "OWN_ADVANCE") advance else "")
-                        .put("is_emergency", emergency).put("emergency_date", if (emergency) date else "")
-                        .put("emergency_reason", if (emergency) emergencyReason.trim() else "")
                         .put("expenses", JSONArray().put(item))
                     if (invoicePath == "EXISTING") model.submitClaim(claim)
                     else model.openCombinedInvoice(claim)

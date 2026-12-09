@@ -176,6 +176,7 @@ override_doctype_class = {
 # Permission Query Conditions
 # This restricts which records appear in List View/Search
 permission_query_conditions = {
+	"Supplier Payment Request": "volunteering.volunteering.purchase_followups.permission_query",
 	"Collaboration Space": "volunteering.volunteering.collaboration.space_query",
 	"Collaboration Entry": "volunteering.volunteering.collaboration.entry_query",
 	"Collaboration Item": "volunteering.volunteering.collaboration.item_query",
@@ -199,6 +200,7 @@ permission_query_conditions = {
 
 # Override "Has Permission" logic for specific row-level updates
 has_permission = {
+	"Supplier Payment Request": "volunteering.volunteering.purchase_followups.has_permission",
 	"Collaboration Space": "volunteering.volunteering.collaboration.has_permission",
 	"Collaboration Entry": "volunteering.volunteering.collaboration.has_permission",
 	"Collaboration Item": "volunteering.volunteering.collaboration.has_permission",
@@ -275,7 +277,6 @@ doc_events = {
 			"volunteering.volunteering.receipt_review.validate_verified_receipts",
 			"volunteering.volunteering.budget_service.validate_budget_on_save",
 			"volunteering.volunteering.spend_controls.validate_spend_controls",
-			"volunteering.volunteering.reimbursement_controls.validate_reimbursement_cap",
 			"volunteering.volunteering.manager_float_service.validate_manager_float_expense_claim",
 		],
 		# Approve sets docstatus=1 and calls submit() (skips before_save) — re-check budget here.
@@ -312,6 +313,10 @@ doc_events = {
 		],
 	},
 	"Purchase Order": {
+		"validate": [
+			"volunteering.volunteering.purchase_supplier.validate_pending_supplier",
+			"volunteering.volunteering.purchase_followups.validate_review_flag",
+		],
 		"before_save": [
 			"volunteering.volunteering.project_workspace.validate_project_claim_access",
 			"volunteering.volunteering.accounting_controls.validate_project_required",
