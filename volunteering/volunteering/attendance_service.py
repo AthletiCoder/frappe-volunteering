@@ -5,6 +5,7 @@ from hrms.hr.doctype.attendance.attendance import mark_attendance
 from hrms.hr.utils import get_holidays_for_employee
 
 from volunteering.volunteering.doctype.daily_work_log.daily_work_log import get_daily_work_log_settings
+from volunteering.volunteering.hr_policy import has_doctype
 from volunteering.volunteering.leave_setup import WEEKLY_OFF_DAY
 
 PRESENT_HOURS_THRESHOLD = 6.0
@@ -367,7 +368,7 @@ def get_submitted_work_log_hours(employee, attendance_date):
 
 
 def has_approved_wfh_request(employee, attendance_date):
-	if frappe.db.exists("DocType", "Staff Time Request") and frappe.db.exists("Staff Time Request", {
+	if has_doctype("Staff Time Request") and frappe.db.exists("Staff Time Request", {
 		"employee": employee, "request_type": "WFH", "status": "Approved", "from_date": ["<=", attendance_date], "to_date": [">=", attendance_date]}):
 		return True
 	return frappe.db.exists(
@@ -388,7 +389,7 @@ def has_approved_wfh_request_for_employee(employee, attendance_date):
 
 
 def has_approved_regularization(employee, attendance_date):
-	if not frappe.db.exists("DocType", "Attendance Regularization Request"):
+	if not has_doctype("Attendance Regularization Request"):
 		return False
 	if frappe.db.exists(
 		"Attendance Regularization Request",

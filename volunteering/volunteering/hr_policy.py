@@ -131,23 +131,49 @@ def clean_policy(raw):
 	return values
 
 
+def _request_cache():
+	"""Lookups reused within one transaction; dropped on commit or rollback.
+
+	A month calendar asks for the policy of every day, so uncached doctype checks
+	and settings reads ran hundreds of times per request.
+	"""
+	cache = getattr(frappe.local, "sf_hr_lookups", None)
+	if cache is None:
+		cache = frappe.local.sf_hr_lookups = {}
+		frappe.db.after_commit.add(_clear_policy_cache)
+		frappe.db.after_rollback.add(_clear_policy_cache)
+	return cache
+
+
+def has_doctype(name):
+	cache = _request_cache()
+	key = ("doctype", name)
+	if key not in cache:
+		cache[key] = bool(frappe.db.exists("DocType", name))
+	return cache[key]
+
+
 def legacy_policy():
-	values = {**DEFAULTS, "weekly_off_day": 2, "carry_forward_days": 0,
-		"leave_year_start_month": 4, "extended_notice_days": 0, "attendance_based_payroll": 0, "_legacy": True}
-	if frappe.db.exists("DocType", "Daily Work Log Settings"):
-		settings = frappe.get_single("Daily Work Log Settings")
-		values["work_log_days"] = cint(settings.backdate_limit_days if settings.backdate_limit_days is not None else 2)
-		values["full_day_hours"] = flt(settings.present_hours_threshold or 6)
-	return values
+	cache = _request_cache()
+	if "legacy" not in cache:
+		values = {**DEFAULTS, "weekly_off_day": 2, "carry_forward_days": 0,
+			"leave_year_start_month": 4, "extended_notice_days": 0, "attendance_based_payroll": 0, "_legacy": True}
+		if has_doctype("Daily Work Log Settings"):
+			settings = frappe.get_single("Daily Work Log Settings")
+			values["work_log_days"] = cint(settings.backdate_limit_days if settings.backdate_limit_days is not None else 2)
+			values["full_day_hours"] = flt(settings.present_hours_threshold or 6)
+		cache["legacy"] = values
+	return dict(cache["legacy"])
 
 
 def _clear_policy_cache():
 	frappe.local.sf_hr_policies = None
+	frappe.local.sf_hr_lookups = None
 
 
 def policy_on(day=None, revision=None):
 	day = getdate(day or nowdate())
-	if frappe.db.exists("DocType", "HR Policy Revision"):
+	if has_doctype("HR Policy Revision"):
 		rows = getattr(frappe.local, "sf_hr_policies", None)
 		if rows is None:
 			rows = frappe.get_all("HR Policy Revision", fields=["name", "effective_from", "settings"], order_by="effective_from desc, creation desc", limit_page_length=0)
@@ -202,7 +228,7 @@ def audit_exception(doc, method=None):
 
 
 def ensure_policy_defaults():
-	if not frappe.db.exists("DocType", "HR Policy Revision"): return
+	if not has_doctype("HR Policy Revision"): return
 	if not frappe.db.count("HR Policy Revision"):
 		_create_revision(DEFAULTS, min(getdate(nowdate()), date(2026, 11, 30)), "Initial team policy: calendar-year leave, Sunday off and HR-authorised exceptions.")
 	ensure_december_charter()
