@@ -39,7 +39,7 @@
 					<RouterLink to="/projects?view=approved" class="link-arrow">Open all projects<Icon name="arrow-right" size="sm" /></RouterLink>
 				</div>
 				<div v-if="projects.length" class="project-grid">
-					<article v-for="project in visibleProjects" :key="project.name" class="proj" :class="toneClass(project.name)">
+					<article v-for="project in visibleProjects" :key="project.name" class="proj">
 						<div class="flex items-start gap-3">
 							<span class="proj__mono" aria-hidden="true">{{ monogram(project.project_name) }}</span>
 							<div class="min-w-0 flex-1">
@@ -48,11 +48,10 @@
 									<span class="tabular-nums">{{ project.name }}</span>
 									<span aria-hidden="true">·</span>
 									<span class="proj__status"><span class="h-1.5 w-1.5 rounded-full bg-current"></span>{{ project.status }}</span>
-									<template v-if="project.starts_on && timeline(project).label"><span aria-hidden="true">·</span><span>{{ timeline(project).label }}</span></template>
+									<template v-if="project.starts_on && timeline(project).label"><span aria-hidden="true">·</span><span class="inline-flex items-center gap-1.5" :title="`${projectDate(project.starts_on)} – ${project.ends_on ? projectDate(project.ends_on) : 'no end date'}`"><svg v-if="project.ends_on" class="proj__ring" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" pathLength="100" /><circle cx="8" cy="8" r="6" pathLength="100" :stroke-dasharray="`${timeline(project).percent} 100`" /></svg>{{ timeline(project).label }}</span></template>
 								</p>
 							</div>
 						</div>
-						<div v-if="project.starts_on" class="proj__track" role="img" :aria-label="`${projectDate(project.starts_on)} to ${project.ends_on ? projectDate(project.ends_on) : 'no end date'}`" :title="`${projectDate(project.starts_on)} – ${project.ends_on ? projectDate(project.ends_on) : 'no end date'}`"><span :style="{ width: `${timeline(project).percent}%` }"></span></div>
 						<div class="proj__actions">
 							<RouterLink v-if="project.can_submit_expense" :to="{ path: '/expense-claim', query: { project: project.name } }" class="proj-primary"><Icon name="receipt" size="sm" />Submit an expense</RouterLink>
 							<span v-else class="proj-note">Expense claims open once the project has an approved expense category.</span>
@@ -169,13 +168,6 @@ const syncPhone = (event) => { isPhone.value = event.matches; };
 const projectCap = computed(() => (isPhone.value ? 2 : HOME_PROJECT_CAP));
 const visibleProjects = computed(() => (showAllProjects.value ? projects.value : projects.value.slice(0, projectCap.value)));
 const hiddenProjects = computed(() => Math.max(0, projects.value.length - projectCap.value));
-// A stable accent per project so cards are easy to tell apart at a glance.
-const TONES = ["proj--navy", "proj--teal", "proj--plum", "proj--amber", "proj--rose"];
-function toneClass(key) {
-	let hash = 0;
-	for (const char of String(key || "")) hash = (hash * 31 + char.codePointAt(0)) >>> 0;
-	return TONES[hash % TONES.length];
-}
 function monogram(name) {
 	const words = String(name || "").replace(/[^\p{L}\p{N}\s]/gu, " ").trim().split(/\s+/).filter(Boolean);
 	return (words.slice(0, 2).map((word) => word[0]).join("") || "•").toUpperCase();
@@ -361,22 +353,22 @@ onMounted(async () => {
 		radial-gradient(120% 90% at 100% 0%, var(--tone-soft), transparent 55%),
 		var(--surface);
 	padding: 1.125rem 1rem 1rem;
-	box-shadow: inset 0 3px 0 var(--tone), var(--shadow-soft);
+	box-shadow: var(--shadow-soft);
 	transition: box-shadow var(--dur) ease, border-color var(--dur-fast) ease, transform var(--dur) var(--ease-out);
 }
 @media (min-width: 640px) { .proj { padding: 1.25rem 1.25rem 1.125rem; } }
-.proj:hover { border-color: color-mix(in srgb, var(--tone) 30%, var(--line)); box-shadow: inset 0 3px 0 var(--tone), var(--shadow-lift); transform: translateY(-1px); }
+.proj:hover { border-color: color-mix(in srgb, var(--tone) 30%, var(--line)); box-shadow: var(--shadow-lift); transform: translateY(-1px); }
 @media (prefers-reduced-motion: reduce) { .proj:hover { transform: none; } }
-.proj--teal { --tone: #0f766e; --tone-soft: #e3f3f0; }
-.proj--plum { --tone: #7c3a8c; --tone-soft: #f4e9f6; }
-.proj--amber { --tone: #b45f06; --tone-soft: #fdf1df; }
-.proj--rose { --tone: #be3455; --tone-soft: #fbe9ed; }
 .proj__mono { display: inline-flex; width: 2.75rem; height: 2.75rem; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 12px; background: var(--tone); font-family: theme("fontFamily.display"); font-size: 0.9375rem; font-weight: 600; letter-spacing: 0.02em; color: #fff; box-shadow: 0 6px 14px -8px var(--tone); }
 .proj__title { background-image: linear-gradient(var(--tone), var(--tone)); background-size: 0 2px; background-position: 0 100%; background-repeat: no-repeat; transition: background-size var(--dur) var(--ease-out); }
 .proj__title:hover { background-size: 100% 2px; }
 .proj__status { display: inline-flex; align-items: center; gap: 0.25rem; font-weight: 600; color: var(--ok); }
-.proj__track { margin-top: 0.75rem; height: 4px; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--tone) 12%, var(--soft)); }
-.proj__track > span { display: block; height: 100%; border-radius: inherit; background: var(--tone); transition: width 600ms var(--ease-out); }
+
+/* Time through the project as a small ring beside "days left". */
+.proj__ring { width: 0.875rem; height: 0.875rem; flex-shrink: 0; transform: rotate(-90deg); }
+.proj__ring circle { fill: none; stroke-width: 2.5; }
+.proj__ring circle:first-child { stroke: var(--navy-100); }
+.proj__ring circle:last-child { stroke: var(--navy-600); stroke-linecap: round; }
 
 /* One row of actions: the common one labelled, the other three as icon buttons. */
 .proj__actions { margin-top: 0.875rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
