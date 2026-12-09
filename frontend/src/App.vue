@@ -44,7 +44,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
-import { RouterLink, RouterView, useRoute } from "vue-router";
+import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 import { homePayload, loadHomePayload, startHomePoll, stopHomePoll } from "./lib/home";
 import { buildNewActions, buildRecordKinds, buildSidebarItems } from "./lib/workspaceNavigation";
 import { call } from "./lib/frappe";
@@ -55,6 +55,38 @@ import PortalSidebar from "./components/PortalSidebar.vue";
 import NewSheet from "./components/NewSheet.vue";
 
 const route = useRoute();
+const router = useRouter();
+
+// Portal links are plain <a href> so they work in new tabs and stay readable.
+// Moving to a different screen inside the portal swaps the view in place
+// instead of reloading the page. Links to the same screen keep the full
+// navigation they always had, so screens that share a component never see
+// stale state.
+function inAppTarget(href) {
+	let url;
+	try { url = new URL(href, window.location.href); } catch { return null; }
+	if (url.origin !== window.location.origin || !url.pathname.startsWith("/volunteering/")) return null;
+	const to = url.pathname.slice("/volunteering".length) + url.search + url.hash;
+	const target = router.resolve(to);
+	const next = target.matched.at(-1)?.components?.default;
+	const current = route.matched.at(-1)?.components?.default;
+	if (!next || !current || next === current) return null;
+	return to;
+}
+function navigate(href) {
+	const to = inAppTarget(href);
+	if (to) router.push(to);
+	else window.location.assign(href);
+}
+function onLinkClick(event) {
+	if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+	const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+	if (!link || (link.target && link.target !== "_self") || link.hasAttribute("download")) return;
+	const to = inAppTarget(link.getAttribute("href"));
+	if (!to) return;
+	event.preventDefault();
+	router.push(to);
+}
 const drawerOpen = ref(false);
 const searchOpen = ref(false);
 const searchQuery = ref("");
@@ -114,7 +146,7 @@ function moveActive(step) {
 }
 function openActive() {
 	const item = searchResults.value[activeIndex.value];
-	if (item) window.location.assign(item.route);
+	if (item) { searchOpen.value = false; navigate(item.route); }
 }
 async function openSearch() {
 	searchQuery.value = "";
@@ -156,11 +188,12 @@ watch(() => route.path, () => {
 });
 watch(() => route.fullPath, () => { drawerOpen.value = false; searchOpen.value = false; newOpen.value = false; });
 onMounted(() => {
-	if (!homePayload.value) loadHomePayload().catch(() => {});
+	if (!homePayload.value) loadHomePayload({ shared: true }).catch(() => {});
 	startHomePoll();
 	window.addEventListener("keydown", onKeydown);
+	document.addEventListener("click", onLinkClick);
 });
-onUnmounted(() => { stopHomePoll(); window.removeEventListener("keydown", onKeydown); });
+onUnmounted(() => { stopHomePoll(); window.removeEventListener("keydown", onKeydown); document.removeEventListener("click", onLinkClick); });
 </script>
 
 <style scoped>

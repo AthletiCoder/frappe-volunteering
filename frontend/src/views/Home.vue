@@ -233,7 +233,7 @@ const hasRequests = computed(() => Boolean(requestRows.value.length || resumeIte
 onUnmounted(() => phone?.removeEventListener?.("change", syncPhone));
 onMounted(async () => {
 	phone?.addEventListener?.("change", syncPhone);
-	try { await loadHomePayload(); }
+	try { await loadHomePayload({ shared: true }); }
 	catch (err) { error.value = err.message || String(err); }
 });
 </script>

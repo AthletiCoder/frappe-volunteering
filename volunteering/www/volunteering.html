@@ -1,46 +1,50 @@
-{% extends "templates/web.html" %}
-
-{% block title %}Sevamrita{% endblock %}
-
-{# SPA has its own chrome — hide Frappe website navbar/footer (logo toggle was confusing). #}
-{% block navbar %}{% endblock %}
-{% block footer %}{% endblock %}
-
-{% block head_include %}
-<link rel="icon" type="image/png" sizes="32x32" href="/assets/volunteering/brand/icon-32.png">
-<link rel="apple-touch-icon" href="/assets/volunteering/brand/icon-180.png">
-<meta name="theme-color" content="#ffffff">
-<script>
-	(function () {
-		try {
-			document.documentElement.classList.remove("dark");
-			document.documentElement.style.colorScheme = "light";
-			localStorage.setItem("volunteering.theme", "light");
-		} catch (e) {}
-	})();
-</script>
-{% if has_spa_build %}
-<link rel="stylesheet" href="/assets/volunteering/frontend/assets/{{ spa_entry_css }}">
-{% endif %}
-{% endblock %}
-
-{% block page_content %}
-<div id="app"></div>
-<script>
-	window.csrf_token = "{{ csrf_token }}";
-	if (!window.frappe) window.frappe = {};
-</script>
-{% if has_spa_build %}
-<script type="module" crossorigin src="/assets/volunteering/frontend/assets/{{ spa_entry_js }}"></script>
-{% else %}
-<div class="page-card" style="max-width: 32rem; margin: 4rem auto; text-align: center;">
-	<h2>Frontend not built</h2>
-	<p class="text-muted">
-		Budget Health and Advance Portal need the Vue SPA build.
-		From the app folder run <code>yarn install && yarn build</code> in <code>frontend/</code>,
-		then clear cache.
-	</p>
-	<p><a href="/volunteering/home">Back to Home</a></p>
-</div>
-{% endif %}
-{% endblock %}
+<!DOCTYPE html>
+{#
+	The portal is a self-contained Vue app. It is served as its own lean document
+	instead of extending Frappe's website template, which would load the website
+	JS bundle (~1.5 MB), its stylesheets and icon sprites that the app never uses.
+	The "</body>" below also stops Frappe from wrapping this page in that template.
+#}
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+	<title>Sevamrita</title>
+	<link rel="icon" type="image/png" sizes="32x32" href="/assets/volunteering/brand/icon-32.png">
+	<link rel="apple-touch-icon" href="/assets/volunteering/brand/icon-180.png">
+	<meta name="theme-color" content="#ffffff">
+	<meta name="color-scheme" content="light">
+	<script>
+		(function () {
+			try {
+				document.documentElement.classList.remove("dark");
+				document.documentElement.style.colorScheme = "light";
+				localStorage.setItem("volunteering.theme", "light");
+			} catch (e) {}
+		})();
+		window.csrf_token = "{{ csrf_token }}";
+		window.frappe = window.frappe || {};
+	</script>
+	{% if has_spa_build %}
+	<link rel="modulepreload" href="/assets/volunteering/frontend/assets/{{ spa_entry_js }}">
+	<link rel="stylesheet" href="/assets/volunteering/frontend/assets/{{ spa_entry_css }}">
+	{% endif %}
+	{# Site-wide script from Website Settings (analytics and the like), if any. #}
+	<script src="/website_script.js" defer></script>
+</head>
+<body data-path="{{ path | e }}">
+	<div id="app"></div>
+	{% if has_spa_build %}
+	<script type="module" crossorigin src="/assets/volunteering/frontend/assets/{{ spa_entry_js }}"></script>
+	{% else %}
+	<div style="max-width: 32rem; margin: 4rem auto; padding: 0 1rem; text-align: center; font-family: system-ui, sans-serif;">
+		<h2>Frontend not built</h2>
+		<p>
+			The portal needs the Vue SPA build. From the app folder run
+			<code>yarn install &amp;&amp; yarn build</code> in <code>frontend/</code>, then clear cache.
+		</p>
+		<p><a href="/volunteering/home">Back to Home</a></p>
+	</div>
+	{% endif %}
+</body>
+</html>

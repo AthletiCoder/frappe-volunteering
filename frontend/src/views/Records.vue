@@ -50,7 +50,7 @@ const loading = computed(() => !homePayload.value);
 const kinds = computed(() => buildRecordKinds(homePayload.value));
 const waiting = computed(() => Number(homePayload.value?.waiting_count || 0));
 onMounted(() => {
-	if (!homePayload.value) loadHomePayload().catch(() => {});
+	if (!homePayload.value) loadHomePayload({ shared: true }).catch(() => {});
 });
 </script>
 
