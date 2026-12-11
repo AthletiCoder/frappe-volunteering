@@ -176,7 +176,7 @@ def get_home_payload():
 			"projects": _project_actions(flags),
 			"accounts": _accounts_actions(user),
 			"organisation": _organisation_actions(),
-			"hr_management": _hr_management_actions(roles) if flags["show_hr_management"] else [],
+			"hr_management": _hr_management_actions(roles, flags["show_hr_management"]),
 			"system_management": (_system_management_actions() if flags["show_system_management"] else []),
 			"purchasing": _purchasing_actions(user, employee),
 			"collaboration": ([{"id": "chat", "label": _("Chat & workspaces"),
@@ -273,7 +273,11 @@ def _member_project_cards(user, employee):
 	return sorted(cards, key=lambda card: card["project_name"].casefold())
 
 
-def _hr_management_actions(roles):
+def _hr_management_actions(roles, show_employees=True):
+	from volunteering.volunteering.hr_policy import is_policy_manager
+	from volunteering.volunteering.hr_resources import is_payroll_manager
+	from volunteering.volunteering.people_management import can_manage_employee_settings
+
 	actions = [
 		{
 			"id": "manage_employees",
@@ -281,9 +285,21 @@ def _hr_management_actions(roles):
 			"hint": _("Add employees and maintain reporting, grade and employment details."),
 			"route": "/volunteering/hr-management",
 		}
-	]
-	from volunteering.volunteering.hr_policy import is_policy_manager
-	if is_policy_manager(): actions.append({"id": "hr_policy", "label": _("HR policy and leave balances"), "hint": _("Publish dated rules and authorise reasoned adjustments."), "route": "/volunteering/time-leave?view=policy"})
+	] if show_employees else []
+	if can_manage_employee_settings():
+		actions.append({
+			"id": "employee_settings",
+			"label": _("Employee settings"),
+			"hint": _("Manage departments, designations, grades and employment types."),
+			"route": "/volunteering/hr-management/employee-settings",
+		})
+	if is_payroll_manager():
+		actions.append({
+			"id": "payroll", "label": _("Payroll"),
+			"hint": _("Manage payroll profiles, preview calculations and map deductions to ledgers."),
+			"route": "/volunteering/hr-management/payroll",
+		})
+	if show_employees and is_policy_manager(): actions.append({"id": "hr_policy", "label": _("HR policy and leave balances"), "hint": _("Publish dated rules and authorise reasoned adjustments."), "route": "/volunteering/time-leave?view=policy"})
 	if "HR Manager" in roles:
 		actions.append(_expense_claim_limits_action())
 	return actions

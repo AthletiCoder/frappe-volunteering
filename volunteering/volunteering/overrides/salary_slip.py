@@ -47,11 +47,13 @@ class SevamritaSalarySlip(SalarySlip):
         from volunteering.volunteering.hr_resources import payroll_profile_on,deduction_values
         profile=payroll_profile_on(self.employee,self.end_date)
         if not profile:return
-        if not profile.get('pf_enrolled') and not profile.get('pt_applicable'):
-            self.sf_employer_pf=0;return
+        self.sf_payroll_policy = policy.get('_revision')
+        calculate_pf = policy.get('pf_enabled', 1) and profile.get('pf_enrolled')
+        calculate_pt = policy.get('pt_enabled', 1) and profile.get('pt_applicable')
+        if not (calculate_pf or calculate_pt):return
         basic_component=profile.get('basic_component') or 'Basic'
         basic=next((flt(row.amount) for row in self.earnings if row.salary_component==basic_component),None)
-        if profile.get('pf_enrolled') and basic is None:frappe.throw(_('Choose the Basic salary component in this employee payroll profile before calculating PF.'))
+        if calculate_pf and basic is None:frappe.throw(_('Choose the Basic salary component in this employee payroll profile before calculating PF.'))
         values=deduction_values(basic or 0,flt(self.gross_pay),frappe.db.get_value('Employee',self.employee,'gender'),getdate(self.end_date).month,profile,policy)
         names={'employee_pf':'SF Employee PF','professional_tax':'SF Professional Tax'}
         for key,name in names.items():
@@ -74,4 +76,4 @@ class SevamritaSalarySlip(SalarySlip):
             if contribution:contribution.amount=values['employer_pf'];contribution.default_amount=values['employer_pf']
             else:self.append('employer_contributions',{'salary_component':'SF Employer PF','amount':values['employer_pf'],'default_amount':values['employer_pf'],'depends_on_payment_days':0})
         elif contribution:contribution.amount=0;contribution.default_amount=0
-        self.sf_employer_pf=values['employer_pf'];self.sf_payroll_policy=policy.get('_revision')
+        self.sf_employer_pf=values['employer_pf']

@@ -10,6 +10,10 @@ class DailyWorkLog(Document):
 	def autoname(self):
 		self.name = f"{self.employee}-{getdate(self.date)}"
 
+	def onload(self):
+		if self.docstatus == 1 and self.status == "Submitted":
+			self.set_onload("can_review", can_review_work_log(self))
+
 	def validate(self):
 		self.set_total_hours()
 		self.validate_items()
@@ -152,11 +156,16 @@ class DailyWorkLog(Document):
 
 	@frappe.whitelist()
 	def mark_as_reviewed(self, manager_remarks=None):
+		self.flags.for_update = True
+		self.reload()
 		if self.docstatus != 1:
 			frappe.throw(_("Only submitted logs can be marked as Reviewed."))
 
 		if not can_review_work_log(self):
-			frappe.throw(_("Only a manager or HR user can mark this log as Reviewed."), frappe.PermissionError)
+			frappe.throw(_("A different authorised reviewer must review this work log."), frappe.PermissionError)
+
+		if self.status == "Reviewed":
+			return self.name
 
 		# status has no allow_on_submit; write directly and leave an audit trail
 		updates = {"status": "Reviewed"}

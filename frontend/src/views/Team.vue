@@ -41,7 +41,7 @@
 							>
 						</div>
 						<p class="text-sm text-muted mt-1">
-							{{ person.designation || "No designation" }}
+							{{ [person.designation, ...(person.additional_designations || [])].filter(Boolean).join(" · ") || "No designation" }}
 							<span v-if="person.grade"> · {{ person.grade }}</span>
 							<span v-if="person.department"> · {{ person.department }}</span>
 						</p>

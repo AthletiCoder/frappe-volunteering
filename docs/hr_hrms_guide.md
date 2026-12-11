@@ -36,8 +36,8 @@ Or open the Wiki app UI: `/wiki` → space **Sevamrita Wiki**.
 ## Team charter effective 1 December 2026
 
 The Home website at `/volunteering/time-leave` and the native SF Tasks
-**Time and leave** screen share the same request, review and People centre APIs.
-Employees see their own requests and payslips. Direct managers see their team's
+**Time and leave** screen share the same request and review APIs. In Home,
+employees find submitted salary slips under **Profile → My payslips**. Direct managers see their team's
 requests. HR Managers and System Managers can publish dated policy revisions,
 adjust balances and record reasoned exceptions; they cannot approve their own
 leave. Accounts Managers can also maintain payroll profiles and ledger mappings.
@@ -66,7 +66,7 @@ Paternity is five working days within three months of childbirth. The HR
 verification action records the reviewer and explanation; it does not infer
 statutory eligibility from an employee name or designation.
 
-### HR setup in People centre
+### HR setup in Home
 
 1. **Holidays:** publish the twelve fixed holidays and designated optional dates
    for each calendar year. Employees can reserve at most two optional days,
@@ -80,13 +80,18 @@ statutory eligibility from an employee name or designation.
    expectations. The employee reporting form updates actual Employee records,
    checks reporting cycles and requires an audit reason. Editing a name in the
    published guide does not silently change an Employee record.
-3. **HR policy & balances:** publish effective-dated numeric rules and make
+3. **Time and leave → HR policy & balances** lets HR publish effective-dated leave and work-log rules and make
    reasoned balance/attendance exceptions. Existing April–March leave allocations
    require explicit HR adoption into the calendar-year policy; the portal does
    not silently replace their balances.
-4. **Payroll:** explicitly enrol each employee for PF and/or Professional Tax,
-   choose the Basic salary component, enter effective monthly values and record
-   exemptions. Configure PF and PT liability ledgers before submitting salaries.
+4. **HR management → Payroll** lets HR and Accounts Managers explicitly enrol employees for PF and/or Professional Tax,
+   select the Basic salary component, enter monthly Basic pay and record
+   exemptions. Home uses Basic as gross for new profile revisions and shows estimated
+   take-home after selected deductions. Configure PF and PT liability ledgers before submitting salaries.
+   HR and System Managers can publish dated changes to payroll rules from the same page.
+   Company-wide switches can pause automatic PF and Professional Tax independently.
+   Pausing PF covers both employee deductions and employer contributions. Individual
+   payroll profiles retain their settings when either company switch is off.
    Profile revisions and submitted salaries protect historical payroll.
 
 The preview uses the configured monthly values; actual Salary Slips continue to

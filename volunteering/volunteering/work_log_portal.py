@@ -367,7 +367,7 @@ def review_work_log(name, expected_modified, remarks=""):
 	access = _access()
 	doc = _load(name, access, lock=True)
 	if not can_review_work_log(doc):
-		frappe.throw(_("Only the reporting manager or HR can review this log."), frappe.PermissionError)
+		frappe.throw(_("A different authorised reviewer must review this work log."), frappe.PermissionError)
 	if doc.status == "Reviewed":
 		return get_work_log(name=doc.name)
 	_check_version(doc, expected_modified)

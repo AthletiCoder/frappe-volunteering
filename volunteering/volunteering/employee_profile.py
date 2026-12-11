@@ -3,6 +3,8 @@
 import frappe
 from frappe import _
 
+from volunteering.volunteering.employee_designations import additional_designations_by_employee
+
 # Never serialize the Employee document wholesale: it also holds payroll,
 # identity documents, banking and administrative fields.
 PROFILE_FIELDS = (
@@ -49,6 +51,7 @@ def get_my_profile():
 	stored = frappe.db.get_value("Employee", {"user_id": user}, fields, as_dict=True)
 	employee = {field: stored.get(field) for field in fields} if stored else None
 	if employee:
+		employee["additional_designations"] = additional_designations_by_employee([employee["name"]]).get(employee["name"], [])
 		manager = employee.get("reports_to")
 		employee["reporting_manager_name"] = (
 			frappe.db.get_value("Employee", manager, "employee_name") if manager else None
@@ -58,3 +61,26 @@ def get_my_profile():
 			frappe.db.get_value("User", approver, "full_name") if approver else None
 		)
 	return {"account": account, "employee": employee}
+
+
+@frappe.whitelist(methods=["POST"])
+def get_my_payroll():
+	"""Return submitted slips and payroll information for the signed-in employee."""
+	from volunteering.volunteering.hr_policy import PAYROLL_POLICY_FIELDS, policy_on
+	from volunteering.volunteering.hr_resources import submitted_salary_slips
+
+	user = frappe.session.user
+	if not user or user == "Guest":
+		frappe.throw(_("Log in to view your payslips."), frappe.PermissionError)
+	employee = frappe.db.get_value("Employee", {"user_id": user}, "name")
+	if not employee:
+		return None
+	policy = policy_on()
+	if not policy["charter_enabled"]:
+		policy = policy_on("2026-12-01")
+	return {
+		"slips": submitted_salary_slips(employee),
+		"rules": {key: policy[key] for key in PAYROLL_POLICY_FIELDS},
+		"enrolment": frappe.db.get_value("HR Payroll Profile", {"employee": employee},
+			["effective_from", "pf_enrolled", "pt_applicable", "pt_exempt"], as_dict=True),
+	}

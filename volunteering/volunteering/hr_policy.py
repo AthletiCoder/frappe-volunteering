@@ -9,6 +9,12 @@ from frappe import _
 from frappe.utils import add_days, add_months, cint, cstr, flt, getdate, nowdate, now_datetime
 
 MANAGER_ROLES = {"HR Manager", "System Manager"}
+PAYROLL_DEDUCTION_SWITCHES = frozenset({"pf_enabled", "pt_enabled"})
+PAYROLL_POLICY_FIELDS = frozenset({
+	"attendance_based_payroll", "calendar_day_payroll", "pf_employee_rate", "pf_employer_rate",
+	"pf_wage_ceiling", "pt_male_lower", "pt_male_upper", "pt_female_exempt",
+	"pt_middle_rate", "pt_regular_rate", "pt_february_rate",
+}) | PAYROLL_DEDUCTION_SWITCHES
 DEFAULTS = {
 	"weekly_off_day": 6, "swap_off_day": 5, "swap_notice_weekday": 3,
 	"work_log_days": 2, "full_day_hours": 6, "comp_hours": 6,
@@ -23,6 +29,7 @@ DEFAULTS = {
 	"medical_certificate_days": 2, "medical_notice_days": 0,
 	"maternity_weeks": 26, "paternity_days": 5, "paternity_window_months": 3,
 	"optional_holidays": 2, "charter_enabled": 0,
+	"pf_enabled": 1, "pt_enabled": 1,
 	"pf_employee_rate": 12, "pf_employer_rate": 12, "pf_wage_ceiling": 25000,
 	"pt_male_lower": 7500, "pt_male_upper": 10000, "pt_female_exempt": 25000,
 	"pt_middle_rate": 175, "pt_regular_rate": 200, "pt_february_rate": 300,
@@ -43,6 +50,7 @@ LABELS = {
 	"medical_certificate_days": "Medical certificate required after consecutive days", "medical_notice_days": "Days allowed to inform manager of sudden illness",
 	"maternity_weeks": "Maternity entitlement (weeks)", "paternity_days": "Paternity entitlement (working days)", "paternity_window_months": "Paternity leave window after childbirth (months)",
 	"optional_holidays": "Optional holidays per year", "charter_enabled": "Enable December 2026 team charter",
+	"pf_enabled": "Enable automatic Provident Fund", "pt_enabled": "Enable automatic Professional Tax",
 	"pf_employee_rate": "Employee PF rate (%)", "pf_employer_rate": "Employer PF rate (%)", "pf_wage_ceiling": "Company PF wage ceiling (INR)",
 	"pt_male_lower": "Maharashtra PT lower salary threshold", "pt_male_upper": "Maharashtra PT upper salary threshold", "pt_female_exempt": "Maharashtra PT female exemption threshold",
 	"pt_middle_rate": "PT middle band (INR)", "pt_regular_rate": "PT monthly upper band (INR)", "pt_february_rate": "PT February upper band (INR)",
@@ -114,6 +122,7 @@ def clean_policy(raw):
 		"pf_employee_rate": (0, 100), "pf_employer_rate": (0, 100), "pf_wage_ceiling": (0, 1000000),
 		"pt_male_lower": (0, 1000000), "pt_male_upper": (0, 1000000), "pt_female_exempt": (0, 1000000),
 		"pt_middle_rate": (0, 100000), "pt_regular_rate": (0, 100000), "pt_february_rate": (0, 100000)})
+	limits.update(dict.fromkeys(PAYROLL_DEDUCTION_SWITCHES, (0, 1)))
 	for key, (minimum, maximum) in limits.items():
 		try: number = float(values[key])
 		except (ValueError, TypeError): frappe.throw(_("Enter a number for {0}.").format(LABELS[key]))
@@ -237,9 +246,9 @@ def get_hr_policy_workspace():
 
 
 @frappe.whitelist(methods=["POST"])
-def publish_hr_policy(values, effective_from, reason, expected_revision=None, expected_publication_revision=None):
+def publish_hr_policy(values, effective_from, reason, expected_revision=None, expected_publication_revision=None, section=None):
 	require_policy_manager()
-	values = clean_policy(frappe.parse_json(values)); reason = reason_text(reason)
+	changes = frappe.parse_json(values); reason = reason_text(reason)
 	effective_from = getdate(effective_from)
 	if effective_from < getdate(nowdate()):
 		frappe.throw(_("Publish policy for today or a future date. Correct historical records through a reasoned HR exception."))
@@ -249,7 +258,17 @@ def publish_hr_policy(values, effective_from, reason, expected_revision=None, ex
 		frappe.throw(_("A policy revision was published while you were editing. Refresh before publishing."))
 	if cstr(expected_revision) != cstr(policy_on().get("_revision")):
 		frappe.throw(_("The active policy changed. Refresh before publishing."))
-	if any(values[key] != policy_on(effective_from)[key] for key in ("weekly_off_day", "swap_off_day", "leave_year_start_month")):
+	scheduled = policy_on(effective_from)
+	if section:
+		sections = {"payroll": PAYROLL_POLICY_FIELDS, "time_leave": DEFAULTS.keys() - PAYROLL_POLICY_FIELDS}
+		if section not in sections or not isinstance(changes, dict) or set(changes) - sections[section]:
+			frappe.throw(_("Unsupported fields for this HR policy section."))
+		changes = {**{key: scheduled[key] for key in DEFAULTS}, **changes}
+	elif isinstance(changes, dict):
+		# Older clients can publish a full policy without company deduction switches.
+		changes = {**{key: scheduled[key] for key in PAYROLL_DEDUCTION_SWITCHES}, **changes}
+	values = clean_policy(changes)
+	if any(values[key] != scheduled[key] for key in ("weekly_off_day", "swap_off_day", "leave_year_start_month")):
 		if frappe.db.exists("Leave Application", {"status": ["in", ["Open", "Approved"]], "docstatus": ["<", 2], "to_date": [">=", effective_from]}):
 			frappe.throw(_("Resolve open or approved future leave before changing the working week or leave year. This protects already agreed leave counts."))
 	_create_revision(values, effective_from, reason)

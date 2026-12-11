@@ -37,6 +37,12 @@ class IntegrationTestTeamCharter(IntegrationTestCase):
   frappe.set_user(self.staff)
   raw={'type':type,'from_date':str(self.today+timedelta(days=18)),'reason':'Detailed team charter regression request'};raw.update(more)
   return portal.submit_time_request(raw,uuid.uuid4().hex)
+ def next_paternity_workday(self):
+  from volunteering.volunteering.employee_calendars import holiday_on
+  day = self.today + timedelta(days=2)
+  while holiday_on(self.emp, day):
+   day += timedelta(days=1)
+  return str(day)
  def test_december_revision_is_dated_and_seeded_only_once(self):
   for p in self.patches:p.stop()
   frappe.local.sf_hr_policies=None
@@ -89,7 +95,7 @@ class IntegrationTestTeamCharter(IntegrationTestCase):
   self.assertEqual(result['status'],'Approved')
  def test_paternity_uses_separate_balance_and_hr_verification(self):
   event=self.today-timedelta(days=2)
-  row=self.request('Paternity Leave',from_date=str(self.today+timedelta(days=2)),childbirth_date=str(event))
+  row=self.request('Paternity Leave',from_date=self.next_paternity_workday(),childbirth_date=str(event))
   self.assertTrue(frappe.db.exists('Leave Allocation',{'employee':self.emp,'leave_type':'Paternity Leave','new_leaves_allocated':5}))
   frappe.set_user(self.manager)
   with self.assertRaises(frappe.ValidationError):portal.decide_time_request('Leave Application',row['name'],'approve',row['modified'])
@@ -107,7 +113,7 @@ class IntegrationTestTeamCharter(IntegrationTestCase):
  def test_parental_type_matches_verified_employee_details(self):
   with self.assertRaises(frappe.ValidationError):self.request('Maternity Leave',childbirth_date=str(self.today))
  def test_parental_leave_does_not_inherit_medical_requirements(self):
-  row=self.request('Paternity Leave',category='Medical',from_date=str(self.today+timedelta(days=2)),childbirth_date=str(self.today))
+  row=self.request('Paternity Leave',category='Medical',from_date=self.next_paternity_workday(),childbirth_date=str(self.today))
   self.assertEqual(frappe.db.get_value('Leave Application',row['name'],'leave_category'),'Normal')
  def test_hr_with_own_employee_restriction_can_verify_parental_leave(self):
   from frappe.core.doctype.user_permission.user_permission import get_user_permissions
@@ -115,7 +121,7 @@ class IntegrationTestTeamCharter(IntegrationTestCase):
   if not frappe.db.exists('User Permission',{'user':self.hr,'allow':'Employee','for_value':hr_employee}):
    frappe.get_doc({'doctype':'User Permission','user':self.hr,'allow':'Employee','for_value':hr_employee,'apply_to_all_doctypes':1}).insert(ignore_permissions=True)
   frappe.clear_cache(user=self.hr)
-  row=self.request('Paternity Leave',from_date=str(self.today+timedelta(days=2)),childbirth_date=str(self.today))
+  row=self.request('Paternity Leave',from_date=self.next_paternity_workday(),childbirth_date=str(self.today))
   frappe.set_user(self.hr)
   original=get_user_permissions(self.hr)
   self.assertFalse(frappe.has_permission('Employee','read',self.emp))
@@ -160,6 +166,25 @@ class IntegrationTestTeamCharter(IntegrationTestCase):
   frappe.set_user(self.staff)
   with self.assertRaises(frappe.PermissionError):resources.save_holiday({'holiday_date':str(self.today),'holiday_name':'X','kind':'Fixed'},'Unauthorised calendar change')
   with self.assertRaises(frappe.PermissionError):resources.get_payroll_profile(self.emp)
+  with self.assertRaises(frappe.PermissionError):resources.get_payroll_workspace()
+
+ def test_employee_profile_returns_only_own_submitted_salary_slips(self):
+  from volunteering.volunteering.employee_profile import get_my_payroll
+
+  own, draft, other = (uuid.uuid4().hex for _ in range(3))
+  try:
+   for name, employee, status in ((own, self.emp, 1), (draft, self.emp, 0), (other, self.manager_emp, 1)):
+    # Seed records directly to check visibility independently of payroll posting.
+    frappe.get_doc({
+     'doctype': 'Salary Slip', 'name': name, 'employee': employee, 'docstatus': status,
+     'start_date': self.today, 'end_date': self.today, 'net_pay': 20000,
+    }).db_insert()
+   frappe.set_user(self.staff)
+   slips = frappe.call(get_my_payroll, employee=self.manager_emp)['slips']
+   self.assertEqual([row.name for row in slips], [own])
+   self.assertEqual(slips[0].net_pay, 20000)
+  finally:
+   frappe.db.delete('Salary Slip', {'name': ['in', [own, draft, other]]})
  def test_new_holiday_cannot_recalculate_an_existing_leave(self):
   day=self.today+timedelta(days=23)
   while day.weekday()==6:day+=timedelta(days=1)
@@ -187,6 +212,21 @@ class IntegrationTestTeamCharter(IntegrationTestCase):
   self.assertEqual(resources.deduction_values(30000,40000,'Male',1,profile,self.rules)['employee_pf'],3000)
   self.assertEqual(resources.deduction_values(10000,25000,'Female',1,profile,self.rules)['professional_tax'],0)
   self.assertEqual(resources.deduction_values(5000,9000,'Male',1,profile,self.rules)['professional_tax'],175)
+ def test_company_switches_pause_automatic_deductions_independently(self):
+  frappe.set_user(self.hr)
+  resources.save_payroll_profile({
+   'employee': self.emp, 'effective_from': str(self.today.replace(day=1)), 'monthly_basic': 31000,
+   'payroll_state': 'Maharashtra', 'pf_enrolled': 1, 'pt_applicable': 1,
+  }, 'Set up PF and Professional Tax for the test employee')
+  for pf_enabled, pt_enabled in ((0, 1), (1, 0), (0, 0), (1, 1)):
+   with self.subTest(pf_enabled=pf_enabled, pt_enabled=pt_enabled):
+    self.rules.update(pf_enabled=pf_enabled, pt_enabled=pt_enabled)
+    result = resources.preview_payroll(self.emp, f'{self.today.year}-12')
+    self.assertEqual(result['employee_pf'], 3000 * pf_enabled)
+    self.assertEqual(result['employer_pf'], 3000 * pf_enabled)
+    self.assertEqual(result['professional_tax'], 200 * pt_enabled)
+    self.assertEqual(result['net_before_other_deductions'], 31000 - 3000 * pf_enabled - 200 * pt_enabled)
+    self.assertEqual((result['pf_enabled'], result['pt_enabled']), (bool(pf_enabled), bool(pt_enabled)))
  def test_payroll_profile_preview_uses_calendar_days_and_keeps_history(self):
   frappe.set_user(self.hr)
   raw={'employee':self.emp,'effective_from':str(self.today.replace(day=1)),'monthly_basic':20000,'monthly_gross':31000,'pf_enrolled':1,'pt_applicable':1,'payroll_state':'Maharashtra','basic_component':''}
@@ -195,6 +235,23 @@ class IntegrationTestTeamCharter(IntegrationTestCase):
   preview=resources.preview_payroll(self.emp,f'{self.today.year}-12',1)
   self.assertEqual(preview['calendar_days'],31);self.assertEqual(preview['salary_reduction'],1000)
   self.assertEqual(preview['employer_pf'],round(20000*30/31*.12))
+ def test_basic_only_profile_derives_gross_and_preserves_previous_revisions(self):
+  frappe.set_user(self.hr)
+  year = self.today.year
+  details = {
+   'employee': self.emp, 'effective_from': f'{year}-12-01', 'monthly_basic': 25000,
+   'payroll_state': 'Maharashtra', 'pf_enrolled': 1, 'pt_applicable': 1,
+  }
+  old = resources.save_payroll_profile({**details, 'monthly_gross': 48000}, 'Saved prior profile with other earnings')
+  details.update(effective_from=f'{year + 1}-01-01', monthly_basic=31000)
+  new = resources.save_payroll_profile(details, 'Saved Basic-only profile for the next payroll period', old['profile']['modified'])
+  self.assertEqual(new['profile']['monthly_gross'], 31000)
+  self.assertEqual(resources.preview_payroll(self.emp, f'{year}-12')['gross_after_absence'], 48000)
+  preview = resources.preview_payroll(self.emp, f'{year + 1}-01')
+  self.assertEqual(preview['gross_after_absence'], 31000)
+  self.assertEqual(preview['employee_pf'], 3000)
+  self.assertEqual(preview['professional_tax'], 200)
+  self.assertEqual(preview['net_before_other_deductions'], 27800)
  def test_handbook_revision_is_permissioned_and_reporting_cycles_rejected(self):
   frappe.set_user(self.hr)
   raw=dict(resources.DEFAULT_CHARTER);raw['positions']=[{'id':'a','name':'A','manager_id':'b'},{'id':'b','name':'B','manager_id':'a'}]
@@ -230,6 +287,17 @@ class IntegrationTestTeamCharter(IntegrationTestCase):
   # Recalculating cannot duplicate contributions or retain unenrolled ones.
   with patch('volunteering.volunteering.overrides.salary_slip.policy_on',return_value=self.rules),patch.object(resources,'payroll_profile_on',return_value=profile):slip.apply_regional_deductions()
   self.assertEqual(len(slip.deductions),2);self.assertEqual(len(slip.employer_contributions),1)
+  # A company-wide pause also removes deductions on recalculation of an existing draft.
+  slip.set('earnings', [])
+  with patch('volunteering.volunteering.overrides.salary_slip.policy_on', return_value={**self.rules, 'pf_enabled': 0, 'pt_enabled': 0}), patch.object(resources, 'payroll_profile_on', return_value=profile):
+   slip.apply_regional_deductions()
+  self.assertEqual(len(slip.deductions), 0)
+  self.assertEqual(len(slip.employer_contributions), 0)
+  self.assertEqual(slip.sf_employer_pf, 0)
+  self.assertEqual(slip.sf_payroll_policy, self.rules['_revision'])
+  with patch('volunteering.volunteering.overrides.salary_slip.policy_on', return_value={**self.rules, 'pf_enabled': 0}), patch.object(resources, 'payroll_profile_on', return_value=profile):
+   slip.apply_regional_deductions()
+  self.assertEqual([(row.salary_component, row.amount) for row in slip.deductions], [('SF Professional Tax', 200)])
   with patch('volunteering.volunteering.overrides.salary_slip.policy_on',return_value=self.rules),patch.object(resources,'payroll_profile_on',return_value={'pf_enrolled':0,'pt_applicable':0}):slip.apply_regional_deductions()
   self.assertEqual(len(slip.deductions),0);self.assertEqual(len(slip.employer_contributions),0);self.assertEqual(slip.sf_employer_pf,0)
  def test_optional_quota_reservation_cannot_exceed_two(self):

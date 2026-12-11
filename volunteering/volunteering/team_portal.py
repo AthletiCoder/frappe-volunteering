@@ -12,6 +12,7 @@ from volunteering.volunteering.advance_freeze import (
 	freeze_status,
 )
 from volunteering.volunteering.employee_advance_controls import advance_residual_amount
+from volunteering.volunteering.employee_designations import additional_designations_by_employee
 from volunteering.volunteering.home_cutover import home_project_filter
 
 
@@ -21,10 +22,11 @@ def get_team_dashboard():
 	reports = direct_reports(manager)
 	if not reports:
 		frappe.throw(_("You do not currently have any active direct reports."), frappe.PermissionError)
+	additional = additional_designations_by_employee(row.name for row in reports)
 	return {
 		"manager_employee": manager,
 		"as_of": nowdate(),
-		"team": [_employee_summary(row) for row in reports],
+		"team": [{**_employee_summary(row), "additional_designations": additional.get(row.name, [])} for row in reports],
 	}
 
 

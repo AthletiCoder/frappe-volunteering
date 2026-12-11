@@ -131,6 +131,26 @@ class IntegrationTestWorkLogPortal(IntegrationTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			review_work_log(log["name"], log["modified"])
 
+	def test_hr_cannot_review_own_submitted_log(self):
+		log = save_work_log(self.details(), submit=1)["log"]
+		frappe.set_user("Administrator")
+		staff_user = frappe.get_doc("User", self.staff)
+		staff_user.add_roles("HR User")
+		try:
+			frappe.set_user(self.staff)
+			self.assertFalse(get_work_log(name=log["name"])["log"]["can_review"])
+			with self.assertRaises(frappe.PermissionError):
+				review_work_log(log["name"], log["modified"])
+			doc = frappe.get_doc("Daily Work Log", log["name"])
+			doc.onload()
+			self.assertFalse(doc.get_onload("can_review"))
+			with self.assertRaises(frappe.PermissionError):
+				doc.mark_as_reviewed()
+			self.assertEqual(doc.reload().status, "Submitted")
+		finally:
+			frappe.set_user("Administrator")
+			staff_user.reload().remove_roles("HR User")
+
 	def test_hr_without_employee_can_review_but_cannot_create(self):
 		log = save_work_log(self.details(), submit=1)["log"]
 		frappe.set_user(self.hr)

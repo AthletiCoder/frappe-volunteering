@@ -102,6 +102,10 @@ def can_edit_work_log(doc, user):
 
 def can_review_work_log(doc):
 	user = frappe.session.user
+	employee = frappe.db.get_value("Employee", doc.employee, ["user_id", "reports_to"], as_dict=True)
+	if not employee or employee.user_id == user:
+		return False
+
 	if user == "Administrator":
 		return True
 
@@ -113,4 +117,4 @@ def can_review_work_log(doc):
 	if not manager_employee:
 		return False
 
-	return frappe.db.get_value("Employee", doc.employee, "reports_to") == manager_employee
+	return employee.reports_to == manager_employee

@@ -10,12 +10,16 @@ workflows instead of serialising the very large User and Employee documents.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable
 
 import frappe
 from frappe import _
 from frappe.permissions import AUTOMATIC_ROLES
-from frappe.utils import cint, cstr, getdate, validate_email_address
+from frappe.utils import cint, cstr, getdate, now_datetime, validate_email_address
+
+from volunteering.volunteering.employee_designations import ADDITIONAL_DESIGNATIONS_FIELD, additional_designations_by_employee
+from volunteering.volunteering.employment_type import UNPAID_EMPLOYMENT_TYPE, is_unpaid_employment_type
 
 SEVAMRITA_COMPANY = "Sevamrita Foundation"
 HR_ROLES = frozenset({"HR Manager", "HR User"})
@@ -23,11 +27,22 @@ SYSTEM_ROLE = "System Manager"
 STANDARD_USERS = frozenset({"Administrator", "Guest"})
 EMPLOYEE_STATUSES = frozenset({"Active", "Inactive", "Suspended", "Left"})
 USER_TYPES = frozenset({"System User", "Website User"})
+EMPLOYEE_OPTION_TYPES = {
+	"departments": ("Department", "department_name", "department"),
+	"designations": ("Designation", "designation_name", "designation"),
+	"grades": ("Employee Grade", "name", "grade"),
+	"employment_types": ("Employment Type", "employee_type_name", "employment_type"),
+}
 
 
 def can_manage_employees(user=None):
 	user = user or frappe.session.user
 	return user == "Administrator" or bool(HR_ROLES.intersection(frappe.get_roles(user)))
+
+
+def can_manage_employee_settings(user=None):
+	user = user or frappe.session.user
+	return user == "Administrator" or "HR Manager" in frappe.get_roles(user)
 
 
 def can_manage_users(user=None):
@@ -107,6 +122,7 @@ def _employee_fields():
 
 def _employee_row(row):
 	result = {field: row.get(field) for field in _employee_fields()}
+	result["additional_designations"] = [item.designation for item in row.get(ADDITIONAL_DESIGNATIONS_FIELD) or []]
 	manager = result.get("reports_to")
 	result["reporting_manager_name"] = (
 		frappe.db.get_value("Employee", manager, "employee_name") if manager else ""
@@ -138,6 +154,7 @@ def _employee_options():
 		"genders": _names("Gender"),
 		"departments": _names("Department", {"company": company}) if company else _names("Department"),
 		"designations": _names("Designation"),
+		"supports_additional_designations": frappe.get_meta("Employee").has_field(ADDITIONAL_DESIGNATIONS_FIELD),
 		"grades": _names("Employee Grade"),
 		"employment_types": _names("Employment Type"),
 		"reporting_managers": employees,
@@ -163,17 +180,27 @@ def get_hr_management_workspace():
 		"date_of_joining",
 		"modified",
 	]
-	if frappe.get_meta("Employee").has_field("grade"):
-		fields.append("grade")
+	meta = frappe.get_meta("Employee")
+	fields.extend(field for field in ("grade", "employment_type") if meta.has_field(field))
+	employees = frappe.get_all(
+		"Employee",
+		filters={"company": company} if company else {},
+		fields=fields,
+		order_by="employee_name, name",
+		limit=1000,
+	)
+	additional = additional_designations_by_employee(row.name for row in employees)
 	return {
 		"can_manage": True,
-		"employees": frappe.get_all(
-			"Employee",
-			filters={"company": company} if company else {},
-			fields=fields,
-			order_by="employee_name, name",
-			limit=1000,
-		),
+		"can_manage_employee_settings": can_manage_employee_settings(),
+		"employees": [
+			{
+				**employee,
+				"is_unpaid": is_unpaid_employment_type(employee.get("employment_type")),
+				"additional_designations": additional.get(employee.name, []),
+			}
+			for employee in employees
+		],
 		"options": _employee_options(),
 	}
 
@@ -226,6 +253,16 @@ def _employee_values(details):
 			frappe.throw(_("Choose an existing non-standard User account."))
 	if frappe.get_meta("Employee").has_field("grade"):
 		values["grade"] = _text(raw.get("grade"), 140, _("Grade"))
+	if "additional_designations" in raw:
+		titles = raw["additional_designations"]
+		if not isinstance(titles, list) or any(not isinstance(title, str) for title in titles):
+			frappe.throw(_("Choose additional designations from the list."))
+		if frappe.get_meta("Employee").has_field(ADDITIONAL_DESIGNATIONS_FIELD):
+			values[ADDITIONAL_DESIGNATIONS_FIELD] = [
+				{"designation": _text(title, 140, _("Designation"), required=True)} for title in titles
+			]
+		elif titles:
+			frappe.throw(_("Additional designations are unavailable until the site is updated."))
 	return values
 
 
@@ -256,6 +293,127 @@ def save_managed_employee(details, name=None, expected_modified=None):
 	doc.flags.ignore_permissions = True
 	doc.save()
 	return {"employee": _employee_row(doc), "workspace": get_hr_management_workspace()}
+
+
+def _require_employee_settings_manager():
+	if not can_manage_employee_settings():
+		frappe.throw(_("Only an HR Manager or Administrator can manage employee settings."), frappe.PermissionError)
+
+
+def _employee_option_protection(doctype, row, label):
+	from volunteering.volunteering.accounting_setup import DEFAULT_DESIGNATIONS, DEFAULT_GRADES, DEPARTMENT_NAMES
+
+	if doctype == "Department":
+		return label in DEPARTMENT_NAMES or (cint(row.is_group) and not row.parent_department)
+	if doctype == "Designation":
+		return label in DEFAULT_DESIGNATIONS
+	if doctype == "Employee Grade":
+		return label in DEFAULT_GRADES
+	return label == UNPAID_EMPLOYMENT_TYPE
+
+
+def _employee_option_rows(kind, company):
+	doctype, label_field, employee_field = EMPLOYEE_OPTION_TYPES[kind]
+	fields = ["name", "modified"]
+	if label_field != "name":
+		fields.append(label_field)
+	filters = {}
+	if doctype == "Department":
+		fields.extend(("is_group", "parent_department"))
+		filters["company"] = company
+	employees = frappe.get_all("Employee", fields=["name", employee_field])
+	additional = additional_designations_by_employee(row.name for row in employees) if doctype == "Designation" else {}
+	counts = Counter()
+	for row in employees:
+		counts.update({row.get(employee_field), *additional.get(row.name, [])})
+	return [
+		{
+			"name": row.name,
+			"label": row.get(label_field),
+			"modified": str(row.modified),
+			"employee_count": counts[row.name],
+			"built_in": bool(_employee_option_protection(doctype, row, row.get(label_field))),
+			"is_unpaid": doctype == "Employment Type" and is_unpaid_employment_type(row.name),
+		}
+		for row in frappe.get_all(doctype, filters=filters, fields=fields, order_by=label_field)
+	]
+
+
+@frappe.whitelist(methods=["POST"])
+def get_employee_settings():
+	_require_employee_settings_manager()
+	company = _company()
+	return {kind: _employee_option_rows(kind, company) for kind in EMPLOYEE_OPTION_TYPES}
+
+
+def _validate_employee_option_rename(doc, label_field, label):
+	old_label = doc.get(label_field)
+	if _employee_option_protection(doc.doctype, doc, old_label):
+		frappe.throw(_("This option is used by ERP defaults and cannot be renamed."))
+	if doc.doctype == "Employment Type" and is_unpaid_employment_type(old_label) != is_unpaid_employment_type(label):
+		frappe.throw(_("Create a separate employment type to change between paid and unpaid."))
+	if doc.doctype in ("Designation", "Employee Grade"):
+		from volunteering.volunteering.doctype.volunteering_accounting_settings.volunteering_accounting_settings import (
+			get_grade_limit_map,
+		)
+
+		limits = get_grade_limit_map()
+		if any(name in limits for name in (old_label, label)) and frappe.db.exists(
+			"Employee", {"designation": ["in", [old_label, label]], "grade": ["is", "not set"]}
+		):
+			frappe.throw(_("Assign an employee grade to staff using this designation before renaming it."))
+
+
+@frappe.whitelist(methods=["POST"])
+def save_employee_option(kind, label, name=None, expected_modified=None):
+	_require_employee_settings_manager()
+	if not isinstance(kind, str) or kind not in EMPLOYEE_OPTION_TYPES:
+		frappe.throw(_("Choose an employee settings list."))
+	doctype, label_field, _employee_field = EMPLOYEE_OPTION_TYPES[kind]
+	company = _company()
+	target = label = _text(label, 140, _("Name"), required=True)
+	if doctype == "Department":
+		from erpnext.setup.doctype.department.department import get_abbreviated_name
+
+		target = get_abbreviated_name(label, company)
+		_text(target, 140, _("Department name"))
+	if doctype == "Employee Grade":
+		# Serialize grade changes with the approval limits editor.
+		from volunteering.volunteering.expense_approval_limits_portal import LIMITS_DOCTYPE
+
+		limits = frappe.get_doc(LIMITS_DOCTYPE, LIMITS_DOCTYPE, for_update=True)
+
+	if name:
+		doc = frappe.get_doc(doctype, _text(name, 140), for_update=True)
+		if doctype == "Department" and doc.company != company:
+			frappe.throw(_("Choose a Sevamrita department."), frappe.PermissionError)
+		if not expected_modified or str(doc.modified) != cstr(expected_modified):
+			frappe.throw(_("This option changed after you opened it. Reload and try again."))
+		if label != doc.get(label_field):
+			_validate_employee_option_rename(doc, label_field, label)
+			new_name = frappe.rename_doc(doctype, doc.name, target, show_alert=False)
+			values = {"modified": now_datetime()}
+			if doctype == "Department":
+				values[label_field] = label
+			frappe.db.set_value(doctype, new_name, values)
+			if doctype == "Employee Grade":
+				# Rename updates the grade links but does not bump the parent version.
+				frappe.db.set_single_value(LIMITS_DOCTYPE, "modified", now_datetime())
+	else:
+		values = {label_field: label}
+		if doctype == "Department":
+			values["company"] = company
+		if doctype == "Employee Grade":
+			values = {"__newname": label}
+		doc = frappe.get_doc({"doctype": doctype, **values}).insert()
+		if doctype == "Employee Grade":
+			limits.append("designation_limits", {
+				"designation": doc.name,
+				"max_approve_amount": 0,
+				"max_expense_claim_amount": 0,
+			})
+			limits.save(ignore_permissions=True)
+	return _employee_option_rows(kind, company)
 
 
 def _available_roles():

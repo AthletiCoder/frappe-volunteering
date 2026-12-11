@@ -2,6 +2,7 @@
 	<div class="space-y-5">
 		<PageHeader title="My profile" subtitle="Your details recorded with Sevamrita." eyebrow="Employee">
 			<template #actions>
+				<a v-if="employee" href="#my-payslips" class="btn-secondary">My payslips</a>
 				<RouterLink to="/home" class="btn-back">Back to Home</RouterLink>
 			</template>
 		</PageHeader>
@@ -38,6 +39,29 @@
 
 			<div class="profile-board">
 				<div class="min-w-0 space-y-5">
+					<section v-if="employee" id="my-payslips" class="kit-panel scroll-mt-24 p-5 sm:p-6">
+						<div class="mb-4 flex items-center gap-3">
+							<span class="section-icon"><Icon name="wallet" size="sm" /></span>
+							<h2 class="text-base font-semibold text-ink">My payslips</h2>
+						</div>
+						<p v-if="payrollError" class="message-error" role="alert">{{ payrollError }}</p>
+						<p v-else-if="!payroll?.slips.length" class="rounded-xl bg-soft p-4 text-sm text-muted">Your payslips will appear here after payroll submits them.</p>
+						<article v-for="slip in payroll?.slips" :key="slip.name" class="border-b border-line py-4 last:border-b-0">
+							<div class="flex flex-wrap items-baseline justify-between gap-2">
+								<h3 class="font-semibold text-ink">{{ niceDate(slip.start_date) }} – {{ niceDate(slip.end_date) }}</h3>
+								<p class="text-sm text-muted">Net pay <strong class="ml-1 text-base tabular-nums text-ink">{{ money(slip.net_pay) }}</strong></p>
+							</div>
+							<dl class="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
+								<div v-for="[key, label] in payslipFields" :key="key"><dt class="text-muted">{{ label }}</dt><dd class="mt-0.5 font-medium tabular-nums text-ink">{{ money(slip[key]) }}</dd></div>
+							</dl>
+						</article>
+						<details v-if="payroll" class="mt-4 rounded-xl border border-line p-3 text-sm">
+							<summary class="cursor-pointer font-medium text-ink">Salary and deductions</summary>
+							<dl class="mt-3 grid gap-3 sm:grid-cols-2">
+								<div v-for="item in salaryGuide" :key="item.label"><dt class="font-medium text-ink">{{ item.label }}</dt><dd class="mt-0.5 text-muted">{{ item.value }}</dd></div>
+							</dl>
+						</details>
+					</section>
 					<section v-for="section in mainSections" :key="section.title" class="kit-panel p-5 sm:p-6">
 						<div class="mb-4 flex items-center gap-3">
 							<span class="section-icon"><Icon :name="section.icon" size="sm" /></span>
@@ -138,6 +162,10 @@ const error = ref("");
 const profile = ref(null);
 const bankSummary = ref(null);
 const bankError = ref("");
+const payroll = ref(null);
+const payrollError = ref("");
+const payslipFields = [["gross_pay", "Gross pay"], ["total_deduction", "Employee deductions"], ["sf_employer_pf", "Employer PF"]];
+const money = value => Number(value || 0).toLocaleString("en-IN", { style: "currency", currency: "INR" });
 const field = (label, value) => ({ label, value });
 function formatDate(value) {
 	if (!value) return "";
@@ -151,6 +179,29 @@ function niceDate(value) {
 }
 
 const employee = computed(() => profile.value?.employee || null);
+const salaryGuide = computed(() => {
+	const rules = payroll.value?.rules || {};
+	const enrolment = payroll.value?.enrolment;
+	const items = [
+		field("Pay calculation", [rules.calendar_day_payroll ? "Uses the actual calendar days in the month." : "Uses the configured payroll calendar.",
+			rules.attendance_based_payroll ? "Approved attendance and unpaid leave affect pay." : "Unpaid leave affects pay."].join(" ")),
+	];
+	if (rules.pf_enabled === 0) {
+		items.push(field("Provident Fund", "Automatic PF deductions and employer contributions are off in the company payroll rules."));
+	} else {
+		items.push(
+			field("Employee Provident Fund", `${rules.pf_employee_rate}% of eligible Basic pay for enrolled employees${rules.pf_wage_ceiling ? `, with a company wage cap of ${money(rules.pf_wage_ceiling)}` : ""}.`),
+			field("Employer Provident Fund", `Sevamrita contributes ${rules.pf_employer_rate}% separately from take-home pay.`),
+		);
+	}
+	items.push(field("Maharashtra Professional Tax", rules.pt_enabled === 0
+		? "Automatic Professional Tax is off in the company payroll rules."
+		: `The upper band is ${money(rules.pt_regular_rate)} per month, or ${money(rules.pt_february_rate)} in February. Salary thresholds and exemptions apply.`));
+	if (enrolment) {
+		items.push(field("Your payroll profile", `Effective ${niceDate(enrolment.effective_from)}. PF is ${enrolment.pf_enrolled ? "enrolled" : "not enrolled"}. Professional Tax ${enrolment.pt_applicable && !enrolment.pt_exempt ? "applies" : "is exempt or does not apply"}.`));
+	}
+	return items;
+});
 const displayName = computed(() => employee.value?.employee_name || profile.value?.account?.full_name || "");
 const initials = computed(() => {
 	const words = String(displayName.value).replace(/[^\p{L}\p{N}\s]/gu, " ").trim().split(/\s+/).filter(Boolean);
@@ -187,7 +238,8 @@ const mainSections = computed(() => {
 				field("Employee ID", e.name),
 				field("Status", e.status),
 				field("Joining date", formatDate(e.date_of_joining)),
-				field("Designation", e.designation),
+				field(e.additional_designations?.length ? "Primary designation" : "Designation", e.designation),
+				...(e.additional_designations?.length ? [field("Additional designations", e.additional_designations.join(" · "))] : []),
 				field("Grade", e.grade),
 				field("Employment type", e.employment_type),
 				field("Branch", e.branch),
@@ -243,11 +295,14 @@ onMounted(async () => {
 	try {
 		profile.value = await call("volunteering.volunteering.employee_profile.get_my_profile");
 		if (profile.value?.employee) {
-			try {
-				bankSummary.value = await call("volunteering.volunteering.employee_bank_accounts.get_my_bank_account_summary");
-			} catch (err) {
-				bankError.value = err.message || "Unable to load your bank details.";
-			}
+			const [bankResult, payrollResult] = await Promise.allSettled([
+				call("volunteering.volunteering.employee_bank_accounts.get_my_bank_account_summary"),
+				call("volunteering.volunteering.employee_profile.get_my_payroll"),
+			]);
+			if (bankResult.status === "fulfilled") bankSummary.value = bankResult.value;
+			else bankError.value = bankResult.reason.message || "Unable to load your bank details.";
+			if (payrollResult.status === "fulfilled") payroll.value = payrollResult.value;
+			else payrollError.value = payrollResult.reason.message || "Unable to load your payslips.";
 		}
 	} catch (err) {
 		error.value = err.message || "Unable to load your profile.";

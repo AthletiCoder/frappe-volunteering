@@ -157,7 +157,8 @@ class IntegrationTestTimeLeave(IntegrationTestCase):
         self.assertEqual(result['status'], 'Approved')
         self.assertEqual(frappe.db.count('HR Leave Posting', {'employee': self.emp, 'source': 'Compensatory credit'}), 1)
         credit = frappe.get_doc('Staff Time Request', row['name'])
-        with patch.object(portal, 'nowdate', return_value=str(getdate(credit.valid_until)+timedelta(days=1))):
+        after_expiry = str(getdate(credit.valid_until) + timedelta(days=1))
+        with patch.object(portal, 'nowdate', return_value=after_expiry), patch.object(balances, 'nowdate', return_value=after_expiry):
             portal.expire_compensatory_credits(self.emp)
             portal.expire_compensatory_credits(self.emp)
         self.assertEqual(frappe.db.get_value('Staff Time Request', row['name'], 'expired_days'), 1)
@@ -326,6 +327,45 @@ class IntegrationTestTimeLeave(IntegrationTestCase):
             with self.assertRaises(frappe.ValidationError):policy.publish_hr_policy(policy.DEFAULTS,str(self.today-timedelta(days=1)),'Backdated policy revision rejected',current.get('_revision'))
         finally:
             self.policy_patch.start();frappe.local.sf_hr_policies=None
+
+    def test_payroll_and_leave_editors_preserve_other_scheduled_policy_values(self):
+        self.policy_patch.stop()
+        frappe.local.sf_hr_policies = None
+        try:
+            frappe.set_user(self.hr)
+            current = policy.get_hr_policy_workspace()
+            effective = str(self.today + timedelta(days=50))
+            revised = policy.publish_hr_policy(
+                {"monthly_leave": 3.75}, effective, "Approved future change to monthly leave",
+                current["revision"], current["publication_revision"], section="time_leave",
+            )
+            with self.assertRaises(frappe.ValidationError):
+                policy.publish_hr_policy(
+                    {"monthly_leave": 4}, effective, "Invalid change from the payroll editor",
+                    revised["revision"], revised["publication_revision"], section="payroll",
+                )
+            revised = policy.publish_hr_policy(
+                {"pf_employee_rate": 11.5, "pf_enabled": 0, "pt_enabled": 0}, effective, "Approved future update to the payroll deduction rules",
+                revised["revision"], revised["publication_revision"], section="payroll",
+            )
+            self.assertEqual(policy.policy_on(effective)["monthly_leave"], 3.75)
+            revised = policy.publish_hr_policy(
+                {"work_log_days": 5}, effective, "Approved work logging window for the same date",
+                revised["revision"], revised["publication_revision"], section="time_leave",
+            )
+            scheduled = policy.policy_on(effective)
+            self.assertEqual(scheduled["pf_employee_rate"], 11.5)
+            self.assertEqual((scheduled["pf_enabled"], scheduled["pt_enabled"]), (0, 0))
+            legacy_values = {key: scheduled[key] for key in policy.DEFAULTS.keys() - policy.PAYROLL_DEDUCTION_SWITCHES}
+            policy.publish_hr_policy(
+                legacy_values, effective, "Republished the same values from an earlier client",
+                revised["revision"], revised["publication_revision"],
+            )
+            scheduled = policy.policy_on(effective)
+            self.assertEqual((scheduled["pf_enabled"], scheduled["pt_enabled"]), (0, 0))
+        finally:
+            self.policy_patch.start()
+            frappe.local.sf_hr_policies = None
 
     def test_pending_leave_prevents_automatic_unpaid_absence(self):
         from volunteering.volunteering.attendance_service import process_employee_attendance

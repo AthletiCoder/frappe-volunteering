@@ -372,7 +372,10 @@ doc_events = {
 	},
 	"Employee": {
 		"after_insert": "volunteering.volunteering.leave_setup.assign_default_leave_policy",
-		"validate": "volunteering.volunteering.leave_pending.sync_leave_approver_from_reports_to",
+		"validate": [
+			"volunteering.volunteering.leave_pending.sync_leave_approver_from_reports_to",
+			"volunteering.volunteering.employee_designations.validate_additional_designations",
+		],
 	},
 	"Project": {
 		"validate": [
@@ -385,7 +388,10 @@ doc_events = {
 	},
 }
 
+after_sync = "volunteering.volunteering.employee_designations.setup_employee_designations"
+
 after_migrate = [
+	"volunteering.volunteering.employee_designations.setup_employee_designations",
 	"volunteering.volunteering.collaboration_setup.ensure_chat_role",
 	"volunteering.volunteering.leave_setup.after_migrate",
 	"volunteering.volunteering.workspace_setup.ensure_defaults",

@@ -1,0 +1,20 @@
+{
+ "doctype": "DocType",
+ "name": "Employee Designation Assignment",
+ "module": "Volunteering",
+ "istable": 1,
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": ["designation"],
+ "fields": [
+  {
+   "fieldname": "designation",
+   "label": "Designation",
+   "fieldtype": "Link",
+   "options": "Designation",
+   "reqd": 1,
+   "in_list_view": 1
+  }
+ ],
+ "permissions": []
+}

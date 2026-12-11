@@ -53,6 +53,28 @@ def charter():
  return {'revision':row.name if row else '', 'settings':frappe.parse_json(row.settings) if row else DEFAULT_CHARTER}
 
 
+def _payroll_setup(company):
+ return {
+  'people': frappe.get_all('Employee', filters={'status': 'Active'}, fields=['name', 'employee_name', 'gender'], order_by='employee_name', limit_page_length=0),
+  'payroll_accounts': {name: frappe.db.get_value('Salary Component Account', {'parent': name, 'company': company}, 'account') for name in ['SF Employee PF', 'SF Professional Tax']},
+  'liability_accounts': frappe.get_all('Account', filters={'company': company, 'root_type': 'Liability', 'account_type': ['not in', ['Payable', 'Receivable']], 'is_group': 0, 'disabled': 0}, fields=['name', 'account_name'], order_by='account_name'),
+ }
+
+
+@frappe.whitelist(methods=['POST'])
+def get_payroll_workspace():
+ _require_payroll()
+ return {**_payroll_setup('Sevamrita Foundation'), 'can_manage_policy': is_policy_manager(), 'today': nowdate()}
+
+
+def submitted_salary_slips(employee):
+ if not employee:
+  return []
+ return frappe.get_all('Salary Slip', filters={'employee': employee, 'docstatus': 1},
+  fields=['name', 'start_date', 'end_date', 'gross_pay', 'total_deduction', 'net_pay', 'sf_employer_pf'],
+  order_by='end_date desc', limit=24)
+
+
 @frappe.whitelist(methods=['POST'])
 def get_people_centre(year=None):
  from volunteering.volunteering.time_leave_portal import access
@@ -63,20 +85,19 @@ def get_people_centre(year=None):
   fields=['name','modified','holiday_date','holiday_name','kind','enabled'],order_by='holiday_date asc')
  from volunteering.volunteering.hr_special_leave import optional_units
  profile=frappe.db.get_value('HR Payroll Profile',{'employee':own},['monthly_basic','monthly_gross','pf_enrolled','pt_applicable','pt_exempt','effective_from'],as_dict=True) if own else None
- people=frappe.get_all('Employee',filters={'status':'Active'},fields=['name','employee_name','gender'],order_by='employee_name',limit_page_length=0) if is_payroll_manager() else data['people']
+ can_payroll=is_payroll_manager()
+ setup=_payroll_setup(company) if can_payroll else {'people':data['people'],'payroll_accounts':{},'liability_accounts':[]}
  manager=frappe.db.get_value('Employee',own,'reports_to') if own else None
  current=policy_on();upcoming=policy_on('2026-12-01')
- return {**charter(),'year':year,'today':nowdate(),'employee':data['employee'],'can_manage':data['can_override'],'can_payroll':is_payroll_manager(),
-  'people':people,'employment_types':frappe.get_all('Employment Type',pluck='name') if data['can_override'] else [],'holidays':holidays,'fixed_names':FIXED_NAMES,'optional_names':OPTIONAL_NAMES,
+ return {**charter(),**setup,'year':year,'today':nowdate(),'employee':data['employee'],'can_manage':data['can_override'],'can_payroll':can_payroll,
+  'employment_types':frappe.get_all('Employment Type',pluck='name') if data['can_override'] else [],'holidays':holidays,'fixed_names':FIXED_NAMES,'optional_names':OPTIONAL_NAMES,
   'fixed_count':sum(bool(row.enabled and row.kind=='Fixed') for row in holidays),
   'optional_used':optional_units(own,date(year,1,1)) if own else 0,'optional_limit':policy_on(date(year,12,31))['optional_holidays'],
   'current_policy':{k:current[k] for k in ['work_log_days','half_day_hours','full_day_hours','comp_valid_months','medical_certificate_days','maternity_weeks','paternity_days','paternity_window_months','charter_enabled']},
   'revised_policy':{k:upcoming[k] for k in ['work_log_days','half_day_hours','full_day_hours','comp_valid_months']},
   'guide_policy':{k:v for k,v in (current if current['charter_enabled'] else upcoming).items() if not k.startswith('_')},
   'reporting_manager':frappe.db.get_value('Employee',manager,'employee_name') if manager else '',
-  'payroll_accounts':{name:frappe.db.get_value('Salary Component Account',{'parent':name,'company':company},'account') for name in ['SF Employee PF','SF Professional Tax']} if is_payroll_manager() else {},
-  'liability_accounts':frappe.get_all('Account',filters={'company':company,'root_type':'Liability','account_type':['not in',['Payable','Receivable']],'is_group':0,'disabled':0},fields=['name','account_name'],order_by='account_name') if is_payroll_manager() else [],
-  'payroll_profile':profile,'salary_slips':frappe.get_all('Salary Slip',filters={'employee':own or '__none__','docstatus':1},fields=['name','start_date','end_date','gross_pay','total_deduction','net_pay','sf_employer_pf'],order_by='end_date desc',limit=24)}
+  'payroll_profile':profile,'salary_slips':submitted_salary_slips(own)}
 
 
 @frappe.whitelist(methods=['POST'])
@@ -160,8 +181,9 @@ def save_payroll_profile(details, reason, expected_modified=None):
  values={key:raw.get(key) for key in ['employee','basic_component','payroll_state','pt_exemption_reason']}
  values['effective_from']=str(day)
  if values['payroll_state'] not in {'Maharashtra','Other'}:frappe.throw(_('Choose the employee payroll state.'))
- for key in ['monthly_basic','monthly_gross']:
-  try:number=float(raw.get(key) or 0)
+ amounts = {'monthly_basic': raw.get('monthly_basic'), 'monthly_gross': raw.get('monthly_gross', raw.get('monthly_basic'))}
+ for key, amount in amounts.items():
+  try:number=float(amount or 0)
   except (TypeError,ValueError):frappe.throw(_('Enter valid payroll amounts.'))
   if not math.isfinite(number) or number<0 or number>10000000:frappe.throw(_('Payroll amounts must be between zero and 1 crore.'))
   values[key]=number
@@ -179,11 +201,13 @@ def save_payroll_profile(details, reason, expected_modified=None):
 
 
 def deduction_values(basic, gross, gender, month, profile, policy):
- pf=min(max(0,basic),policy['pf_wage_ceiling']) if policy['pf_wage_ceiling'] else max(0,basic)
- employee_pf=round(pf*policy['pf_employee_rate']/100) if profile.get('pf_enrolled') else 0
- employer_pf=round(pf*policy['pf_employer_rate']/100) if profile.get('pf_enrolled') else 0
+ employee_pf=employer_pf=0
+ if policy.get('pf_enabled', 1) and profile.get('pf_enrolled'):
+  pf=min(max(0,basic),policy['pf_wage_ceiling']) if policy['pf_wage_ceiling'] else max(0,basic)
+  employee_pf=round(pf*policy['pf_employee_rate']/100)
+  employer_pf=round(pf*policy['pf_employer_rate']/100)
  pt=0
- if profile.get('pt_applicable') and not profile.get('pt_exempt'):
+ if policy.get('pt_enabled', 1) and profile.get('pt_applicable') and not profile.get('pt_exempt'):
   if profile.get('payroll_state')!='Maharashtra':frappe.throw(_('Automatic professional tax is configured for Maharashtra only.'))
   if gender=='Female':upper=gross>policy['pt_female_exempt']
   elif gender=='Male':
@@ -201,14 +225,16 @@ def preview_payroll(employee, month=None, unpaid_days=0):
  first,last=_month(month or getdate(nowdate()).strftime('%Y-%m'))
  profile=payroll_profile_on(employee,last)
  if not profile:frappe.throw(_('Save an effective payroll profile first.'))
- if not policy_on(last).get('charter_enabled'):frappe.throw(_('The revised payroll preview is available from the charter effective date. Earlier payroll keeps its earlier rules.'))
+ policy=policy_on(last)
+ if not policy.get('charter_enabled'):frappe.throw(_('The revised payroll preview is available from the charter effective date. Earlier payroll keeps its earlier rules.'))
  days=calendar.monthrange(first.year,first.month)[1]
  try:unpaid=float(unpaid_days)
  except (TypeError,ValueError):frappe.throw(_('Enter valid unpaid days.'))
  if not math.isfinite(unpaid) or not 0<=unpaid<=days:frappe.throw(_('Unpaid days must fit within the selected month.'))
  fraction=(days-unpaid)/days
  return {'month':first.strftime('%Y-%m'),'calendar_days':days,'unpaid_days':unpaid,'salary_reduction':round(profile['monthly_gross']*(1-fraction),2),
-  **deduction_values(profile['monthly_basic']*fraction,profile['monthly_gross']*fraction,frappe.db.get_value('Employee',employee,'gender'),first.month,profile,policy_on(last)),
+  **deduction_values(profile['monthly_basic']*fraction,profile['monthly_gross']*fraction,frappe.db.get_value('Employee',employee,'gender'),first.month,profile,policy),
+  'pf_enabled': bool(policy['pf_enabled']), 'pt_enabled': bool(policy['pt_enabled']),
   'gross_after_absence':round(profile['monthly_gross']*fraction,2),'preview_only':True}
 
 

@@ -106,7 +106,7 @@ function update_total_hours(frm) {
 }
 
 function setup_review_button(frm) {
-	if (frm.doc.docstatus !== 1 || frm.doc.status === "Reviewed") {
+	if (frm.doc.docstatus !== 1 || frm.doc.status !== "Submitted" || !frm.doc.__onload?.can_review) {
 		return;
 	}
 

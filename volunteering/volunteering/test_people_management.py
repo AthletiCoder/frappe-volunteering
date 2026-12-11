@@ -9,11 +9,16 @@ from volunteering.volunteering.accounting_test_utils import (
 	get_or_create_user,
 	mute_accounting_test_emails,
 )
+from volunteering.volunteering.approval_routing import get_approval_band_for_employee
+from volunteering.volunteering.employment_type import ensure_employment_type
+from volunteering.volunteering.expense_approval_limits_portal import get_expense_approval_limits
 from volunteering.volunteering.people_management import (
+	get_employee_settings,
 	get_hr_management_workspace,
 	get_managed_employee,
 	get_managed_user,
 	get_system_management_workspace,
+	save_employee_option,
 	save_managed_employee,
 	save_managed_user,
 	send_managed_user_password_reset,
@@ -137,6 +142,103 @@ class IntegrationTestPeopleManagement(IntegrationTestCase):
 				},
 				name=user["name"],
 			)
+
+	def test_employee_settings_create_and_rename_preserve_employee_links(self):
+		frappe.set_user(self.hr)
+		suffix = frappe.generate_hash(length=8)
+		employee = self._new_employee("")
+		options = {}
+		for kind, field, label in (
+			("departments", "department", f"Outreach {suffix}"),
+			("designations", "designation", f"Outreach Coordinator {suffix}"),
+			("grades", "grade", f"Outreach Level {suffix}"),
+			("employment_types", "employment_type", f"Unpaid Outreach {suffix}"),
+		):
+			rows = save_employee_option(kind, label)
+			row = next(row for row in rows if row["label"] == label)
+			options[kind] = (field, row)
+			employee[field] = row["name"]
+
+		saved_employee = save_managed_employee(employee)["employee"]["name"]
+		limits_before = get_expense_approval_limits()
+		for kind, (field, row) in options.items():
+			label = f"{row['label']} Updated"
+			rows = save_employee_option(kind, label, row["name"], row["modified"])
+			renamed = next(entry for entry in rows if entry["label"] == label)
+			self.assertEqual(renamed["employee_count"], 1)
+			self.assertEqual(get_managed_employee(saved_employee)[field], renamed["name"])
+			self.assertIn(renamed["name"], get_hr_management_workspace()["options"][kind])
+			self.assertNotIn(row["name"], get_hr_management_workspace()["options"][kind])
+
+		grade = get_managed_employee(saved_employee)["grade"]
+		limits_after = get_expense_approval_limits()
+		self.assertNotEqual(limits_before["modified"], limits_after["modified"])
+		self.assertEqual(next(row for row in limits_after["rows"] if row["grade"] == grade)["expense_claim_limit"], 0)
+
+	def test_employee_settings_enforce_role_versions_and_employment_type(self):
+		frappe.set_user(self.employee)
+		with self.assertRaises(frappe.PermissionError):
+			get_employee_settings()
+		with self.assertRaises(frappe.PermissionError):
+			save_employee_option("departments", "Ordinary Employee Department")
+
+		frappe.set_user(self.hr)
+		suffix = frappe.generate_hash(length=8)
+		label = f"Unpaid Outreach {suffix}"
+		row = next(row for row in save_employee_option("employment_types", label) if row["label"] == label)
+		with self.assertRaisesRegex(frappe.ValidationError, "changed"):
+			save_employee_option("employment_types", f"{label} Updated", row["name"], "stale")
+		with self.assertRaisesRegex(frappe.ValidationError, "between paid and unpaid"):
+			save_employee_option("employment_types", f"Paid Outreach {suffix}", row["name"], row["modified"])
+
+	def test_employee_can_hold_multiple_designations_without_changing_approval_band(self):
+		frappe.set_user(self.hr)
+		suffix = frappe.generate_hash(length=8)
+		primary = f"Programme Officer {suffix}"
+		additional = [f"Training Lead {suffix}", f"Outreach Lead {suffix}"]
+		for title in (primary, *additional):
+			save_employee_option("designations", title)
+
+		details = self._new_employee("")
+		with self.assertRaisesRegex(frappe.ValidationError, "primary designation"):
+			save_managed_employee({**details, "additional_designations": additional})
+		saved = save_managed_employee({
+			**details, "designation": primary, "additional_designations": [additional[0], primary, *additional],
+		})
+		employee = saved["employee"]
+		self.assertEqual(employee["additional_designations"], additional)
+		row = next(row for row in saved["workspace"]["employees"] if row["name"] == employee["name"])
+		self.assertEqual(row["additional_designations"], additional)
+		self.assertEqual(get_approval_band_for_employee(employee["name"]), primary)
+
+		# Older clients send the original employee fields only.
+		updated = save_managed_employee({**details, "designation": primary}, name=employee["name"],
+			expected_modified=employee["modified"])["employee"]
+		self.assertEqual(updated["additional_designations"], additional)
+
+		option = next(row for row in get_employee_settings()["designations"] if row["name"] == additional[0])
+		self.assertEqual(option["employee_count"], 1)
+		new_title = f"{additional[0]} Updated"
+		save_employee_option("designations", new_title, option["name"], option["modified"])
+		self.assertEqual(get_managed_employee(employee["name"])["additional_designations"], [new_title, additional[1]])
+		self.assertEqual(get_approval_band_for_employee(employee["name"]), primary)
+
+	def test_employee_directory_classifies_unpaid_using_employment_type(self):
+		frappe.set_user("Administrator")
+		unpaid_type = ensure_employment_type("Unpaid Directory Test")
+		frappe.set_user(self.hr)
+		result = save_managed_employee(self._new_employee(""))
+		employee = result["employee"]
+		row = next(row for row in result["workspace"]["employees"] if row["name"] == employee["name"])
+		self.assertFalse(row["is_unpaid"])
+		updated = save_managed_employee(
+			{**employee, "employment_type": unpaid_type},
+			name=employee["name"],
+			expected_modified=employee["modified"],
+		)
+		row = next(row for row in updated["workspace"]["employees"] if row["name"] == employee["name"])
+		self.assertTrue(row["is_unpaid"])
+		self.assertEqual(row["status"], "Active")
 
 	def test_stale_edits_and_self_lockout_are_rejected(self):
 		frappe.set_user(self.system)

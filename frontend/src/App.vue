@@ -70,7 +70,7 @@ const fullName = computed(() => payload.value?.full_name || "My account");
 const initials = computed(() => fullName.value.split(/\s+/).slice(0, 2).map((part) => part[0] || "").join("").toUpperCase());
 const roleLabel = computed(() => {
 	if (actions.value.system_management?.length) return "System management";
-	if (actions.value.hr_management?.length) return "HR management";
+	if (actions.value.hr_management?.some((row) => row.id === "manage_employees")) return "HR management";
 	if (actions.value.accounts?.some((row) => row.id === "expense_approval_limits")) return "Accounts manager";
 	if (actions.value.accounts?.length) return "Accounts team";
 	if (actions.value.projects?.some((row) => row.id === "review_project_proposals")) return "Projects manager";

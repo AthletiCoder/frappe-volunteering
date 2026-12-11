@@ -21,6 +21,8 @@ const Profile = () => import("./views/Profile.vue");
 const ProjectAccountMapping = () => import("./views/ProjectAccountMapping.vue");
 const Team = () => import("./views/Team.vue");
 const HRManagement = () => import("./views/HRManagement.vue");
+const EmployeeSettings = () => import("./views/EmployeeSettings.vue");
+const Payroll = () => import("./views/Payroll.vue");
 const SystemManagement = () => import("./views/SystemManagement.vue");
 const ChartOfAccounts = () => import("./views/ChartOfAccounts.vue");
 const ExpenseApprovalLimits = () => import("./views/ExpenseApprovalLimits.vue");
@@ -52,6 +54,7 @@ const router = createRouter({
 		{ path: "/fiscal-years", component: FiscalYears, name: "FiscalYears" },
 		{ path: "/work-logs", component: WorkLogs, name: "WorkLogs" },
 		{ path: "/time-leave", component: TimeLeave, name: "TimeLeave" },
+		{ path: "/hr-management/payroll", component: Payroll, name: "Payroll" },
 		{ path: "/profile", component: Profile, name: "Profile" },
 		{ path: "/todos", component: Todos, name: "Todos" },
 		{ path: "/records", component: Records, name: "Records" },
@@ -61,6 +64,7 @@ const router = createRouter({
 		{ path: "/advance-workflow", component: AdvanceWorkflow, name: "AdvanceWorkflow" },
 		{ path: "/team", component: Team, name: "Team" },
 		{ path: "/hr-management", component: HRManagement, name: "HRManagement" },
+		{ path: "/hr-management/employee-settings", component: EmployeeSettings, name: "EmployeeSettings" },
 		{
 			path: "/system-management",
 			component: SystemManagement,

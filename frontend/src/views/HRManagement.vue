@@ -6,6 +6,9 @@
 			eyebrow="People"
 		>
 			<template #actions>
+				<RouterLink v-if="!editing && workspace.can_manage_employee_settings" to="/hr-management/employee-settings" class="btn-secondary">
+					Employee settings
+				</RouterLink>
 				<button v-if="!editing" type="button" class="btn-primary" @click="beginNew">
 					Add employee
 				</button>
@@ -92,7 +95,7 @@
 							</select></label
 						>
 						<label class="field-label"
-							>Designation<select v-model="form.designation" class="field-input">
+							>Primary designation<select v-model="form.designation" class="field-input" @change="removeDesignation(form.designation)">
 								<option value="">Not assigned</option>
 								<option v-for="value in workspace.options.designations" :key="value">
 									{{ value }}
@@ -117,6 +120,21 @@
 								</option>
 							</select></label
 						>
+						<div v-if="workspace.options.supports_additional_designations" class="min-w-0 space-y-2 sm:col-span-2">
+							<label class="field-label block">
+								Additional designations
+								<select class="field-input" :disabled="!form.designation" @change="addDesignation">
+									<option value="">{{ form.designation ? "Add a designation" : "Choose a primary designation first" }}</option>
+									<option v-for="title in availableDesignations" :key="title" :value="title">{{ title }}</option>
+								</select>
+							</label>
+							<ul v-if="form.additional_designations.length" class="flex flex-wrap gap-2" aria-label="Assigned additional designations">
+								<li v-for="title in form.additional_designations" :key="title" class="flex max-w-full items-center gap-1 rounded-xl border border-line bg-soft pl-3 text-sm text-ink">
+									<span class="min-w-0 break-words py-1">{{ title }}</span>
+									<button type="button" class="h-9 w-9 shrink-0 rounded-xl text-lg text-muted hover:text-ink focus-visible:outline focus-visible:outline-accent" :aria-label="`Remove ${title}`" @click="removeDesignation(title)">×</button>
+								</li>
+							</ul>
+						</div>
 					</div>
 				</fieldset>
 
@@ -211,7 +229,8 @@
 					</div>
 					<dl class="summary-list">
 						<div><dt>Status</dt><dd><span :class="pillClass(employeeTone(form.status))">{{ form.status || "—" }}</span></dd></div>
-						<div><dt>Role</dt><dd>{{ [form.designation, form.grade].filter(Boolean).join(" · ") || "Not assigned" }}</dd></div>
+						<div><dt>Designations</dt><dd>{{ [form.designation, ...form.additional_designations].filter(Boolean).join(" · ") || "Not assigned" }}</dd></div>
+						<div v-if="form.grade"><dt>Grade</dt><dd>{{ form.grade }}</dd></div>
 						<div><dt>Department</dt><dd>{{ form.department || "Not assigned" }}</dd></div>
 						<div><dt>Reports to</dt><dd>{{ managerName || "No manager" }}</dd></div>
 						<div><dt>Login</dt><dd>{{ form.user_id || "Not linked" }}</dd></div>
@@ -224,40 +243,33 @@
 			</aside>
 		</div>
 
-		<div v-if="!loading && !editing" class="list-board">
-			<aside class="min-w-0">
-				<div class="filter-rail kit-panel" role="group" aria-label="Filter employees by status">
-					<button
-						v-for="option in statusOptions"
-						:key="option"
-						type="button"
-						class="filter-btn"
-						:class="{ 'filter-btn--active': statusFilter === option }"
-						:aria-pressed="statusFilter === option"
-						@click="statusFilter = option"
-					>
-						<span class="filter-btn__dot" :class="dotClass(option === 'All' ? 'info' : employeeTone(option))"></span>
-						<span class="min-w-0 flex-1 truncate text-left">{{ option }}</span>
-						<span class="filter-btn__count">{{ statusCounts[option] || 0 }}</span>
-					</button>
+		<section v-if="!loading && !editing" class="min-w-0 space-y-6" aria-label="Employees">
+			<div class="kit-panel grid items-end gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_16rem]">
+				<label class="field-label min-w-0">
+					Find an employee
+					<span class="relative mt-1 block">
+						<Icon name="search" size="sm" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+						<input v-model.trim="search" class="field-input !mt-0 pl-9" type="search" placeholder="Name, employee ID, email or department" />
+					</span>
+				</label>
+				<label class="field-label min-w-0">
+					Employee view
+					<select v-model="statusFilter" aria-label="Employee view" class="field-input">
+						<option v-for="option in statusOptions" :key="option.value" :value="option.value">{{ option.label }} ({{ statusCounts[option.value] || 0 }})</option>
+					</select>
+				</label>
+			</div>
+			<section v-for="group in employeeGroups" :key="group.value" class="space-y-2" :aria-label="group.label">
+				<div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+					<h2 class="text-base font-semibold text-ink">{{ group.label }}</h2>
+					<span class="text-sm text-muted">{{ group.employees.length }} {{ group.employees.length === 1 ? 'employee' : 'employees' }}</span>
 				</div>
-			</aside>
-			<section class="min-w-0 space-y-3" aria-label="Employees">
-				<label class="field-label relative block"
-					><span class="sr-only">Find an employee</span
-					><Icon name="search" size="sm" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" /><input
-						v-model.trim="search"
-						class="field-input !mt-0 pl-9"
-						aria-label="Find an employee"
-						placeholder="Name, employee ID, email or department"
-				/></label>
-				<p class="text-sm text-muted">{{ filteredEmployees.length }} employees</p>
-				<div v-if="!filteredEmployees.length" class="kit-panel px-6 py-12 text-center text-muted">
-					No matching employees.
+				<div v-if="!group.employees.length" class="kit-panel px-4 py-5 text-sm text-muted">
+					{{ search ? 'No employees match this search.' : 'No employees in this view.' }}
 				</div>
 				<div v-else class="kit-panel overflow-hidden">
 					<button
-						v-for="employee in filteredEmployees"
+						v-for="employee in group.employees"
 						:key="employee.name"
 						type="button"
 						class="directory-card dir-row"
@@ -272,7 +284,7 @@
 							>
 						</span>
 						<span class="dir-row__meta truncate">{{
-							[employee.designation, employee.grade, employee.department]
+							[employee.designation, ...(employee.additional_designations || []), employee.grade, employee.department]
 								.filter(Boolean)
 								.join(" · ") || "Employment details not assigned"
 						}}</span>
@@ -281,7 +293,7 @@
 					</button>
 				</div>
 			</section>
-		</div>
+		</section>
 	</div>
 </template>
 
@@ -291,7 +303,7 @@ import { RouterLink } from "vue-router";
 import PageHeader from "../components/PageHeader.vue";
 import Avatar from "../components/Avatar.vue";
 import Icon from "../components/Icon.vue";
-import { dotClass, pillClass } from "../lib/tones.js";
+import { pillClass } from "../lib/tones.js";
 import { call } from "../lib/frappe";
 
 const API = "volunteering.volunteering.people_management.";
@@ -301,7 +313,7 @@ const loading = ref(true),
 const error = ref(""),
 	success = ref(""),
 	search = ref(""),
-	statusFilter = ref("All");
+	statusFilter = ref("Active");
 const workspace = reactive({
 	employees: [],
 	options: {
@@ -309,6 +321,7 @@ const workspace = reactive({
 		genders: [],
 		departments: [],
 		designations: [],
+		supports_additional_designations: false,
 		grades: [],
 		employment_types: [],
 		reporting_managers: [],
@@ -330,6 +343,7 @@ const blank = () => ({
 	user_id: "",
 	department: "",
 	designation: "",
+	additional_designations: [],
 	grade: "",
 	employment_type: "",
 	reports_to: "",
@@ -338,16 +352,34 @@ const blank = () => ({
 	personal_email: "",
 });
 const form = reactive(blank());
+const availableDesignations = computed(() => workspace.options.designations.filter(
+	(title) => title !== form.designation && !form.additional_designations.includes(title),
+));
 const reportingManagers = computed(() =>
 	workspace.options.reporting_managers.filter(
 		(employee) => employee.status === "Active" && employee.name !== form.name,
 	),
 );
-const statusOptions = computed(() => ["All", ...workspace.options.statuses]);
+const activePayViews = [
+	{ value: "Paid", label: "Active paid employees" },
+	{ value: "Unpaid", label: "Active unpaid employees" },
+];
+const statusOptions = computed(() => [
+	{ value: "Active", label: "Active employees" },
+	...activePayViews,
+	{ value: "All", label: "All employees" },
+	...workspace.options.statuses.filter(value => value !== "Active").map(value => ({ value, label: value })),
+]);
+const activePayView = employee => employee.is_unpaid ? "Unpaid" : "Paid";
 const statusCounts = computed(() => {
 	const counts = { All: workspace.employees.length };
-	for (const employee of workspace.employees)
+	for (const employee of workspace.employees) {
 		counts[employee.status] = (counts[employee.status] || 0) + 1;
+		if (employee.status === "Active") {
+			const payView = activePayView(employee);
+			counts[payView] = (counts[payView] || 0) + 1;
+		}
+	}
 	return counts;
 });
 const previewName = computed(
@@ -369,7 +401,10 @@ function employeeTone(status) {
 const filteredEmployees = computed(() => {
 	const needle = search.value.toLowerCase();
 	return workspace.employees.filter((employee) => {
-		if (statusFilter.value !== "All" && employee.status !== statusFilter.value) return false;
+		const view = statusFilter.value;
+		if (view === "Paid" || view === "Unpaid") {
+			if (employee.status !== "Active" || activePayView(employee) !== view) return false;
+		} else if (view !== "All" && employee.status !== view) return false;
 		return (
 			!needle ||
 			[
@@ -378,6 +413,7 @@ const filteredEmployees = computed(() => {
 				employee.user_id,
 				employee.department,
 				employee.designation,
+				...(employee.additional_designations || []),
 				employee.grade,
 			].some((value) =>
 				String(value || "")
@@ -387,11 +423,31 @@ const filteredEmployees = computed(() => {
 		);
 	});
 });
+const employeeGroups = computed(() => {
+	if (statusFilter.value === "Active") {
+		return activePayViews.map(view => ({
+			...view,
+			employees: filteredEmployees.value.filter(employee => activePayView(employee) === view.value),
+		}));
+	}
+	return [{
+		...statusOptions.value.find(option => option.value === statusFilter.value),
+		employees: filteredEmployees.value,
+	}];
+});
 function applyWorkspace(value) {
 	Object.assign(workspace, value || {});
 }
 function resetForm(value = {}) {
 	Object.assign(form, blank(), value);
+}
+function addDesignation(event) {
+	const title = event.target.value;
+	if (availableDesignations.value.includes(title)) form.additional_designations.push(title);
+	event.target.value = "";
+}
+function removeDesignation(title) {
+	form.additional_designations = form.additional_designations.filter((assigned) => assigned !== title);
 }
 function beginNew() {
 	resetForm();

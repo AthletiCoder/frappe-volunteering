@@ -27,8 +27,11 @@ def ensure_employment_type(name: str = UNPAID_EMPLOYMENT_TYPE) -> str:
 def is_unpaid_employee(employee: str | None) -> bool:
 	if not employee:
 		return False
-	employment_type = frappe.db.get_value("Employee", employee, "employment_type") or ""
-	return employment_type == UNPAID_EMPLOYMENT_TYPE or employment_type.lower().startswith("unpaid")
+	return is_unpaid_employment_type(frappe.db.get_value("Employee", employee, "employment_type"))
+
+
+def is_unpaid_employment_type(employment_type: str | None) -> bool:
+	return (employment_type or "").lower().startswith(UNPAID_EMPLOYMENT_TYPE.lower())
 
 
 def is_payroll_employee(employee: str | None) -> bool:
