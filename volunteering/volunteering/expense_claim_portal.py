@@ -329,6 +329,7 @@ def get_my_expense_claim(name: str):
 					"category": labels.get(row.get("project_expense_account")) or _("Project expense"),
 					"supplier_name": row.get("supplier_name") or "",
 					"invoice_number": row.get("supplier_invoice_number") or "",
+					"item_name": row.get("item_name") or "",
 					"description": row.description or "",
 					"amount": flt(row.amount, 2),
 					"sanctioned_amount": flt(row.sanctioned_amount, 2),
@@ -567,12 +568,10 @@ def _submit_expense_claim_data(
 	posting_date = _invoice_posting_date(expenses, employee_values.company)
 	source = _reimbursement_source(data, delegated)
 
-	# Older clients may still send a claim-level purpose. The employee portal no
-	# longer asks for it because every line already requires a description and
-	# business purpose. Use those descriptions as the claim summary instead.
+	# Older clients may still send a claim-level purpose.
 	purpose = _text(data.get("purpose"), _("Claim purpose"), 500)
 	if not purpose:
-		purpose = " · ".join(dict.fromkeys(row["description"] for row in expenses))
+		purpose = " · ".join(dict.fromkeys(row["item_name"] or row["description"] for row in expenses))
 		if len(purpose) > 500:
 			purpose = purpose[:497].rstrip() + "..."
 	company_currency = frappe.db.get_value("Company", employee_values.company, "default_currency") or "INR"
@@ -668,7 +667,7 @@ def _invoice_expenses(invoice, number):
 		frappe.throw(_("Add at least one expense item to invoice {0}.").format(number))
 	rows = []
 	for item in items:
-		if not isinstance(item, dict) or set(item) - {"account", "description", "amount"}:
+		if not isinstance(item, dict) or set(item) - {"account", "item_name", "description", "amount"}:
 			frappe.throw(_("Invoice {0} has an invalid expense item.").format(number))
 		rows.append({
 			**item, "expense_date": date, "supplier_name": supplier, "invoice_number": invoice_number,
@@ -773,6 +772,7 @@ def _generated_invoice_claim_context(claim):
 		"expense": {
 			"expense_date": expense.get("expense_date"),
 			"account": expense.get("account"),
+			**({"item_name": expense["item_name"]} if "item_name" in expense else {}),
 			"description": expense.get("description"),
 			"amount": expense.get("amount"),
 		},
@@ -908,6 +908,7 @@ def resubmit_expense_claim(name: str, payload):
 			"account",
 			"supplier_name",
 			"invoice_number",
+			"item_name",
 			"description",
 			"amount",
 			"receipt_filename",
@@ -935,7 +936,7 @@ def resubmit_expense_claim(name: str, payload):
 
 		row.expense_date = expense_date
 		row.project_expense_account = account
-		row.description = _text(item.get("description"), _("Description"), 1000, required=True)
+		row.item_name, row.description = _expense_item_text(item, row.get("item_name"))
 		row.supplier_name = _text(item.get("supplier_name"), _("Supplier / payee"), 160)
 		row.supplier_invoice_number = _text(item.get("invoice_number"), _("Receipt / invoice number"), 100)
 		row.amount = amount
@@ -954,7 +955,7 @@ def resubmit_expense_claim(name: str, payload):
 			frappe.throw(_("All items on this invoice must use its one invoice date."))
 		if len(replacements) > 1:
 			frappe.throw(_("Replace the shared invoice receipt only once for this claim."))
-	doc.remark = " · ".join(dict.fromkeys(row.description for row in doc.expenses))[:500]
+	doc.remark = " · ".join(dict.fromkeys(row.item_name or row.description for row in doc.expenses))[:500]
 	if doc.get("advances"):
 		advance_name = doc.advances[0].employee_advance
 		doc.set("advances", [])
@@ -1180,6 +1181,7 @@ def _normalise_expenses(expenses, allowed_accounts: set[str], shared_receipt=Non
 			"account",
 			"supplier_name",
 			"invoice_number",
+			"item_name",
 			"description",
 			"amount",
 			"receipt_filename",
@@ -1206,11 +1208,13 @@ def _normalise_expenses(expenses, allowed_accounts: set[str], shared_receipt=Non
 			total_file_bytes += len(file_data[1])
 		if total_file_bytes > MAX_TOTAL_FILE_BYTES:
 			frappe.throw(_("The combined receipt files must be 25 MB or smaller."))
+		item_name, description = _expense_item_text(item)
 		rows.append(
 			{
 				"expense_date": date,
 				"project_expense_account": account,
-				"description": _text(item.get("description"), _("Description"), 1000, required=True),
+				"item_name": item_name,
+				"description": description,
 				"supplier_name": _text(item.get("supplier_name"), _("Supplier / payee"), 160),
 				"supplier_invoice_number": _text(
 					item.get("invoice_number"), _("Receipt / invoice number"), 100
@@ -1308,6 +1312,18 @@ def _attach_own_advance(
 	doc.set("advances", kept)
 	if not kept:
 		frappe.throw(_("No paid balance is available on the selected advance."))
+
+
+def _expense_item_text(item, existing_name=None):
+	# Older clients send only a description. Keep that text available and keep
+	# any item name already saved when an older client corrects a claim.
+	item_name = (
+		_text(item["item_name"], _("Item name"), 140, required=True)
+		if "item_name" in item
+		else existing_name or ""
+	)
+	description = _text(item.get("description"), _("Description"), 1000, required=not item_name)
+	return item_name, description
 
 
 def _text(value, label: str, maximum: int, required: bool = False) -> str:

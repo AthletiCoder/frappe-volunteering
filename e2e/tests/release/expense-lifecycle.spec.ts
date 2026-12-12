@@ -92,7 +92,7 @@ test("REL-001: Home claim → receipt reviewer → manager → Accounts classifi
     .getByLabel("Receipt / invoice number", { exact: true })
     .fill(`RELEASE-QA-${Date.now()}`);
   await page
-    .getByLabel("Description and business purpose *", { exact: true })
+    .getByLabel("Item name *", { exact: true })
     .fill("Fictional QA receipt; no real purchase or bank transfer");
   await page.getByLabel(/^Amount \(/).fill("1");
   await page.getByLabel("Receipt evidence *", { exact: true }).setInputFiles({

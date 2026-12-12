@@ -135,12 +135,12 @@
 							<span class="claim-item__icon" aria-hidden="true"><Icon name="receipt" size="sm" /></span>
 							<div class="min-w-0 flex-1">
 								<div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-									<strong class="text-sm text-ink">{{ item.category }}</strong>
+									<strong class="text-sm text-ink">{{ item.item_name || item.category }}</strong>
 									<strong class="tabular-nums text-ink">{{ money(item.amount, selected.currency) }}</strong>
 								</div>
-								<p class="mt-1 text-sm text-ink-2">{{ item.description }}</p>
+								<p v-if="item.description" class="mt-1 text-sm text-ink-2">{{ item.description }}</p>
 								<p class="mt-1 text-xs text-muted">
-									{{ date(item.expense_date) }}<template v-if="item.supplier_name || item.invoice_number"> · {{ item.supplier_name || "Supplier not recorded" }}<span v-if="item.invoice_number"> · {{ item.invoice_number }}</span></template>
+									<span v-if="item.item_name">{{ item.category }} · </span>{{ date(item.expense_date) }}<template v-if="item.supplier_name || item.invoice_number"> · {{ item.supplier_name || "Supplier not recorded" }}<span v-if="item.invoice_number"> · {{ item.invoice_number }}</span></template>
 								</p>
 								<a
 									v-if="item.receipt_attachment"

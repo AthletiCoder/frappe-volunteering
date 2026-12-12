@@ -1004,7 +1004,10 @@ private fun ClaimScreen(state: PortalState, model: PortalViewModel) {
         if (claim.text("withdrawal_reason").isNotBlank()) item { Text("Withdrawn: ${claim.text("withdrawal_reason")}") }
         item { Heading("Expense items") }
         items(claim.items("expenses")) { row -> SectionCard {
-            Text(row.display("description"), fontWeight = FontWeight.SemiBold)
+            val itemName = row.text("item_name")
+            val description = row.text("description")
+            Text(itemName.ifBlank { description.ifBlank { row.display("category") } }, fontWeight = FontWeight.SemiBold)
+            if (itemName.isNotBlank() && description.isNotBlank()) Text(description)
             LabelValue("Amount", money(row.optDouble("amount")))
             LabelValue("Invoice date", row.display("expense_date"))
             LabelValue("Category", row.display("category"))

@@ -152,7 +152,10 @@ fun ClaimReviewScreen(state: PortalState, model: PortalViewModel) {
         } }
         item { Heading("Expenses and receipts", "Open every receipt before deciding") }
         items(rows) { row -> SectionCard {
-            Text(row.display("description"), fontWeight = FontWeight.SemiBold)
+            val itemName = row.text("item_name")
+            val description = row.text("description")
+            Text(itemName.ifBlank { description.ifBlank { row.display("category") } }, fontWeight = FontWeight.SemiBold)
+            if (itemName.isNotBlank() && description.isNotBlank()) Text(description)
             LabelValue("Invoice date", row.display("expense_date"))
             LabelValue("Supplier", row.display("supplier_name"))
             LabelValue("Category", row.display("category"))

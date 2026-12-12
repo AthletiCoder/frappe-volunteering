@@ -89,7 +89,7 @@ test("a saved attempt from the former multi-invoice page retains its request key
   });
   await page.goto("/volunteering/expense-claim/multiple");
   await expect(page.getByRole("button", { name: "Invoice 2", exact: true })).toBeVisible();
-  await expect(page.getByLabel("Description and business purpose *").first()).toHaveValue("Saved line 1");
+  await expect(page.getByLabel("Description and business purpose (optional)").first()).toHaveValue("Saved line 1");
   await page.getByRole("button", { name: "Retry saved submission" }).click();
   await expect(page.getByRole("heading", { name: "Sent for receipt review" })).toBeVisible();
 });
@@ -129,7 +129,7 @@ test("two invoice dates create two separately dated claims with one submission I
     await category.click();
     await invoice.getByRole("listbox", { name: "Project expense category *" }).getByRole("option").first().click();
     await invoice.getByLabel(/Amount \(/).fill(String(amounts[index]));
-    await invoice.getByLabel("Description and business purpose *").fill("Fictional local regression expense");
+    await invoice.getByLabel("Item name *").fill("Fictional local regression expense");
   }
   await page.getByRole("button", { name: "Submit all invoices for review" }).click();
   await expect(page.getByRole("heading", { name: "Sent for receipt review" })).toBeVisible();

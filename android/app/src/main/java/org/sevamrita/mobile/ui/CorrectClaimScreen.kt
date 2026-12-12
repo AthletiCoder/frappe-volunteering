@@ -40,6 +40,7 @@ private class CorrectedItem(row: JSONObject) {
     var category by mutableStateOf(row.text("account"))
     var supplier by mutableStateOf(row.text("supplier_name"))
     var invoiceNumber by mutableStateOf(row.text("invoice_number"))
+    var itemName by mutableStateOf(row.text("item_name"))
     var description by mutableStateOf(row.text("description"))
     var amount by mutableStateOf(row.text("amount"))
     var replacement by mutableStateOf<Evidence?>(null)
@@ -68,7 +69,8 @@ fun CorrectClaimScreen(state: PortalState, model: PortalViewModel) {
                 claim.items("account_options").map { it.text("value") to it.display("label") }) { row.category = it }
             OutlinedTextField(row.supplier, { row.supplier = it }, label = { Text("Supplier / payee") }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(row.invoiceNumber, { row.invoiceNumber = it }, label = { Text("Invoice number") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(row.description, { row.description = it }, label = { Text("Description and business purpose *") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(row.itemName, { row.itemName = it.take(140) }, label = { Text("Item name *") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(row.description, { row.description = it.take(1000) }, label = { Text("Description and business purpose (optional)") }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(row.amount, { row.amount = it }, label = { Text("Amount (INR) *") }, modifier = Modifier.fillMaxWidth())
             if (!bundled || row == rows.first()) OutlinedButton(onClick = {
                 picking = row.id; picker.launch(arrayOf("application/pdf", "image/png", "image/jpeg"))
@@ -81,7 +83,7 @@ fun CorrectClaimScreen(state: PortalState, model: PortalViewModel) {
             Button(onClick = {
                 error = when {
                     rows.isEmpty() -> "No expense items found."
-                    rows.any { it.category.isBlank() || it.description.isBlank() || (it.amount.toDoubleOrNull() ?: 0.0) <= 0 } -> "Complete each category, description and positive amount."
+                    rows.any { it.category.isBlank() || it.itemName.isBlank() || (it.amount.toDoubleOrNull() ?: 0.0) <= 0 } -> "Enter an item name, category and positive amount for every expense."
                     rows.any { runCatching { LocalDate.parse(it.date) > LocalDate.now() }.getOrDefault(true) } -> "Enter valid invoice dates, not in the future."
                     rows.any { it.currentReceipt.isBlank() && it.replacement == null } -> "Every item needs a receipt."
                     bundled && rows.map { it.date }.distinct().size != 1 -> "All items on this invoice must have one invoice date."
@@ -92,7 +94,8 @@ fun CorrectClaimScreen(state: PortalState, model: PortalViewModel) {
                     rows.forEach { row ->
                         val item = JSONObject().put("name", row.id).put("expense_date", row.date)
                             .put("account", row.category).put("supplier_name", row.supplier.trim())
-                            .put("invoice_number", row.invoiceNumber.trim()).put("description", row.description.trim())
+                            .put("invoice_number", row.invoiceNumber.trim())
+                            .put("item_name", row.itemName.trim()).put("description", row.description.trim())
                             .put("amount", row.amount.toDouble())
                         row.replacement?.let { item.put("receipt_filename", it.name).put("receipt_content", it.base64) }
                         items.put(item)

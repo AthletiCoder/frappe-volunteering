@@ -128,9 +128,10 @@
 				<article v-for="item in selected.expenses" :key="item.name" class="expense-row">
 					<div class="flex flex-wrap justify-between gap-3">
 						<div class="min-w-0">
-							<strong>{{ item.category }}</strong>
-							<p class="text-sm mt-1 whitespace-pre-wrap">{{ item.description }}</p>
+							<strong>{{ item.item_name || item.category }}</strong>
+							<p v-if="item.description" class="text-sm mt-1 whitespace-pre-wrap">{{ item.description }}</p>
 							<p class="text-xs text-muted mt-1">
+								<span v-if="item.item_name">{{ item.category }} · </span>
 								{{ item.supplier_name || "Supplier not recorded" }}
 								<span v-if="item.invoice_number">
 									· {{ item.invoice_number }}</span

@@ -257,7 +257,7 @@
 						<h2 class="step-title !mb-0"><span class="step-num" :class="{ 'step-num--done': itemsComplete }" aria-hidden="true">{{ stepNo.items }}</span>Expense items</h2>
 						<p class="text-sm text-muted mt-1">
 							<template v-if="generatesInvoice">
-								Enter the project category and business purpose. The signed invoice
+								Enter the item name and project category. The signed invoice
 								below supplies the amount and receipt evidence.
 							</template>
 							<template v-else>
@@ -290,6 +290,9 @@
 						</button>
 					</div>
 					<div class="expense-portal-grid">
+						<label class="field-label sm:col-span-2"
+							>Item name *<input v-model.trim="item.item_name" maxlength="140" required class="field-input" />
+						</label>
 						<label class="field-label"
 							>Date shown on invoice / bill *<input
 								v-model="item.expense_date"
@@ -319,9 +322,8 @@
 								class="field-input"
 						/></label>
 						<label class="field-label sm:col-span-2"
-							>Description and business purpose *<textarea
+							>Description and business purpose (optional)<textarea
 								v-model.trim="item.description"
-								required
 								maxlength="1000"
 								rows="3"
 								class="field-input"
@@ -493,6 +495,7 @@ const blankExpense = () => ({
 	account: "",
 	supplier_name: "",
 	invoice_number: "",
+	item_name: "",
 	description: "",
 	amount: null,
 	receipt_filename: "",
@@ -501,7 +504,7 @@ const blankExpense = () => ({
 });
 const accountOptions = ref([]);
 const blankInvoiceItem = () => ({
-	key: itemKey++, description: "", amount: null,
+	key: itemKey++, item_name: "", description: "", amount: null,
 	account: accountOptions.value.length === 1 ? accountOptions.value[0].value : "",
 });
 const blankInvoice = () => ({
@@ -532,10 +535,11 @@ const stepNo = computed(() => {
 	return steps;
 });
 const invoiceTotal = invoice => invoice.items.reduce((sum, item) => sum + Number(item.amount || 0), 0);
-const completeItem = item => item.account && item.description && Number(item.amount) > 0;
+const itemIdentified = item => item.account && item.item_name?.trim();
+const completeItem = item => itemIdentified(item) && Number(item.amount) > 0;
 const isInvoiceReady = invoice => Boolean(invoice.invoice_date && invoice.invoice_date <= defaults.value.expense_date && invoice.receipt_content && invoice.items.every(completeItem));
 const receiptsReady = computed(() => receiptRows.value.filter(item => item.receipt_content || item.receipt_attachment).length);
-const itemsComplete = computed(() => usesInvoiceCards.value ? invoices.value.every(isInvoiceReady) : form.expenses.every(item => generatesInvoice.value ? item.account && item.description : completeItem(item) && (item.receipt_content || item.receipt_attachment)));
+const itemsComplete = computed(() => usesInvoiceCards.value ? invoices.value.every(isInvoiceReady) : form.expenses.every(item => generatesInvoice.value ? itemIdentified(item) : completeItem(item) && (item.receipt_content || item.receipt_attachment)));
 const projectLabel = computed(() => isCorrection.value ? correctionDetail.value?.project_name || correctionDetail.value?.project || "" : defaults.value.projects.find((project) => project.value === form.project)?.label || "");
 const sourceLabel = computed(() => sourceChoices.value?.find?.((source) => source.value === form.reimbursement_source)?.label || "Personal funds");
 const loading = ref(true);
@@ -597,7 +601,7 @@ const generatesInvoice = computed(
 );
 const invoiceSeed = computed(() => ({
 	expense_date: form.expenses[0]?.expense_date || "",
-	description: form.expenses[0]?.description || "",
+	description: form.expenses[0]?.item_name || form.expenses[0]?.description || "",
 }));
 const claimSignatureContext = computed(() => {
 	const item = form.expenses[0] || {};
@@ -608,6 +612,7 @@ const claimSignatureContext = computed(() => {
 		expense: {
 			expense_date: item.expense_date,
 			account: item.account,
+			item_name: item.item_name,
 			description: item.description,
 			amount: item.amount,
 		},
@@ -728,6 +733,7 @@ async function loadForm() {
 			account: item.account,
 			supplier_name: item.supplier_name,
 			invoice_number: item.invoice_number,
+			item_name: item.item_name || "",
 			description: item.description,
 			amount: Number(item.amount || 0),
 			receipt_filename: "",
@@ -744,7 +750,7 @@ async function loadForm() {
 async function changeClaimant(claimant) {
 	if (claimant === form.claimant || switchingClaimant.value) return;
 	const hasDetails = [...form.expenses, ...invoices.value].some(row => row.receipt_content || row.supplier_name || row.invoice_number)
-		|| [...form.expenses, ...invoices.value.flatMap(invoice => invoice.items)].some(item => item.description || item.amount);
+		|| [...form.expenses, ...invoices.value.flatMap(invoice => invoice.items)].some(item => item.item_name || item.description || item.amount);
 	if (hasDetails && !window.confirm("Changing the employee will clear the expense details and receipts. Continue?")) {
 		choosingOther.value = Boolean(form.claimant);
 		claimantPickerKey.value += 1;
@@ -877,7 +883,7 @@ async function submitClaim(event) {
 		if (loadingAccounts.value || !invoices.value.every(isInvoiceReady)) {
 			const incomplete = invoices.value.find(invoice => !isInvoiceReady(invoice));
 			if (incomplete) activeInvoice.value = incomplete.key;
-			error.value = "Complete each invoice and select a project expense category for every item.";
+			error.value = "Complete each invoice and enter an item name, category and amount for every item.";
 			return;
 		}
 	} else if (

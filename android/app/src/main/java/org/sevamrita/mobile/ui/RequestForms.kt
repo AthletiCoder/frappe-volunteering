@@ -107,6 +107,7 @@ fun ExpenseRequestScreen(
     var category by remember(form) { mutableStateOf("") }
     var supplier by remember(form) { mutableStateOf("") }
     var invoice by remember(form) { mutableStateOf("") }
+    var itemName by remember(form) { mutableStateOf("") }
     var description by remember(form) { mutableStateOf("") }
     var amount by remember(form) { mutableStateOf("") }
     var receipt by remember(form) { mutableStateOf<Evidence?>(null) }
@@ -149,7 +150,8 @@ fun ExpenseRequestScreen(
             SelectField("Expense break-up *", category, accounts.map { it.text("value") to it.display("label") }) { category = it }
             OutlinedTextField(supplier, { supplier = it }, label = { Text("Supplier / payee") }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(invoice, { invoice = it }, label = { Text("Receipt / invoice number") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(description, { description = it }, label = { Text("Description and business purpose *") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+            OutlinedTextField(itemName, { itemName = it.take(140) }, label = { Text("Item name *") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(description, { description = it.take(1000) }, label = { Text("Description and business purpose (optional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
             OutlinedTextField(amount, { amount = it }, label = { Text("Amount (INR) *") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedButton(onClick = { picker.launch(arrayOf("application/pdf", "image/png", "image/jpeg")) }, modifier = Modifier.fillMaxWidth()) {
                 Text(receipt?.let { "Receipt: ${it.name}" } ?: "Attach private receipt *")
@@ -163,7 +165,7 @@ fun ExpenseRequestScreen(
                 project.isBlank() -> "Choose a project."
                 category.isBlank() -> "Choose an expense break-up."
                 source == "OWN_ADVANCE" && advance.isBlank() -> "Choose a paid advance."
-                description.isBlank() -> "Describe the expense and business purpose."
+                itemName.isBlank() -> "Enter an item name."
                 value == null || !value.isFinite() || value <= 0 -> "Enter a positive amount."
                 receipt == null -> "Attach the receipt."
                 else -> ""
@@ -171,7 +173,7 @@ fun ExpenseRequestScreen(
             if (error.isBlank()) {
                 val bill = JSONObject().put("expense_date", date).put("account", category)
                     .put("supplier_name", supplier.trim()).put("invoice_number", invoice.trim())
-                    .put("description", description.trim()).put("amount", value)
+                    .put("item_name", itemName.trim()).put("description", description.trim()).put("amount", value)
                     .put("receipt_filename", receipt!!.name).put("receipt_content", receipt!!.base64)
                 val payload = JSONObject().put("project", project).put("reimbursement_source", source)
                     .put("expenses", JSONArray().put(bill))

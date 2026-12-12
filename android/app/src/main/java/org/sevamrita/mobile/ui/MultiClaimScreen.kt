@@ -39,6 +39,7 @@ import java.time.LocalDate
 
 private class BillItem {
     var category by mutableStateOf("")
+    var itemName by mutableStateOf("")
     var description by mutableStateOf("")
     var amount by mutableStateOf("")
 }
@@ -99,7 +100,8 @@ fun MultiClaimScreen(state: PortalState, model: PortalViewModel) {
             bill.items.forEachIndexed { index, item ->
                 Text("Item ${index + 1}")
                 SelectField("Expense break-up *", item.category, accounts.map { it.text("value") to it.display("label") }) { item.category = it }
-                OutlinedTextField(item.description, { item.description = it }, label = { Text("Description and business purpose *") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(item.itemName, { item.itemName = it.take(140) }, label = { Text("Item name *") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(item.description, { item.description = it.take(1000) }, label = { Text("Description and business purpose (optional)") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(item.amount, { item.amount = it }, label = { Text("Amount (INR) *") }, modifier = Modifier.fillMaxWidth())
                 if (bill.items.size > 1) TextButton(onClick = { bill.items.remove(item) }) { Text("Remove item") }
             }
@@ -120,7 +122,7 @@ fun MultiClaimScreen(state: PortalState, model: PortalViewModel) {
                     accounts.isEmpty() -> "No expense break-up is available for this project."
                     bills.any { runCatching { LocalDate.parse(it.date) > today }.getOrDefault(true) } -> "Invoice dates must be valid and not in the future."
                     bills.any { it.evidence == null } -> "Attach a receipt to every invoice."
-                    bills.any { it.items.any { item -> item.category.isBlank() || item.description.isBlank() || (item.amount.toDoubleOrNull() ?: 0.0) <= 0 } } -> "Complete every expense item with category, description and positive amount."
+                    bills.any { it.items.any { item -> item.category.isBlank() || item.itemName.isBlank() || (item.amount.toDoubleOrNull() ?: 0.0) <= 0 } } -> "Enter an item name, category and positive amount for every expense."
                     source == "MANAGER_ADVANCE" && bills.sumOf { it.total() } > (form.optJSONObject("manager_advance")?.optDouble("maximum_available") ?: 0.0) -> "The manager's advance does not cover the combined amount."
                     else -> ""
                 }
@@ -129,7 +131,7 @@ fun MultiClaimScreen(state: PortalState, model: PortalViewModel) {
                     bills.forEach { bill ->
                         val items = JSONArray()
                         bill.items.forEach { item -> items.put(JSONObject().put("account", item.category)
-                            .put("description", item.description.trim()).put("amount", item.amount.toDouble())) }
+                            .put("item_name", item.itemName.trim()).put("description", item.description.trim()).put("amount", item.amount.toDouble())) }
                         invoices.put(JSONObject().put("invoice_date", bill.date).put("invoice_number", bill.number.trim())
                             .put("supplier_name", bill.supplier.trim()).put("receipt_filename", bill.evidence!!.name)
                             .put("receipt_content", bill.evidence!!.base64).put("items", items))

@@ -44,6 +44,7 @@ fun CombinedClaimScreen(state: PortalState, model: PortalViewModel) {
     var category by remember(form) { mutableStateOf("") }
     var supplier by remember(form) { mutableStateOf("") }
     var invoiceNumber by remember(form) { mutableStateOf("") }
+    var itemName by remember(form) { mutableStateOf("") }
     var description by remember(form) { mutableStateOf("") }
     var amount by remember(form) { mutableStateOf("") }
     var receipt by remember(form) { mutableStateOf<Evidence?>(null) }
@@ -72,7 +73,8 @@ fun CombinedClaimScreen(state: PortalState, model: PortalViewModel) {
         item { SectionCard {
             DateField("Date on invoice *", date) { date = it }
             SelectField("Expense break-up *", category, accounts.map { it.text("value") to it.display("label") }) { category = it }
-            OutlinedTextField(description, { description = it }, label = { Text("Description and business purpose *") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(itemName, { itemName = it.take(140) }, label = { Text("Item name *") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(description, { description = it.take(1000) }, label = { Text("Description and business purpose (optional)") }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(amount, { amount = it }, label = { Text("Amount (INR) *") }, modifier = Modifier.fillMaxWidth())
         } }
         item { SectionCard {
@@ -95,7 +97,7 @@ fun CombinedClaimScreen(state: PortalState, model: PortalViewModel) {
                     project.isBlank() -> "Choose a project."
                     category.isBlank() -> "Choose an expense break-up."
                     source == "OWN_ADVANCE" && advance.isBlank() -> "Choose a paid advance."
-                    description.isBlank() -> "Describe the expense and business purpose."
+                    itemName.isBlank() -> "Enter an item name."
                     value == null || !value.isFinite() || value <= 0 -> "Enter a positive amount."
                     runCatching { LocalDate.parse(date) > LocalDate.now() }.getOrDefault(true) -> "Choose a valid invoice date, not in the future."
                     invoicePath.isBlank() -> "Choose whether to attach or generate an invoice."
@@ -105,7 +107,7 @@ fun CombinedClaimScreen(state: PortalState, model: PortalViewModel) {
                 }
                 if (error.isBlank()) {
                     val item = JSONObject().put("expense_date", date).put("account", category)
-                        .put("description", description.trim()).put("amount", value)
+                        .put("item_name", itemName.trim()).put("description", description.trim()).put("amount", value)
                     if (invoicePath == "EXISTING") item.put("supplier_name", supplier.trim())
                         .put("invoice_number", invoiceNumber.trim()).put("receipt_filename", receipt!!.name)
                         .put("receipt_content", receipt!!.base64)

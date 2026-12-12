@@ -176,14 +176,21 @@ class IntegrationTestExpenseClaimPortal(IntegrationTestCase):
 			"supplier_name": item["supplier_name"], "receipt_filename": item["receipt_filename"],
 			"receipt_content": item["receipt_content"],
 			"items": [
-				{"account": item["account"], "description": "Line one", "amount": 75},
-				{"account": item["account"], "description": "Line two", "amount": 50},
+				{"account": item["account"], "item_name": "", "description": "Training material", "amount": 75},
+				{"account": item["account"], "item_name": "Pens", "amount": 50},
 			],
 		}
+		with self.assertRaisesRegex(frappe.ValidationError, "Item name is required"):
+			submit_expense_claim(payload)
+		payload["invoice"]["items"][0]["item_name"] = "Notebooks"
 		result = submit_expense_claim(payload)
 		claim = frappe.get_doc("Expense Claim", result["name"])
 		self.assertEqual(result["total"], 125)
 		self.assertEqual(len(claim.expenses), 2)
+		self.assertEqual(claim.remark, "Notebooks · Pens")
+		self.assertEqual(claim.expenses[0].description, "Training material")
+		self.assertEqual(get_my_expense_claim(claim.name)["expenses"][1]["item_name"], "Pens")
+		self.assertFalse(claim.expenses[1].description)
 		self.assertEqual(claim.expenses[0].receipt_attachment, claim.expenses[1].receipt_attachment)
 		self.assertEqual(frappe.db.count("File", {"attached_to_doctype": "Expense Claim", "attached_to_name": claim.name, "is_private": 1}), 1)
 		old_url = claim.expenses[0].receipt_attachment
@@ -448,10 +455,12 @@ class IntegrationTestExpenseClaimPortal(IntegrationTestCase):
 			self.assertEqual(result["total"], 350)
 			claims = [frappe.get_doc("Expense Claim", row["name"]) for row in result["claims"]]
 			self.assertEqual([str(row.posting_date) for row in claims], ["2026-03-31", "2026-04-01"])
-			for claim, expected_year in zip(claims, ["2025-2026", "2026-2027"]):
+			for claim, fiscal_year_start in zip(claims, ["2025-04-01", "2026-04-01"], strict=True):
 				gl_row = claim.get_gl_dict({"account": self.account, "debit": 1})
 				self.assertEqual(gl_row.posting_date, claim.posting_date)
-				self.assertEqual(gl_row.fiscal_year, expected_year)
+				self.assertEqual(
+					str(frappe.db.get_value("Fiscal Year", gl_row.fiscal_year, "year_start_date")), fiscal_year_start
+				)
 			self.assertEqual({row.expense_submission_id for row in claims}, {result["submission_id"]})
 			self.assertEqual([get_document_approval_amount(claim) for claim in claims], [125, 225])
 			with patch("volunteering.volunteering.approval_routing.get_accounting_settings", return_value=frappe._dict(tier_1_limit=150, tier_2_limit=250)):
@@ -595,11 +604,12 @@ class IntegrationTestExpenseClaimPortal(IntegrationTestCase):
 	@patch("volunteering.volunteering.invoice_generator.generate_invoice_documents")
 	def test_generated_invoice_rejects_claim_details_changed_after_signing(self, generate):
 		payload = self._payload()
+		payload["expenses"][0]["item_name"] = "Training supplies"
 		invoice = {
 			"volunteer_signature_data": "data:image/png;base64,signed",
 			"signature_context": _generated_invoice_claim_context(payload),
 		}
-		payload["expenses"][0]["description"] = "Changed purpose after signing"
+		payload["expenses"][0]["item_name"] = "Changed item name after signing"
 		frappe.set_user(self.user)
 		with self.assertRaisesRegex(frappe.ValidationError, "changed after signing"):
 			submit_generated_invoice_expense_claim(payload, invoice)
@@ -628,6 +638,8 @@ class IntegrationTestExpenseClaimPortal(IntegrationTestCase):
 		detail = get_my_expense_claim(result["name"])
 		self.assertTrue(detail["can_correct"])
 		item = detail["expenses"][0]
+		self.assertEqual(item["description"], "Portal test expense")
+		item.update(item_name="Training supplies", description="")
 		item["supplier_name"] = "Corrected supplier"
 		item.pop("category")
 		item.pop("sanctioned_amount")
@@ -639,6 +651,8 @@ class IntegrationTestExpenseClaimPortal(IntegrationTestCase):
 		self.assertEqual(corrected["workflow_state"], "Pending Receipt Review")
 		claim = frappe.get_doc("Expense Claim", result["name"])
 		self.assertEqual(claim.expenses[0].supplier_name, "Corrected supplier")
+		self.assertEqual(claim.expenses[0].item_name, "Training supplies")
+		self.assertFalse(claim.expenses[0].description)
 		self.assertEqual(claim.receipt_review_status, "Pending Review")
 
 	def test_employee_history_lists_and_opens_only_their_claim(self):

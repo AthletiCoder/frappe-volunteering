@@ -38,9 +38,10 @@
 						<button v-if="invoice.items.length > 1" type="button" class="text-sm font-medium text-bad" :aria-label="`Remove expense item ${index + 1}`" :disabled="busy" @click="$emit('remove-item', index)">Remove</button>
 					</div>
 					<div class="grid gap-4 sm:grid-cols-2">
+						<label class="field-label sm:col-span-2">Item name *<input v-model.trim="item.item_name" maxlength="140" required class="field-input" /></label>
 						<SearchSelect v-model="item.account" :options="accounts" :disabled="accountsDisabled" label="Project expense category *" placeholder="Type to find an approved expense category" required />
 						<label class="field-label">Amount ({{ currency }}) *<input v-model.number="item.amount" type="number" min="0.01" step="0.01" required class="field-input" /></label>
-						<label class="field-label sm:col-span-2">Description and business purpose *<textarea v-model.trim="item.description" maxlength="1000" rows="2" required class="field-input" /></label>
+						<label class="field-label sm:col-span-2">Description and business purpose (optional)<textarea v-model.trim="item.description" maxlength="1000" rows="2" class="field-input" /></label>
 					</div>
 				</section>
 			</div>

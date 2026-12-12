@@ -328,6 +328,7 @@ def get_expense_claim_work_item(name: str, review_project: str | None = None, ap
 				"category": labels.get(row.get("project_expense_account")) or _("Project expense"),
 				"supplier_name": row.get("supplier_name") or "",
 				"invoice_number": row.get("supplier_invoice_number") or "",
+				"item_name": row.get("item_name") or "",
 				"description": row.description or "",
 				"amount": flt(row.amount, 2),
 				"sanctioned_amount": flt(row.sanctioned_amount, 2),
@@ -438,7 +439,7 @@ def decide_expense_claim(name: str, action: str, sanctioned_amounts=None, reason
 		if amount < 0 or amount > flt(row.amount, 2):
 			frappe.throw(
 				_("Sanctioned amount for {0} must be between zero and the claimed amount.").format(
-					row.description or row.name
+					row.get("item_name") or row.description or row.name
 				)
 			)
 		row.sanctioned_amount = amount

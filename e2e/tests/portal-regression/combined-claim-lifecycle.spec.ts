@@ -32,7 +32,8 @@ test('Signed combined invoice → private PDF → receipt correction → employe
 	await page.getByRole('button', { name: /^No, prepare one now/ }).click();
 	await page.getByRole('combobox', { name: 'Project expense category *', exact: true }).click();
 	await page.getByRole('listbox', { name: 'Project expense category *', exact: true }).getByRole('option').first().click();
-	await page.getByLabel('Description and business purpose *', { exact: true }).fill('QA ONLY: utensils for a fictional training kitchen');
+	await page.getByLabel('Item name *', { exact: true }).fill('QA ONLY: utensils for a fictional training kitchen');
+	await expect(page.getByLabel('Description and business purpose (optional)', { exact: true })).not.toHaveAttribute('required');
 	const invoice = page.getByRole('region', { name: 'Invoice generation' });
 	await invoice.getByLabel('Legal name *', { exact: true }).fill('QA Training Utensils Supplier');
 	await invoice.getByLabel('Address *', { exact: true }).fill('10 Training Lane, Pune, Maharashtra 411045');
@@ -69,6 +70,7 @@ test('Signed combined invoice → private PDF → receipt correction → employe
 		await loginViaAPI(reviewer.request, PERSONAS.receipt_reviewer.email, PERSONAS.receipt_reviewer.password);
 		const reviewURL = '/volunteering/expense-claim-workflow?claim=' + encodeURIComponent(created.name);
 		await reviewer.goto(reviewURL);
+		await expect(reviewer.locator('.expense-row').getByText('QA ONLY: utensils for a fictional training kitchen', { exact: true })).toBeVisible();
 		await expect(reviewer.getByRole('link', { name: 'Open private receipt', exact: true })).toHaveAttribute('href', originalURL!);
 		await reviewer.getByLabel('Review notes', { exact: true }).fill('QA: please clarify the utensil description and attach the corrected bill.');
 		await reviewer.getByRole('button', { name: 'Request correction', exact: true }).click();
@@ -76,7 +78,8 @@ test('Signed combined invoice → private PDF → receipt correction → employe
 		await page.reload();
 		await page.getByRole('link', { name: 'Correct and resubmit', exact: true }).click();
 		await expect(page.getByText('Why correction was requested', { exact: true })).toBeVisible();
-		await page.getByLabel('Description and business purpose *', { exact: true }).fill('QA ONLY: corrected description — one demonstration kitchen spoon');
+		await expect(page.getByLabel('Item name *', { exact: true })).toHaveValue('QA ONLY: utensils for a fictional training kitchen');
+		await page.getByLabel('Description and business purpose (optional)', { exact: true }).fill('QA ONLY: corrected description — one demonstration kitchen spoon');
 		await page.getByLabel('Receipt evidence *', { exact: true }).setInputFiles(qaReceipt('Corrected QA bill: one spoon INR 80'));
 		await page.getByLabel('Correction note', { exact: true }).fill('Clarified the item and replaced the QA bill; amount unchanged.');
 		const resubmitted = page.waitForResponse(result => result.url().includes('expense_claim_portal.resubmit_expense_claim'));
@@ -99,6 +102,8 @@ test('Signed combined invoice → private PDF → receipt correction → employe
 		const detail = await portalCall(page, CLAIM + 'get_my_expense_claim', { name: created.name });
 		expect(detail.workflow_state).toBe('Pending Approval');
 		expect(detail.receipt_review_status).toBe('Verified');
+		expect(detail.expenses[0].item_name).toBe('QA ONLY: utensils for a fictional training kitchen');
+		expect(detail.expenses[0].description).toBe('QA ONLY: corrected description — one demonstration kitchen spoon');
 	} finally {
 		await reviewerContext.close();
 	}

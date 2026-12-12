@@ -13,7 +13,7 @@ async function fillClaim(page: Page, suffix: string) {
   await page.getByRole('listbox', { name: 'Project expense category *', exact: true }).getByRole('option').first().click();
   await page.getByLabel('Supplier / payee').fill('QA ONLY Training Supplier');
   await page.getByLabel('Receipt / invoice number').fill(suffix);
-  await page.getByLabel('Description and business purpose *').fill('QA ONLY: claim safety test ' + suffix);
+  await page.getByLabel('Item name *').fill('QA ONLY: claim safety test ' + suffix);
   await page.getByLabel(/Amount \(/).fill('88');
   await page.getByLabel('Receipt evidence *').setInputFiles(qaReceipt('QA ONLY claim retry receipt ' + suffix));
 }
@@ -46,7 +46,7 @@ test('unconfirmed request and receipts survive refresh; retry checks before rese
   await page.getByRole('button',{name:'Submit for receipt review',exact:true}).click();
   await expect(page.getByRole('button',{name:'Retry saved submission',exact:true})).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel('Description and business purpose *')).toHaveValue('QA ONLY: claim safety test '+tag);
+  await expect(page.getByLabel('Item name *')).toHaveValue('QA ONLY: claim safety test '+tag);
   await expect(page.getByText('Ready to upload privately:',{exact:false})).toBeVisible();
   await page.unroute(SUBMIT);await page.unroute(STATUS);
   await page.getByRole('button',{name:'Retry saved submission',exact:true}).click();

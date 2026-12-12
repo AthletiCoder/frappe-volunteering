@@ -51,7 +51,7 @@ test('An Expense Claim Filer files for an employee without Accounts or HR access
     const suffix = Date.now();
     await page.getByLabel('Supplier / payee').fill('QA only stationery');
     await page.getByLabel('Receipt / invoice number').fill(`DELEGATED-${suffix}`);
-    await page.getByLabel('Description and business purpose *').fill(`QA only delegated expense ${suffix}`);
+    await page.getByLabel('Item name *').fill(`QA only delegated expense ${suffix}`);
     await page.getByLabel(/Amount \(/).fill('480');
     await page.getByLabel('Receipt evidence *').setInputFiles(qaReceipt(`Delegated claim ${suffix}`));
     await page.getByRole('button', { name: 'Submit for receipt review', exact: true }).click();
@@ -95,7 +95,7 @@ test('A Board of Directors claim goes to Accounts after independent receipt revi
     await page.getByRole('combobox', { name: 'Project expense category *', exact: true }).click();
     await page.getByRole('listbox', { name: 'Project expense category *', exact: true }).getByRole('option').first().click();
     const suffix = Date.now();
-    await page.getByLabel('Description and business purpose *').fill(`QA Board expense ${suffix}`);
+    await page.getByLabel('Item name *').fill(`QA Board expense ${suffix}`);
     await page.getByLabel(/Amount \(/).fill('500');
     await page.getByLabel('Receipt evidence *').setInputFiles(qaReceipt(`QA Board expense ${suffix}`));
     await page.getByRole('button', { name: 'Submit for receipt review', exact: true }).click();

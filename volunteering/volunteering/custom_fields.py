@@ -396,6 +396,12 @@ ACCOUNTING_CUSTOM_FIELDS = {
 	],
 	"Expense Claim Detail": [
 		{
+			"fieldname": "item_name",
+			"label": "Item Name",
+			"fieldtype": "Data",
+			"insert_after": "description",
+		},
+		{
 			"fieldname": "project_expense_account",
 			"label": "Project Expense Category",
 			"fieldtype": "Autocomplete",
@@ -413,7 +419,7 @@ ACCOUNTING_CUSTOM_FIELDS = {
 			"fieldname": "supplier_name",
 			"label": "Supplier / Payee",
 			"fieldtype": "Data",
-			"insert_after": "description",
+			"insert_after": "item_name",
 			"in_list_view": 1,
 		},
 		{

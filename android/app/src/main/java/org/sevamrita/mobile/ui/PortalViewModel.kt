@@ -960,12 +960,14 @@ class PortalViewModel(application: Application) : AndroidViewModel(application) 
         val claim = state.value.form
         val payload = JSONObject(details.toString())
         val expense = claim.optJSONArray("expenses")?.optJSONObject(0) ?: JSONObject()
+        val expenseContext = JSONObject().put("expense_date", expense.text("expense_date"))
+            .put("account", expense.text("account")).put("description", expense.text("description"))
+            .put("amount", expense.optDouble("amount"))
+        if (expense.has("item_name")) expenseContext.put("item_name", expense.text("item_name"))
         val context = JSONObject().put("project", claim.text("project"))
             .put("reimbursement_source", claim.text("reimbursement_source"))
             .put("employee_advance", claim.text("employee_advance"))
-            .put("expense", JSONObject().put("expense_date", expense.text("expense_date"))
-                .put("account", expense.text("account")).put("description", expense.text("description"))
-                .put("amount", expense.optDouble("amount")))
+            .put("expense", expenseContext)
         payload.put("signature_context", context)
         for (kind in listOf("volunteer", "vendor")) {
             if (kind == "vendor" && !payload.optBoolean("vendor_will_sign")) continue

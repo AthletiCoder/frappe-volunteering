@@ -265,7 +265,7 @@ test.describe("Employee expense portal @ui @expense-portal", () => {
       .getByLabel("Receipt / invoice number", { exact: true })
       .fill(`PORTAL-DEMO-${Date.now()}`);
     await page
-      .getByLabel("Description and business purpose *", { exact: true })
+      .getByLabel("Item name *", { exact: true })
       .fill("Fictional local test purchase, no real payment");
     await page.getByLabel(/^Amount \(/).fill("12500");
     await page.getByLabel("Receipt evidence *", { exact: true }).setInputFiles({
