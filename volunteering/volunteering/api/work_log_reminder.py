@@ -1,4 +1,7 @@
-"""Morning reminder: paid employees missing yesterday's Daily Work Log.
+"""Morning reminder: employees missing yesterday's Daily Work Log.
+
+HR decides per employee whether work logging is required (Employee Work Leave
+Requirement). Paid or unpaid status plays no part.
 
 Phase 1 channel is email. Org toggle + hour live on Daily Work Log Settings;
 each user can opt out via User.work_log_reminder_opt_in (SPA + Desk).
@@ -11,7 +14,6 @@ from frappe import _
 from frappe.utils import add_days, cint, formatdate, get_datetime, getdate, nowdate
 
 from volunteering.volunteering.attendance_service import (
-	get_active_employees,
 	get_approved_leave,
 	get_holiday_info,
 	get_submitted_work_log,
@@ -20,7 +22,7 @@ from volunteering.volunteering.attendance_service import (
 from volunteering.volunteering.doctype.daily_work_log.daily_work_log import (
 	get_daily_work_log_settings,
 )
-from volunteering.volunteering.employment_type import is_unpaid_employee
+from volunteering.volunteering.employee_requirements import work_logs_disabled
 
 HOME_URL = "/volunteering/home"
 WORK_LOG_NEW_URL = "/desk/daily-work-log/new"
@@ -46,7 +48,7 @@ def run_morning_missing_log_reminders(force=False, reference_date=None):
 
 
 def send_missing_log_reminders(log_date=None, force=False, employees=None):
-	"""Email each eligible paid employee who has no submitted work log for log_date.
+	"""Email each employee who needs work logging and has no submitted log for log_date.
 
 	`employees` optionally limits the run (tests / manual targeting).
 	"""
@@ -61,7 +63,7 @@ def send_missing_log_reminders(log_date=None, force=False, employees=None):
 	sender = (settings.get("missing_log_reminder_sender") or "").strip() or None
 	sent = []
 	skipped = []
-	targets = list(employees) if employees is not None else get_active_employees(log_date)
+	targets = list(employees) if employees is not None else _reminder_targets(log_date)
 
 	for employee in targets:
 		reason = _skip_reason(employee, log_date)
@@ -99,9 +101,24 @@ def send_missing_log_reminders(log_date=None, force=False, employees=None):
 	}
 
 
+def _reminder_targets(log_date):
+	"""Active employees on log_date, paid or unpaid. HR's work-logging setting filters them later."""
+	employees = frappe.get_all(
+		"Employee",
+		filters={"status": "Active", "date_of_joining": ["<=", log_date]},
+		fields=["name", "relieving_date"],
+	)
+	return [
+		employee.name
+		for employee in employees
+		if not employee.relieving_date or getdate(employee.relieving_date) >= log_date
+	]
+
+
 def _skip_reason(employee, log_date):
-	if is_unpaid_employee(employee):
-		return "unpaid"
+	# Skip if logging is off today (no longer required) or was off on the log date.
+	if work_logs_disabled(employee) or work_logs_disabled(employee, log_date):
+		return "work logging disabled"
 	if get_holiday_info(employee, log_date):
 		return "holiday"
 	if get_approved_leave(employee, log_date):
@@ -215,8 +232,11 @@ def get_notification_preferences():
 		raw = frappe.db.get_value("User", user, OPT_IN_FIELD)
 		opt_in = True if raw is None else bool(cint(raw))
 	settings = get_daily_work_log_settings()
+	employee = frappe.db.get_value("Employee", {"user_id": user}, "name")
+	disabled = work_logs_disabled(employee)
 	return {
 		"work_log_reminder_opt_in": opt_in,
+		"work_logs_disabled": disabled,
 		"org_enabled": bool(cint(settings.get("enable_missing_log_reminder", 1))),
 		"reminder_hour": cint(settings.get("missing_log_reminder_hour") or 9),
 		"browser_permission": None,

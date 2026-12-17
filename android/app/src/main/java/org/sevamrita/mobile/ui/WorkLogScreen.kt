@@ -97,6 +97,7 @@ fun WorkLogScreen(state: PortalState, model: PortalViewModel) {
     var showNotes by remember(log.text("name")) { mutableStateOf(draft?.notes?.isNotBlank() == true) }
     var remarks by remember(log.text("name"), log.text("modified")) { mutableStateOf(log.text("manager_remarks")) }
     if (draft == null) {
+        WorkLoggingOffDialog(state, model)
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(if (state.workLogLoading) "Loading work log…" else "Open a work log to continue.") }
         return
     }

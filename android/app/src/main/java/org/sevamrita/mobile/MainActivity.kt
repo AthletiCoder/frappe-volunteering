@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material3.AlertDialog
 import org.sevamrita.mobile.ui.ChatView
+import org.sevamrita.mobile.ui.canOpenTasksSection
 import org.sevamrita.mobile.ui.TrackerFilter
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
@@ -280,10 +281,8 @@ private fun PortalApp(model: PortalViewModel, onExit: () -> Unit, workLink: Work
         motion.animateTo(1f, tween(durationMillis = 170, easing = FastOutSlowInEasing))
     }
     val workLogPage = route.view in listOf(ChatView.WORK_LOGS, ChatView.WORK_LOG, ChatView.TIME_LEAVE)
-    val workLogging = state.chatHome.optJSONObject("work_logging")
-    val canLogWork = workLogging?.optBoolean("can_create") == true || workLogging?.optBoolean("can_review_team") == true
     val rootViews = listOf(ChatView.CONVERSATIONS, ChatView.MY_TASKS, ChatView.MY_TRACKERS, ChatView.WORK_LOGS, ChatView.TIME_LEAVE)
-    val canSwitchSections = canLogWork
+    val canSwitchSections = TasksSection.entries.count { state.chatHome.canOpenTasksSection(it) } > 1
     val showSectionMenu = canSwitchSections && route.view in rootViews && state.page != Page.RECEIPT
     LaunchedEffect(canSwitchSections) { if (!canSwitchSections) sectionDrawer.close() }
     val roomChat = state.page != Page.RECEIPT && route.view == ChatView.CHAT
@@ -319,7 +318,7 @@ private fun PortalApp(model: PortalViewModel, onExit: () -> Unit, workLink: Work
                     Triple(TasksSection.CHATS, "Chats", Icons.AutoMirrored.Filled.Chat),
                     Triple(TasksSection.WORK_LOGS, "Work logs", Icons.Default.Schedule),
                     Triple(TasksSection.TIME_LEAVE, "Time and leave", Icons.Default.Schedule)
-                ).filter { it.first != TasksSection.CHATS || state.chatHome.optBoolean("chat_access",true) }) NavigationDrawerItem(
+                ).filter { state.chatHome.canOpenTasksSection(it.first) }) NavigationDrawerItem(
                     label = { Text(label) },
                     selected = route.section() == section,
                     icon = { Icon(icon, contentDescription = null) },

@@ -43,8 +43,8 @@ for (const viewport of [{width:1440,height:1000},{width:390,height:844}]) {
    const u=fixtures.users.hr;expect((await request.post('/api/method/login',{form:{usr:u.email,pwd:u.password}})).ok()).toBeTruthy();
    await page.goto('/volunteering/time-leave?view=policy');
    await expect(page.getByRole('heading',{name:'Policy history',exact:true})).toBeVisible();
-   await expect(page.getByLabel('First month of leave year',{exact:true})).toHaveValue('1');
-   await expect(page.getByLabel('Weekly off',{exact:true})).toHaveValue('6');
+   await expect(page.getByRole('combobox',{name:'First month of leave year',exact:true})).toHaveValue('1');
+   await expect(page.getByRole('combobox',{name:'Weekly off',exact:true})).toHaveValue('6');
    await expect(page.getByLabel('Paid leave earned each month',{exact:true})).toHaveValue('2.5');
    const december=page.getByRole('heading',{name:'Policy history',exact:true}).locator('..').locator('div.border-t').filter({hasText:'Team policy charter effective 1 December 2026'});
    await december.getByRole('button',{name:'Use as starting values',exact:true}).click();

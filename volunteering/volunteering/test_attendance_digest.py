@@ -14,10 +14,13 @@ from volunteering.volunteering.api.attendance_digest import (
 	_build_rows,
 	_digest_recipients,
 	_is_due,
+	_period_rows,
 	_render_html,
 	_row_for_employee,
 	send_work_log_digest,
 )
+from volunteering.volunteering.employee_requirements import work_logs_required_during
+from volunteering.volunteering.employment_type import UNPAID_EMPLOYMENT_TYPE, ensure_employment_type
 from volunteering.volunteering.attendance_service import get_holiday_info
 from volunteering.volunteering.leave_setup import WEEKLY_OFF_DAY
 from volunteering.volunteering.test_utils import (
@@ -52,6 +55,9 @@ class IntegrationTestAttendanceDigest(IntegrationTestCase):
 		return add_days(nowdate(), -10)
 
 	def _cleanup(self):
+		ensure_employment_type("Full-time")
+		frappe.db.set_value("Employee", self.employee, "employment_type", "Full-time")
+		frappe.db.delete("Employee Work Leave Requirement", {"employee": self.employee})
 		frappe.db.delete(
 			"Daily Work Log", {"employee": self.employee, "date": self.attendance_date}
 		)
@@ -68,6 +74,73 @@ class IntegrationTestAttendanceDigest(IntegrationTestCase):
 				as_dict=True,
 			)
 		)
+
+	def _set_work_logs(self, value, effective_from):
+		frappe.get_doc({
+			"doctype": "Employee Work Leave Requirement",
+			"employee": self.employee,
+			"effective_from": effective_from,
+			"work_logs": value,
+			"personal_leave": "Applicable",
+		}).insert(ignore_permissions=True)
+
+	def _employee_name(self):
+		return frappe.db.get_value("Employee", self.employee, "employee_name") or self.employee
+
+	def _submit_log(self, hours=7):
+		doc = frappe.get_doc({
+			"doctype": "Daily Work Log",
+			"employee": self.employee,
+			"date": self.attendance_date,
+			"items": [{
+				"task_title": "Digest fixture",
+				"project": self.project,
+				"description": "Campaign coordination for the digest test.",
+				"time_spent_hours": hours,
+			}],
+		})
+		doc.flags.hr_exception_reason = "Verified historical attendance digest fixture beyond the logging window"
+		doc.insert(ignore_permissions=True)
+		doc.submit()
+		return doc
+
+	def test_unpaid_employee_who_needs_work_logs_is_in_daily_digest(self):
+		ensure_employment_type()
+		frappe.db.set_value("Employee", self.employee, "employment_type", UNPAID_EMPLOYMENT_TYPE)
+		rows = [row for row in _build_rows(self.attendance_date) if row["employee_name"] == self._employee_name()]
+		self.assertEqual(len(rows), 1)
+		self.assertTrue(rows[0]["missing_log"])
+
+	def test_employee_without_work_logging_is_left_out_of_daily_digest(self):
+		self._set_work_logs("Disabled", self.attendance_date)
+		names = {row["employee_name"] for row in _build_rows(self.attendance_date)}
+		self.assertNotIn(self._employee_name(), names)
+
+	def test_unpaid_employee_who_needs_work_logs_is_in_period_digest(self):
+		ensure_employment_type()
+		frappe.db.set_value("Employee", self.employee, "employment_type", UNPAID_EMPLOYMENT_TYPE)
+		rows = [row for row in _period_rows(self.attendance_date, self.attendance_date) if row["employee_name"] == self._employee_name()]
+		self.assertEqual(len(rows), 1)
+		self.assertTrue(rows[0]["no_log"])
+
+	def test_period_digest_skips_employee_without_work_logging_or_logs(self):
+		self._set_work_logs("Disabled", self.attendance_date)
+		names = {row["employee_name"] for row in _period_rows(self.attendance_date, self.attendance_date)}
+		self.assertNotIn(self._employee_name(), names)
+
+	def test_period_digest_keeps_logged_work_after_logging_is_disabled(self):
+		self._submit_log()
+		self._set_work_logs("Disabled", self.attendance_date)
+		rows = [row for row in _period_rows(self.attendance_date, self.attendance_date) if row["employee_name"] == self._employee_name()]
+		self.assertEqual(len(rows), 1)
+		self.assertEqual(rows[0]["days_logged"], 1)
+
+	def test_work_logs_required_during_sees_mid_period_change(self):
+		start = add_days(self.attendance_date, -3)
+		self._set_work_logs("Disabled", start)
+		self._set_work_logs("Default", add_days(start, 2))
+		self.assertTrue(work_logs_required_during(self.employee, start, self.attendance_date))
+		self.assertFalse(work_logs_required_during(self.employee, start, add_days(start, 1)))
 
 	def test_missing_log_is_flagged(self):
 		row = _row_for_employee(self._emp_dict(), self.attendance_date)

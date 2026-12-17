@@ -1,4 +1,7 @@
 CUSTOM_FIELDS = {
+	"Company": [
+		{"fieldname": "sf_home_payroll_payable", "label": "Home payroll payable account", "fieldtype": "Link", "options": "Account", "hidden": 1},
+	],
 	"User": [
 		{
 			"fieldname": "work_log_reminder_opt_in",
@@ -36,6 +39,9 @@ CUSTOM_FIELDS = {
 	"Salary Slip": [
 		{"fieldname":"sf_employer_pf", "label":"Employer PF contribution", "fieldtype":"Currency", "read_only":1},
 		{"fieldname":"sf_payroll_policy", "label":"Payroll policy revision", "fieldtype":"Link", "options":"HR Policy Revision", "read_only":1},
+	],
+	"Salary Detail": [
+		{"fieldname": "sf_payroll_profile_row", "label": "From employee payroll profile", "fieldtype": "Check", "hidden": 1, "read_only": 1},
 	],
 	"Attendance": [
 		{

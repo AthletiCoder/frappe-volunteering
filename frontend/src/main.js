@@ -21,6 +21,7 @@ const Profile = () => import("./views/Profile.vue");
 const ProjectAccountMapping = () => import("./views/ProjectAccountMapping.vue");
 const Team = () => import("./views/Team.vue");
 const HRManagement = () => import("./views/HRManagement.vue");
+const HrAttendance = () => import("./views/HrAttendance.vue");
 const EmployeeSettings = () => import("./views/EmployeeSettings.vue");
 const Payroll = () => import("./views/Payroll.vue");
 const SystemManagement = () => import("./views/SystemManagement.vue");
@@ -64,6 +65,7 @@ const router = createRouter({
 		{ path: "/advance-workflow", component: AdvanceWorkflow, name: "AdvanceWorkflow" },
 		{ path: "/team", component: Team, name: "Team" },
 		{ path: "/hr-management", component: HRManagement, name: "HRManagement" },
+	{ path: "/hr-management/attendance", component: HrAttendance, name: "HrAttendance" },
 		{ path: "/hr-management/employee-settings", component: EmployeeSettings, name: "EmployeeSettings" },
 		{
 			path: "/system-management",

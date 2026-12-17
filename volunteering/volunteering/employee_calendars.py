@@ -95,6 +95,10 @@ def sync_all_calendars():
 
 def prepare_salary_calendar(doc, method=None):
 	if doc.employee:
+		from volunteering.volunteering.payroll_attendance import calendar_payroll
+		if calendar_payroll(doc):
+			from volunteering.volunteering.hr_leave_balances import lock_employee
+			lock_employee(doc.employee)
 		for year in range(getdate(doc.start_date or nowdate()).year, getdate(doc.end_date or nowdate()).year + 1):
 			sync_employee_calendar(doc.employee, year)
 		if not doc.get("salary_slip_based_on_timesheet") and policy_on(doc.end_date).get("attendance_based_payroll"):
@@ -108,7 +112,8 @@ def prepare_salary_calendar(doc, method=None):
 def validate_salary_policy(doc, method=None):
 	from frappe import _
 	from volunteering.volunteering.hr_policy import applies_to_employee, deadline_for_log
-	if not doc.employee or not applies_to_employee(doc.employee) or not policy_on(doc.end_date).get("attendance_based_payroll"): return
+	from volunteering.volunteering.employee_requirements import requirements_by_employee, work_logs_disabled
+	if not doc.employee or not applies_to_employee(doc.employee, doc.end_date) or not policy_on(doc.end_date).get("attendance_based_payroll"): return
 	if doc.get("salary_slip_based_on_timesheet"): return
 	for doctype, filters in (("Leave Application", {"docstatus": 0}), ("Staff Time Request", {"request_type": ["in", ["Weekly Off Swap", "WFH", "Attendance Correction"]]})):
 		if frappe.db.exists(doctype, {**filters, "employee": doc.employee, "status": "Open", "from_date": ["<=", doc.end_date], "to_date": [">=", doc.start_date]}):
@@ -118,13 +123,27 @@ def validate_salary_policy(doc, method=None):
 			if row.salary_component in {"SF Employee PF","SF Professional Tax"} and row.amount:
 				if not frappe.db.get_value("Salary Component Account",{"parent":row.salary_component,"company":doc.company},"account"):
 					frappe.throw(_("Configure PF and Professional Tax liability ledgers in the People centre before submitting salary."))
+	from volunteering.volunteering.payroll_attendance import attendance_review, calendar_payroll
+	if calendar_payroll(doc):
+		if getdate(doc.actual_end_date) > getdate(nowdate()):
+			frappe.throw(_("Wait until the end of this employee’s payroll period before submitting the salary slip."))
+		pending = [row for row in attendance_review(doc) if row["pending"]]
+		if pending:
+			frappe.throw(_("Review {0} unresolved work dates in Home → Payroll → Salary slips before submitting. First date: {1}.").format(
+				len(pending), pending[0]["date"],
+			))
+		return
 	day, end = getdate(doc.start_date), getdate(doc.end_date)
 	person = frappe.db.get_value("Employee", doc.employee, ["date_of_joining", "relieving_date"], as_dict=True)
 	day = max(day, getdate(person.date_of_joining))
 	if person.relieving_date: end = min(end, getdate(person.relieving_date))
+	requirements = requirements_by_employee([doc.employee], end)
 	while day <= end:
-		if policy_on(day).get("_revision") and not holiday_on(doc.employee, day):
+		logging_off = work_logs_disabled(doc.employee, day, requirements)
+		if (logging_off or policy_on(day).get("_revision")) and not holiday_on(doc.employee, day):
 			marked = frappe.db.exists("Attendance", {"employee": doc.employee, "attendance_date": day, "docstatus": 1})
+			if not marked and logging_off:
+				frappe.throw(_("Record attendance for {0} before submitting salary. Work logging is disabled for this employee.").format(day))
 			if not marked and getdate(nowdate()) < deadline_for_log(day):
 				frappe.throw(_("Work logging is still open for {0}. Wait for the logging window or resolve the attendance before submitting salary.").format(day))
 		day += timedelta(days=1)

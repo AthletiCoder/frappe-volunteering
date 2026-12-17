@@ -222,21 +222,24 @@ def _recipient_roles(settings) -> list[str]:
 # Daily (detailed) rows
 # ---------------------------------------------------------------------------
 def _build_rows(attendance_date):
-	from volunteering.volunteering.employment_type import UNPAID_EMPLOYMENT_TYPE
+	"""Everyone HR requires to log work on attendance_date, paid or unpaid."""
+	from volunteering.volunteering.employee_requirements import requirements_by_employee, work_logs_disabled
 
-	employees = frappe.get_all(
-		"Employee",
-		filters={"status": "Active", "date_of_joining": ["<=", attendance_date]},
-		fields=["name", "employee_name", "department", "relieving_date", "employment_type"],
-	)
-	rows = []
-	for emp in employees:
-		if emp.employment_type == UNPAID_EMPLOYMENT_TYPE:
-			continue
-		if emp.relieving_date and emp.relieving_date < attendance_date:
-			continue
-		rows.append(_row_for_employee(emp, attendance_date))
-	return rows
+	attendance_date = getdate(attendance_date)
+	employees = [
+		emp for emp in frappe.get_all(
+			"Employee",
+			filters={"status": "Active", "date_of_joining": ["<=", attendance_date]},
+			fields=["name", "employee_name", "department", "relieving_date"],
+		)
+		if not emp.relieving_date or getdate(emp.relieving_date) >= attendance_date
+	]
+	requirements = requirements_by_employee([emp.name for emp in employees], attendance_date)
+	return [
+		_row_for_employee(emp, attendance_date)
+		for emp in employees
+		if not work_logs_disabled(emp.name, attendance_date, requirements)
+	]
 
 
 def _row_for_employee(emp, attendance_date):
@@ -307,7 +310,8 @@ def _row_for_employee(emp, attendance_date):
 
 	hours = flt(work_log.total_hours) if work_log else flt(attendance.working_hours if attendance else 0)
 	status = attendance.status if attendance else ("—" if not work_log else "Pending")
-	missing_log = not work_log and status not in ("On Leave", "Holiday")
+	from volunteering.volunteering.employee_requirements import work_logs_disabled
+	missing_log = not work_log and status not in ("On Leave", "Holiday") and not work_logs_disabled(emp.name, attendance_date)
 	from volunteering.volunteering.attendance_service import get_present_hours_threshold
 	low_hours = bool(work_log) and hours < get_present_hours_threshold(attendance_date) and status not in ("On Leave", "Holiday")
 
@@ -330,19 +334,23 @@ def _row_for_employee(emp, attendance_date):
 # Weekly / monthly (aggregated) rows
 # ---------------------------------------------------------------------------
 def _period_rows(start, end):
-	from volunteering.volunteering.employment_type import UNPAID_EMPLOYMENT_TYPE
+	"""Everyone HR required to log work at some point in the period, paid or unpaid.
 
+	People with logging off for the whole period still appear if they logged work in it.
+	"""
+	from volunteering.volunteering.employee_requirements import requirements_by_employee, work_logs_required_during
+
+	start, end = getdate(start), getdate(end)
 	employees = frappe.get_all(
 		"Employee",
 		filters={"status": "Active", "date_of_joining": ["<=", end]},
-		fields=["name", "employee_name", "department", "relieving_date", "employment_type"],
+		fields=["name", "employee_name", "department", "relieving_date"],
 		order_by="employee_name asc",
 	)
+	requirements = requirements_by_employee([emp.name for emp in employees], end)
 	rows = []
 	for emp in employees:
-		if emp.employment_type == UNPAID_EMPLOYMENT_TYPE:
-			continue
-		if emp.relieving_date and emp.relieving_date < start:
+		if emp.relieving_date and getdate(emp.relieving_date) < start:
 			continue
 
 		logs = frappe.get_all(
@@ -354,6 +362,8 @@ def _period_rows(start, end):
 			},
 			fields=["name", "total_hours"],
 		)
+		if not logs and not work_logs_required_during(emp.name, start, end, requirements):
+			continue
 		total_hours = sum(flt(log.total_hours) for log in logs)
 		days_logged = len(logs)
 

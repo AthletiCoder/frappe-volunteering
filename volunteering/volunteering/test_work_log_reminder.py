@@ -41,6 +41,8 @@ class IntegrationTestWorkLogReminder(IntegrationTestCase):
 		return getdate(add_days(nowdate(), -1))
 
 	def _cleanup(self):
+		frappe.db.set_value("Employee", self.employee, "employment_type", "Full-time")
+		frappe.db.delete("Employee Work Leave Requirement", {"employee": self.employee})
 		frappe.db.delete("Daily Work Log", {"employee": self.employee, "date": self.log_date})
 		user = frappe.db.get_value("Employee", self.employee, "user_id")
 		if user:
@@ -82,18 +84,54 @@ class IntegrationTestWorkLogReminder(IntegrationTestCase):
 		self.assertEqual(result["skip_detail"][0]["reason"], "already logged")
 		sendmail.assert_not_called()
 
-	def test_skips_unpaid_employee(self):
+	def _set_work_logs(self, value, effective_from):
+		frappe.get_doc({
+			"doctype": "Employee Work Leave Requirement",
+			"employee": self.employee,
+			"effective_from": effective_from,
+			"work_logs": value,
+			"personal_leave": "Applicable",
+		}).insert(ignore_permissions=True)
+
+	def _opt_in(self):
+		user = frappe.db.get_value("Employee", self.employee, "user_id")
+		if user and frappe.db.has_column("User", reminder.OPT_IN_FIELD):
+			frappe.db.set_value("User", user, reminder.OPT_IN_FIELD, 1)
+			frappe.cache.delete_value(reminder._cache_key(user, self.log_date))
+
+	def test_reminds_unpaid_employee_who_needs_work_logs(self):
 		ensure_employment_type()
-		previous = frappe.db.get_value("Employee", self.employee, "employment_type")
 		frappe.db.set_value("Employee", self.employee, "employment_type", UNPAID_EMPLOYMENT_TYPE)
-		try:
-			with patch("volunteering.volunteering.api.work_log_reminder.frappe.sendmail") as sendmail:
-				result = self._run()
-			self.assertEqual(result["sent"], 0)
-			self.assertEqual(result["skip_detail"][0]["reason"], "unpaid")
-			sendmail.assert_not_called()
-		finally:
-			frappe.db.set_value("Employee", self.employee, "employment_type", previous)
+		self._opt_in()
+		with patch("volunteering.volunteering.api.work_log_reminder.frappe.sendmail") as sendmail:
+			result = self._run()
+		self.assertEqual(result["sent"], 1)
+		self.assertTrue(sendmail.called)
+
+	def test_unpaid_employee_is_a_default_target(self):
+		ensure_employment_type()
+		frappe.db.set_value("Employee", self.employee, "employment_type", UNPAID_EMPLOYMENT_TYPE)
+		self.assertIn(self.employee, reminder._reminder_targets(self.log_date))
+
+	def test_skips_paid_employee_when_hr_disables_work_logs(self):
+		self._set_work_logs("Disabled", self.log_date)
+		with patch("volunteering.volunteering.api.work_log_reminder.frappe.sendmail") as sendmail:
+			result = self._run()
+		self.assertEqual(result["sent"], 0)
+		self.assertEqual(result["skip_detail"][0]["reason"], "work logging disabled")
+		sendmail.assert_not_called()
+
+	def test_skips_old_missing_day_after_hr_disables_work_logs(self):
+		self._set_work_logs("Disabled", nowdate())
+		with patch("volunteering.volunteering.api.work_log_reminder.frappe.sendmail") as sendmail:
+			result = self._run()
+		self.assertEqual(result["sent"], 0)
+		sendmail.assert_not_called()
+
+	def test_disabling_work_logs_keeps_existing_logs(self):
+		name = self._submit_log()
+		self._set_work_logs("Disabled", nowdate())
+		self.assertTrue(frappe.db.exists("Daily Work Log", name))
 
 	def test_sends_when_missing_log(self):
 		user = frappe.db.get_value("Employee", self.employee, "user_id")

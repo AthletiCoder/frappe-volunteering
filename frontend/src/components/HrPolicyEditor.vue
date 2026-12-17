@@ -64,7 +64,7 @@ import { call } from '../lib/frappe';
 const props = defineProps({ section: { type: String, required: true } });
 const payroll = computed(() => props.section === 'payroll');
 const groups = computed(() => payroll.value ? [
-	{ title: 'Pay calculation', keys: ['attendance_based_payroll', 'calendar_day_payroll'] },
+	{ title: 'Pay calculation', keys: ['attendance_based_payroll'], help: 'Monthly pay uses calendar days, including paid weekly offs. Enable attendance review to let HR confirm unpaid absences before submitting a slip.' },
 	{
 		title: 'Provident Fund', switchKey: 'pf_enabled',
 		help: 'Turn this off to pause employee PF deductions and employer contributions for everyone.',

@@ -5,7 +5,8 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, add_months, cstr, flt, getdate, nowdate
 
-from volunteering.volunteering.hr_policy import policy_on, leave_year, applies_to_employee, require_policy_manager, reason_text
+from volunteering.volunteering.hr_policy import policy_on, leave_year, require_policy_manager, reason_text
+from volunteering.volunteering.employee_requirements import leave_applies
 
 PAID = "Privilege Leave"
 COMP = "Compensatory Leave"
@@ -139,7 +140,7 @@ def paid_balance(employee, day=None):
 
 def credit_month(employee, credit_date):
 	credit_date = getdate(credit_date); lock_employee(employee)
-	if not applies_to_employee(employee, credit_date): return None
+	if not leave_applies(employee, credit_date): return None
 	policy = policy_on(credit_date)
 	allocation = ensure_allocation(employee, PAID, credit_date)
 	if not allocation.get("sf_managed_policy"): return None  # Legacy credits remain under their original schedule.
@@ -156,7 +157,7 @@ def credit_month(employee, credit_date):
 def ensure_current_balance(employee, day=None):
 	"""Only credit elapsed months for new managed allocations, never future months."""
 	day = getdate(day or nowdate()); lock_employee(employee)
-	if not applies_to_employee(employee, day): return
+	if not leave_applies(employee, day): return
 	allocation = ensure_allocation(employee, PAID, day)
 	if not allocation.get("sf_managed_policy"): return
 	_carry_forward(employee, PAID, allocation, day)

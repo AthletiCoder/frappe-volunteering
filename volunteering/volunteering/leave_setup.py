@@ -263,24 +263,20 @@ def assign_default_leave_policy(doc, method=None):
 	if doc.status != "Active":
 		return
 
-	from volunteering.volunteering.employment_type import UNPAID_EMPLOYMENT_TYPE, is_unpaid_employee
+	from volunteering.volunteering.employee_requirements import leave_applies
 
-	if is_unpaid_employee(doc.name) or getattr(doc, "employment_type", None) == UNPAID_EMPLOYMENT_TYPE:
+	if not leave_applies(doc.name):
 		return
 
 	assign_leave_policy_to_employee(doc.name)
 
 
 def assign_missing_leave_policies():
-	from volunteering.volunteering.employment_type import UNPAID_EMPLOYMENT_TYPE
+	from volunteering.volunteering.employee_requirements import leave_applies
 
-	employees = frappe.get_all(
-		"Employee",
-		filters={"status": "Active"},
-		fields=["name", "employment_type"],
-	)
+	employees = frappe.get_all("Employee", filters={"status": "Active"}, fields=["name"])
 	for employee in employees:
-		if employee.employment_type == UNPAID_EMPLOYMENT_TYPE:
+		if not leave_applies(employee.name):
 			continue
 		try:
 			assign_leave_policy_to_employee(employee.name)
@@ -292,9 +288,9 @@ def assign_missing_leave_policies():
 
 
 def assign_leave_policy_to_employee(employee):
-	from volunteering.volunteering.employment_type import is_unpaid_employee
+	from volunteering.volunteering.employee_requirements import leave_applies
 
-	if is_unpaid_employee(employee):
+	if not leave_applies(employee):
 		return
 	from volunteering.volunteering.hr_policy import policy_on
 	if policy_on().get("_revision"):

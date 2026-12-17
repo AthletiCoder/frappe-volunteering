@@ -40,19 +40,25 @@ class IntegrationTestAttendanceService(IntegrationTestCase):
 		self._cleanup()
 
 	def _pick_working_day(self):
-		"""Pick a recent weekday that is not weekly-off/holiday (grace already closed)."""
-		from volunteering.volunteering.attendance_service import get_holiday_info
+		"""Pick a recent weekday that is not weekly-off/holiday and whose logging window has closed."""
+		from volunteering.volunteering.attendance_service import get_holiday_info, is_grace_period_open
 
-		candidate = add_days(nowdate(), -2)
-		for _ in range(21):
+		joined = frappe.db.get_value("Employee", self.employee, "date_of_joining")
+		candidate = nowdate()
+		for _ in range(45):
 			candidate = add_days(candidate, -1)
+			if joined and getdate(candidate) < getdate(joined):
+				break
+			# The site's policy decides how long a day stays open for logging.
+			if is_grace_period_open(candidate):
+				continue
 			# Skip Wednesdays (org weekly off) and weekends as common weekly offs
 			if getdate(candidate).weekday() in (2, 5, 6):
 				continue
 			if get_holiday_info(self.employee, candidate):
 				continue
 			return candidate
-		return add_days(nowdate(), -10)
+		self.fail("No closed working day found after the employee's joining date.")
 
 	def tearDown(self):
 		self._cleanup()
@@ -297,8 +303,8 @@ class IntegrationTestAttendanceService(IntegrationTestCase):
 	def _find_recent_holiday(self):
 		from volunteering.volunteering.attendance_service import get_holiday_info
 
-		candidate = add_days(nowdate(), -2)
-		for _ in range(14):
+		candidate = nowdate()
+		for _ in range(21):
 			candidate = add_days(candidate, -1)
 			if get_holiday_info(self.employee, candidate):
 				return candidate
@@ -354,6 +360,7 @@ class IntegrationTestAttendanceService(IntegrationTestCase):
 				],
 			}
 		)
+		doc.flags.hr_exception_reason = "Verified historical holiday work fixture beyond the work logging window"
 		doc.insert(ignore_permissions=True)
 		doc.submit()
 

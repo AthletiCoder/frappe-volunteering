@@ -3,6 +3,7 @@
 
 import frappe
 from frappe.utils import add_days, getdate
+from volunteering.volunteering.employee_requirements import requirements_by_employee, work_logs_disabled
 
 
 def execute(filters=None):
@@ -74,6 +75,7 @@ def get_data(from_date, to_date, status_filter=None):
 	}
 
 	leaves = get_leave_map(from_date, to_date)
+	requirements = requirements_by_employee([employee.name for employee in employees], to_date)
 	rows = []
 	current_date = from_date
 
@@ -84,6 +86,8 @@ def get_data(from_date, to_date, status_filter=None):
 				status = "On Leave"
 			elif key in logs:
 				status = "Present"
+			elif work_logs_disabled(employee.name, current_date, requirements):
+				continue
 			else:
 				status = "Missing Log"
 

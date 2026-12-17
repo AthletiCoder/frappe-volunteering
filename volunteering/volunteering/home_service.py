@@ -16,6 +16,7 @@ from volunteering.volunteering.employee_advance_controls import (
 	advance_residual_amount,
 )
 from volunteering.volunteering.expense_claim_portal import can_file_expense_claim_for_others
+from volunteering.volunteering.employee_requirements import LEAVE_OFF_MESSAGE, leave_applies
 from volunteering.volunteering.home_access import classify_home_access
 from volunteering.volunteering.home_cutover import home_project_filter, is_home_advance, is_home_project
 from volunteering.volunteering.workspace_setup import get_latest_ngo_event
@@ -130,6 +131,9 @@ def get_home_payload():
 
 	inbox = _approver_inbox(user, employee) if flags["show_approver_inbox"] else []
 	accounts_queues = _accounts_queues() if flags["show_accounts"] else []
+	# Screens stay the same when HR turns leave off; the client explains it on use.
+	flags["leave_applicable"] = leave_applies(employee)
+	flags["leave_off_message"] = "" if flags["leave_applicable"] else _(LEAVE_OFF_MESSAGE)
 	pending = _own_pending(employee)
 	status = _status_rows(pending)
 	waiting = _compose_waiting(inbox, accounts_queues)
@@ -298,6 +302,12 @@ def _hr_management_actions(roles, show_employees=True):
 			"id": "payroll", "label": _("Payroll"),
 			"hint": _("Manage payroll profiles, preview calculations and map deductions to ledgers."),
 			"route": "/volunteering/hr-management/payroll",
+		})
+	if is_policy_manager():
+		actions.append({
+			"id": "hr_attendance", "label": _("Attendance calendar"),
+			"hint": _("See employees’ attendance and work logs and correct attendance from the calendar."),
+			"route": "/volunteering/hr-management/attendance",
 		})
 	if show_employees and is_policy_manager(): actions.append({"id": "hr_policy", "label": _("HR policy and leave balances"), "hint": _("Publish dated rules and authorise reasoned adjustments."), "route": "/volunteering/time-leave?view=policy"})
 	if "HR Manager" in roles:
@@ -662,19 +672,15 @@ def _with_history(action, list_route, list_label, pending_key, pending):
 
 def _time_actions(pending=None):
 	pending = pending or {}
-	return [
-		_with_history(
-			{
-				"id": "log_work",
-				"label": _("Track work"),
-				"hint": _("Log today"),
-				"route": "/volunteering/work-logs?new=1",
-			},
-			"/volunteering/work-logs",
-			_("Previous work logs"),
-			"log_work",
-			pending,
-		),
+	label = _("Time and leave")
+	actions = [
+		{
+			"id": "log_work",
+			"label": _("Track work"),
+			"hint": _("Choose a date to log work or view an entry."),
+			"route": "/volunteering/work-logs",
+			"pending": pending.get("log_work") or 0,
+		},
 		_with_history(
 			{
 				"id": "wfh",
@@ -683,7 +689,7 @@ def _time_actions(pending=None):
 				"route": "/volunteering/time-leave?type=WFH",
 			},
 			"/volunteering/time-leave",
-			_("Time and leave"),
+			label,
 			"wfh",
 			pending,
 		),
@@ -695,7 +701,7 @@ def _time_actions(pending=None):
 				"route": "/volunteering/time-leave?type=Privilege%20Leave",
 			},
 			"/volunteering/time-leave",
-			_("Time and leave"),
+			label,
 			"leave",
 			pending,
 		),
@@ -707,11 +713,12 @@ def _time_actions(pending=None):
 				"route": "/volunteering/time-leave?type=Attendance%20Correction",
 			},
 			"/volunteering/time-leave",
-			_("Time and leave"),
+			label,
 			"fix_attendance",
 			pending,
 		),
 	]
+	return actions
 
 
 def _money_actions(pending=None):
@@ -1125,7 +1132,7 @@ def _people_links():
 		},
 		{
 			"id": "attendance",
-			"label": _("Attendance"),
+			"label": _("Attendance records (Desk)"),
 			"route": "/desk/attendance",
 		},
 		{

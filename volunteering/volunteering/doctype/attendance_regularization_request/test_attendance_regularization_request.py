@@ -7,6 +7,7 @@ from frappe.utils import add_days, getdate, nowdate
 
 from volunteering.volunteering.attendance_service import (
 	get_holiday_info,
+	is_grace_period_open,
 	process_employee_attendance,
 )
 from volunteering.volunteering.test_utils import (
@@ -33,15 +34,15 @@ class IntegrationTestAttendanceRegularizationRequest(IntegrationTestCase):
 		super().tearDown()
 
 	def _pick_working_day(self):
-		candidate = add_days(nowdate(), -2)
-		for _ in range(21):
+		candidate = nowdate()
+		for _ in range(45):
 			candidate = add_days(candidate, -1)
-			if getdate(candidate).weekday() in (2, 5, 6):
+			if getdate(candidate).weekday() in (2, 5, 6) or is_grace_period_open(candidate):
 				continue
 			if get_holiday_info(self.employee, candidate):
 				continue
 			return candidate
-		return add_days(nowdate(), -10)
+		self.fail("No working day with a closed logging window was found.")
 
 	def _cleanup(self):
 		frappe.db.delete(

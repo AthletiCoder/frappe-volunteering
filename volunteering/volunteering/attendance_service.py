@@ -5,6 +5,7 @@ from hrms.hr.doctype.attendance.attendance import mark_attendance
 from hrms.hr.utils import get_holidays_for_employee
 
 from volunteering.volunteering.doctype.daily_work_log.daily_work_log import get_daily_work_log_settings
+from volunteering.volunteering.employee_requirements import work_logs_disabled
 from volunteering.volunteering.leave_setup import WEEKLY_OFF_DAY
 
 PRESENT_HOURS_THRESHOLD = 6.0
@@ -102,7 +103,8 @@ def process_employee_attendance(employee, attendance_date, force_regularized=Fal
 	attendance_date = getdate(attendance_date)
 	from volunteering.volunteering.hr_policy import applies_to_employee, policy_on
 	if not applies_to_employee(employee, attendance_date): return "skipped"
-	person = frappe.db.get_value("Employee", employee, ["date_of_joining", "relieving_date"], as_dict=True)
+	# Serialize automation with HR corrections and work log submissions.
+	person = frappe.db.get_value("Employee", employee, ["date_of_joining", "relieving_date"], as_dict=True, for_update=True)
 	if not person or (person.date_of_joining and attendance_date < getdate(person.date_of_joining)) or (person.relieving_date and attendance_date > getdate(person.relieving_date)): return "skipped"
 	from volunteering.volunteering.hr_leave_balances import salary_processed
 	if salary_processed(employee, attendance_date, attendance_date):
@@ -138,6 +140,9 @@ def process_employee_attendance(employee, attendance_date, force_regularized=Fal
 			working_hours=hours,
 		)
 		return action
+
+	if work_logs_disabled(employee, attendance_date):
+		return "skipped"
 
 	wfh_request = has_approved_wfh_request(employee, attendance_date)
 	hours = get_submitted_work_log_hours(employee, attendance_date)
@@ -331,7 +336,7 @@ def _set_working_hours(attendance_name, working_hours):
 	frappe.db.set_value("Attendance", attendance_name, "working_hours", flt(working_hours), update_modified=False)
 
 
-def get_attendance_record(employee, attendance_date):
+def get_attendance_record(employee, attendance_date, *, for_update=False):
 	for docstatus in (1, 0):
 		name = frappe.db.get_value(
 			"Attendance",
@@ -342,9 +347,10 @@ def get_attendance_record(employee, attendance_date):
 			},
 			"name",
 			order_by="modified desc",
+			for_update=for_update,
 		)
 		if name:
-			return frappe.get_doc("Attendance", name)
+			return frappe.get_doc("Attendance", name, for_update=for_update)
 	return None
 
 
@@ -410,6 +416,7 @@ def has_approved_regularization(employee, attendance_date):
 					"docstatus": 1,
 					"custom_regularized": 1,
 				},
+				for_update=True,
 			)
 		)
 	return False

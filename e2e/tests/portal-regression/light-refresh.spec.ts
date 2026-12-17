@@ -25,8 +25,8 @@ for (const width of [320, 390, 1440]) {
       const search = page.getByRole('dialog', { name: 'Search pages and actions', exact: true });
       const input = search.getByRole('searchbox', { name: 'Search your pages and actions', exact: true });
       await expect(input).toBeFocused();
-      await input.fill('Previous work logs');
-      await expect(search.getByRole('link', { name: /Previous work logs/ })).toHaveCount(1);
+      await input.fill('Track work');
+      await expect(search.getByRole('link', { name: /Track work/ })).toHaveCount(1);
       await input.press('Enter');
       await expect(page).toHaveURL(/\/volunteering\/work-logs$/);
       await expect(page.getByRole('heading', { name: 'My work log', exact: true })).toBeVisible();

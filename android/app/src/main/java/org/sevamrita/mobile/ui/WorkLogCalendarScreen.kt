@@ -78,7 +78,19 @@ fun WorkLogNavigation(state: PortalState, model: PortalViewModel) {
 }
 
 @Composable
+fun WorkLoggingOffDialog(state: PortalState, model: PortalViewModel) {
+    if (state.workLogLoggingOff.isBlank()) return
+    AlertDialog(
+        onDismissRequest = model::dismissWorkLogLoggingOff,
+        title = { Text("Work logging is off") },
+        text = { Text(state.workLogLoggingOff) },
+        confirmButton = { TextButton(onClick = model::dismissWorkLogLoggingOff) { Text("OK") } },
+    )
+}
+
+@Composable
 fun WorkLogsScreen(state: PortalState, model: PortalViewModel) {
+    WorkLoggingOffDialog(state, model)
     val data = state.workLogList
     val team = state.workLogView == "team"
     val people = team && state.workLogEmployee.isBlank()
@@ -133,7 +145,9 @@ fun WorkLogsScreen(state: PortalState, model: PortalViewModel) {
                     }
                 }
                 item { MonthlyWorkLogCalendar(data, !state.busy, { month -> model.openWorkLogs(month = month) }) { day ->
-                    if (day.text("name").isNotBlank()) model.openWorkLog(day.text("name")) else model.openWorkLog(date = day.text("date"), employee = state.workLogEmployee)
+                    if (day.text("name").isNotBlank()) model.openWorkLog(day.text("name"))
+                    else if (!team && day.optBoolean("logging_off")) model.showWorkLogLoggingOff()
+                    else model.openWorkLog(date = day.text("date"), employee = state.workLogEmployee)
                 } }
                 item {
                     val summary = data.optJSONObject("summary") ?: JSONObject()
@@ -176,7 +190,7 @@ private fun MonthlyWorkLogCalendar(data: JSONObject, enabled: Boolean, onMonth: 
                     val day = days[date.toString()] ?: JSONObject()
                     val status = day.text("status")
                     val (background, foreground) = calendarColors(status)
-                    val hours = if (day.isNull("total_hours")) (if (status == "Holiday") "Off" else if (status == "On leave") "Leave" else "—") else calendarHours(day.optDouble("total_hours", 0.0)) + " h"
+                    val hours = if (day.isNull("total_hours")) (if (status in listOf("Holiday", "Day off")) "Off" else if (status == "On leave") "Leave" else "—") else calendarHours(day.optDouble("total_hours", 0.0)) + " h"
                     val description = "${date.format(workLogDateFormat)}, $status, ${day.text("day_note")}" + if (!day.isNull("total_hours")) ", ${calendarHours(day.optDouble("total_hours", 0.0))} hours" else ""
                     Surface(Modifier.weight(1f).heightIn(min = 64.dp).semantics(mergeDescendants = true) { contentDescription = description }
                         .clickable(enabled = enabled && day.optBoolean("can_open"), role = Role.Button) { onOpen(day) },

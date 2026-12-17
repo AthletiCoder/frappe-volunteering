@@ -9,6 +9,8 @@ from frappe.utils import add_days, getdate, nowdate
 
 from volunteering.volunteering import hr_policy as policy, hr_leave_balances as balances, time_leave_portal as portal
 from volunteering.volunteering.accounting_test_utils import get_or_create_department, get_or_create_employee, get_or_create_user
+from volunteering.volunteering.employee_calendars import holiday_on
+from volunteering.volunteering.home_service import get_home_payload
 
 
 class IntegrationTestTimeLeave(IntegrationTestCase):
@@ -39,6 +41,7 @@ class IntegrationTestTimeLeave(IntegrationTestCase):
         for item in self.patches: item.start()
         self.addCleanup(self.policy_patch.stop)
         for item in self.patches: self.addCleanup(item.stop)
+        frappe.db.delete('Employee Work Leave Requirement', {'employee': ['in', [self.emp, self.manager_emp]]})
         for dt in ('Leave Application', 'Leave Allocation', 'Leave Adjustment', 'Leave Ledger Entry', 'HR Leave Posting', 'Compensatory Leave Use', 'Staff Time Request', 'Daily Work Log', 'Attendance'):
             names = frappe.get_all(dt, filters={'employee': self.emp}, pluck='name')
             if dt == 'Daily Work Log' and names: frappe.db.delete('Daily Work Log Item', {'parent': ['in', names]})
@@ -69,6 +72,120 @@ class IntegrationTestTimeLeave(IntegrationTestCase):
         self.assertEqual(self.rules['weekly_off_day'], 6)
         self.assertEqual(policy.deadline_for_log('2026-11-20'), date(2026, 11, 23))
 
+    def test_hr_turns_leave_off_without_changing_screens_or_team_approval(self):
+        from volunteering.volunteering.employee_requirements import save_requirements
+        from volunteering.volunteering.hr_resources import get_people_centre
+
+        frappe.db.savepoint("leave_not_applicable")
+        self.addCleanup(frappe.db.rollback, save_point="leave_not_applicable")
+        existing = self.request(type=balances.LWP)
+        self.assertTrue(portal.get_time_workspace()["leave_applicable"])
+
+        frappe.set_user(self.hr)
+        save_requirements(self.emp, {"personal_leave": "Not applicable"})
+        frappe.set_user(self.staff)
+        workspace = portal.get_time_workspace()
+        self.assertFalse(workspace["leave_applicable"])
+        self.assertIn("Contact HR", workspace["leave_off_message"])
+        self.assertIn(existing["name"], [row["name"] for row in workspace["requests"]])
+        self.assertIn(balances.LWP, workspace["request_types"])
+        self.assertIn("Compensatory Credit", workspace["leave_request_types"])
+        self.assertIsNone(workspace["paid_balance"])
+        self.assertFalse(get_people_centre()["leave_applicable"])
+        home = get_home_payload()
+        self.assertFalse(home["flags"]["leave_applicable"])
+        self.assertIn("leave", [action["id"] for action in home["actions"]["time"]])
+        with self.assertRaises(frappe.PermissionError) as blocked:
+            self.request(type=balances.LWP, from_date=str(self.today + timedelta(days=9)))
+        self.assertIn("Contact HR", str(blocked.exception))
+        wfh = self.request()
+
+        for reviewer in (self.manager, self.hr):
+            frappe.set_user(reviewer)
+            requests = portal.get_time_workspace(view="team", employee=self.emp)["requests"]
+            self.assertIn(existing["name"], [row["name"] for row in requests])
+
+        frappe.set_user("Administrator")
+        save_requirements(self.manager_emp, {"personal_leave": "Not applicable"})
+        self.approve(wfh)
+        self.assertEqual(frappe.db.get_value(wfh["doctype"], wfh["name"], "status"), "Approved")
+
+    def test_unpaid_employee_gets_leave_when_hr_makes_it_applicable(self):
+        from volunteering.volunteering.employee_requirements import leave_applies, save_requirements
+        from volunteering.volunteering.employment_type import ensure_employment_type
+
+        frappe.db.savepoint("unpaid_leave_applicable")
+        self.addCleanup(frappe.db.rollback, save_point="unpaid_leave_applicable")
+        frappe.db.set_value("Employee", self.emp, "employment_type", ensure_employment_type())
+        save_requirements(self.emp, {"personal_leave": "Applicable"})
+        self.assertTrue(leave_applies(self.emp))
+        balances.ensure_current_balance(self.emp)
+        self.assertTrue(frappe.db.exists("Leave Allocation", {"employee": self.emp}))
+        frappe.set_user(self.staff)
+        self.assertTrue(portal.get_time_workspace()["leave_applicable"])
+        self.assertEqual(self.request(type=balances.LWP)["status"], "Open")
+
+    def test_go_live_keeps_unpaid_staff_without_leave_and_maps_old_values(self):
+        from volunteering.patches import seed_employee_leave_applicability as seed
+        from volunteering.volunteering.employee_requirements import DOCTYPE, leave_applies
+        from volunteering.volunteering.employment_type import ensure_employment_type
+
+        frappe.db.savepoint("leave_go_live")
+        self.addCleanup(frappe.db.rollback, save_point="leave_go_live")
+        frappe.db.set_value("Employee", self.emp, "employment_type", ensure_employment_type())
+        frappe.get_doc({"doctype": DOCTYPE, "employee": self.manager_emp, "effective_from": self.today,
+            "work_logs": "Default", "personal_leave": "Applicable"}).insert(ignore_permissions=True)
+        frappe.db.set_value(DOCTYPE, {"employee": self.manager_emp}, "personal_leave", "Hidden")
+        self.assertTrue(leave_applies(self.emp))
+        seed.execute()
+        self.assertFalse(leave_applies(self.emp))
+        self.assertFalse(leave_applies(self.emp, date(self.today.year, 1, 1)))
+        self.assertEqual(frappe.db.get_value(DOCTYPE, {"employee": self.manager_emp}, "personal_leave"), "Not applicable")
+        seed.execute()
+        self.assertEqual(frappe.db.count(DOCTYPE, {"employee": self.emp}), 1)
+
+    def test_go_live_preserves_dated_hr_leave_choices_for_unpaid_staff(self):
+        from volunteering.patches import seed_employee_leave_applicability as seed
+        from volunteering.volunteering.employee_requirements import DOCTYPE, leave_applies, work_logs_disabled
+        from volunteering.volunteering.employment_type import ensure_employment_type
+
+        frappe.db.savepoint("leave_go_live_preserve_hr")
+        self.addCleanup(frappe.db.rollback, save_point="leave_go_live_preserve_hr")
+        joining_date = self.today - timedelta(days=90)
+        first_hr_date = self.today - timedelta(days=30)
+        future_hr_date = self.today + timedelta(days=30)
+        frappe.db.set_value("Employee", self.emp, {
+            "date_of_joining": joining_date,
+            "employment_type": ensure_employment_type(),
+        })
+        for effective_from, leave in (
+            (first_hr_date, "Applicable"),
+            (self.today, "Applicable"),
+            (future_hr_date, "Not applicable"),
+        ):
+            row = frappe.get_doc({
+                "doctype": DOCTYPE,
+                "employee": self.emp,
+                "effective_from": effective_from,
+                "work_logs": "Disabled",
+                "personal_leave": leave,
+            }).insert(ignore_permissions=True)
+            if effective_from == self.today:
+                frappe.db.set_value(DOCTYPE, row.name, "personal_leave", "Visible")
+
+        seed.execute()
+        seed.execute()
+
+        self.assertFalse(leave_applies(self.emp, joining_date))
+        self.assertTrue(leave_applies(self.emp, first_hr_date))
+        self.assertTrue(leave_applies(self.emp, self.today))
+        self.assertFalse(leave_applies(self.emp, future_hr_date))
+        self.assertTrue(work_logs_disabled(self.emp, first_hr_date))
+        self.assertEqual(frappe.db.get_value(DOCTYPE, {
+            "employee": self.emp, "effective_from": self.today,
+        }, "personal_leave"), "Applicable")
+        self.assertEqual(frappe.db.count(DOCTYPE, {"employee": self.emp}), 4)
+
     def test_policy_and_balance_overrides_are_hr_manager_only(self):
         for user in (self.staff, self.manager, self.hr_user, 'Guest'):
             frappe.set_user(user)
@@ -97,11 +214,13 @@ class IntegrationTestTimeLeave(IntegrationTestCase):
         length = calendar.monthrange(joining.year, joining.month)[1]
         self.assertAlmostEqual(balances.paid_balance(self.emp), round(2.5 * (length-joining.day+1)/length * 4)/4, places=3)
 
-    def test_unpaid_employee_can_log_but_gets_no_automatic_leave_or_attendance(self):
+    def test_employee_without_leave_can_log_but_gets_no_automatic_leave(self):
+        from volunteering.volunteering.employee_requirements import save_requirements
         from volunteering.volunteering.employment_type import ensure_employment_type
         from volunteering.volunteering.attendance_service import process_employee_attendance
         from volunteering.volunteering.work_log_portal import work_logging_access
         frappe.db.set_value('Employee', self.emp, 'employment_type', ensure_employment_type())
+        save_requirements(self.emp, {'personal_leave': 'Not applicable'})
         balances.ensure_current_balance(self.emp)
         self.assertFalse(frappe.db.exists('Leave Allocation', {'employee': self.emp}))
         self.assertEqual(process_employee_attendance(self.emp, self.today), 'skipped')
@@ -404,11 +523,12 @@ class IntegrationTestTimeLeave(IntegrationTestCase):
         from volunteering.volunteering.employee_calendars import validate_salary_policy
         row=self.request()
         doc=frappe.get_doc({'doctype':'Salary Slip','employee':self.emp,'start_date':row['from_date'],'end_date':row['to_date']})
-        with self.assertRaises(frappe.ValidationError):validate_salary_policy(doc)
-        doc.start_date=self.today;doc.end_date=self.today
-        # Exercise the logging-window guard independently of today's weekly off.
-        with patch('volunteering.volunteering.employee_calendars.holiday_on',return_value=False):
+        with patch('volunteering.volunteering.employee_calendars.policy_on', return_value=self.rules):
             with self.assertRaises(frappe.ValidationError):validate_salary_policy(doc)
+            doc.start_date=self.today;doc.end_date=self.today
+            # Exercise the logging-window guard independently of today's weekly off.
+            with patch('volunteering.volunteering.employee_calendars.holiday_on',return_value=False):
+                with self.assertRaises(frappe.ValidationError):validate_salary_policy(doc)
 
     def test_direct_manager_cannot_approve_director_routed_extended_leave(self):
         doc=frappe.get_doc({'doctype':'Leave Application','employee':self.emp,'employee_name':'Policy Employee','from_date':str(self.today+timedelta(days=20)),

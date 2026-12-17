@@ -7,8 +7,9 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, nowdate
 
 from volunteering.volunteering.accounting_test_utils import (
-	get_or_create_department, get_or_create_employee, get_or_create_user,
+	get_or_create_cost_center, get_or_create_department, get_or_create_employee, get_or_create_user, save_test_project,
 )
+from volunteering.volunteering import daily_work_log_permissions as permissions
 from volunteering.volunteering.work_log_portal import (
 	get_tasks_app_access, get_work_log, get_work_log_workspace, review_work_log, save_work_log, work_logging_access,
 	get_work_log_access, get_work_log_calendar, get_work_log_team,
@@ -90,6 +91,191 @@ class IntegrationTestWorkLogPortal(IntegrationTestCase):
 		self.assertNotIn("manager_remarks", saved["log"])
 		with self.assertRaises(frappe.PermissionError):
 			get_work_log_workspace(view="team")
+
+	def test_hr_attendance_calendar_records_a_correction_without_changing_the_work_log(self):
+		from volunteering.volunteering.attendance_service import get_attendance_record, process_employee_attendance
+		from volunteering.volunteering.hr_attendance import correct_attendance, get_attendance_calendar, get_attendance_employees
+
+		day = nowdate()
+		log = save_work_log(self.details())["log"]
+		with self.assertRaises(frappe.PermissionError):
+			get_attendance_employees()
+		with self.assertRaises(frappe.PermissionError):
+			get_attendance_calendar(self.employee)
+		with self.assertRaises(frappe.PermissionError):
+			correct_attendance(self.employee, day, "Present", "Confirmed the work with their manager.", "")
+
+		frappe.set_user("Administrator")
+		frappe.get_doc("User", self.hr).add_roles("HR Manager")
+		frappe.set_user(self.hr)
+		self.assertIn(self.employee, [row.name for row in get_attendance_employees()["employees"]])
+		before = next(row for row in get_attendance_calendar(self.employee)["days"] if row["date"] == day)
+		self.assertEqual((before["status"], before["total_hours"]), ("Draft", 6))
+		self.assertTrue(before["can_correct"])
+		self.assertIsNone(before["attendance"])
+
+		saved = correct_attendance(self.employee, day, "Present", "Confirmed the work with their manager.", "")
+		self.assertEqual(saved["status"], "Present")
+		self.assertTrue(saved["regularized"])
+		with self.assertRaises(frappe.TimestampMismatchError):
+			correct_attendance(self.employee, day, "Absent", "This was an outdated attendance form.", "")
+		with self.assertRaises(frappe.ValidationError):
+			correct_attendance(self.employee, str(add_days(day, 1)), "Present", "Future attendance must be rejected.", "")
+
+		att = get_attendance_record(self.employee, day)
+		self.assertEqual(process_employee_attendance(self.employee, day), "skipped")
+		self.assertTrue(frappe.db.exists("Comment", {
+			"reference_doctype": "Attendance", "reference_name": att.name, "content": ["like", "%Confirmed the work%"],
+		}))
+		after = next(row for row in get_attendance_calendar(self.employee)["days"] if row["date"] == day)
+		self.assertEqual(after["attendance"], saved)
+		self.assertEqual((after["name"], after["status"], after["total_hours"]), (log["name"], "Draft", 6))
+		revised = correct_attendance(self.employee, day, "Half Day", "Confirmed the employee worked the morning.", saved["version"])
+		self.assertEqual((revised["status"], revised["half_day_status"]), ("Half Day", "Absent"))
+		self.assertEqual(get_attendance_record(self.employee, day).name, att.name)
+
+	def test_disabled_work_logging_keeps_screens_but_blocks_new_logs(self):
+		from volunteering.volunteering.api.work_log_reminder import _skip_reason, get_notification_preferences
+		from volunteering.volunteering.attendance_service import process_employee_attendance
+		from volunteering.volunteering.employee_requirements import save_requirements, work_logs_disabled
+		from volunteering.volunteering.home_service import get_home_payload
+
+		frappe.db.savepoint("disabled_work_logs")
+		self.addCleanup(frappe.db.rollback, save_point="disabled_work_logs")
+		log = save_work_log(self.details())["log"]
+		frappe.set_user("Administrator")
+		save_requirements(self.employee, {"work_logs": "Disabled"})
+		self.assertFalse(work_logs_disabled(self.employee, add_days(nowdate(), -1)))
+		self.assertEqual(_skip_reason(self.employee, nowdate()), "work logging disabled")
+		with patch("volunteering.volunteering.attendance_service.get_holiday_info", return_value=None):
+			self.assertEqual(process_employee_attendance(self.employee, nowdate()), "skipped")
+		self.assertFalse(frappe.db.exists("Attendance", {"employee": self.employee, "attendance_date": nowdate()}))
+		frappe.set_user(self.staff)
+		access = get_tasks_app_access()["work_logging"]
+		self.assertTrue(access["can_create"])
+		self.assertTrue(access["work_logs_disabled"])
+		self.assertTrue(access["can_open_time_leave"])
+		self.assertTrue(get_notification_preferences()["work_logs_disabled"])
+		self.assertIn("log_work", {action["id"] for action in get_home_payload()["actions"]["time"]})
+		old = get_work_log(name=log["name"])["log"]
+		self.assertEqual(old["name"], log["name"])
+		self.assertFalse(old["can_edit"])
+		self.assertEqual(get_work_log(date=nowdate())["log"]["name"], log["name"])
+		today = next(day for day in get_work_log_calendar()["days"] if day["date"] == nowdate())
+		self.assertTrue(today["can_open"])
+		with self.assertRaises(frappe.PermissionError):
+			save_work_log(self.details())
+		frappe.set_user(self.manager)
+		self.assertEqual(get_work_log(name=log["name"])["log"]["name"], log["name"])
+
+	def test_manager_without_own_work_logging_still_reviews_team(self):
+		from volunteering.volunteering.employee_requirements import save_requirements
+		from volunteering.volunteering.home_service import get_home_payload
+
+		frappe.db.savepoint("manager_logging_off")
+		self.addCleanup(frappe.db.rollback, save_point="manager_logging_off")
+		log = save_work_log(self.details(), submit=1)["log"]
+		frappe.set_user("Administrator")
+		save_requirements(self.manager_employee, {"work_logs": "Disabled"})
+		frappe.set_user(self.manager)
+
+		access = work_logging_access()
+		self.assertTrue(access["work_logs_disabled"])
+		self.assertTrue(access["can_review_team"])
+		self.assertIn("work_log_review", {action["id"] for action in get_home_payload()["actions"]["team"]})
+		self.assertIn(log["name"], [row.name for row in get_work_log_workspace(view="team")["rows"]])
+		self.assertEqual(get_work_log_calendar(employee=self.employee)["calendar_employee"]["name"], self.employee)
+		doc = frappe.get_doc("Daily Work Log", log["name"])
+		self.assertTrue(permissions.has_permission(doc, "read", self.manager))
+		self.assertFalse(permissions.has_permission(doc, "write", self.manager))
+		self.assertIn("reports_to", permissions.get_permission_query_conditions(self.manager))
+		review_work_log(log["name"], log["modified"], "Reviewed with own logging off")
+		self.assertEqual(frappe.db.get_value("Daily Work Log", log["name"], "status"), "Reviewed")
+
+		self.assertEqual(get_work_log_workspace(view="mine")["view"], "mine")
+		blocked = get_work_log(date=nowdate())
+		self.assertTrue(blocked["logging_off"])
+		self.assertIsNone(blocked["log"])
+		self.assertIn("Contact HR", blocked["message"])
+		today = next(day for day in get_work_log_calendar()["days"] if day["date"] == nowdate())
+		self.assertTrue(today["can_open"] and today["logging_off"])
+		with self.assertRaises(frappe.PermissionError):
+			save_work_log(self.details())
+
+	def test_hr_without_own_work_logging_still_sees_all_logs(self):
+		from volunteering.volunteering.employee_requirements import save_requirements
+		from volunteering.volunteering.report.missing_daily_logs_report.missing_daily_logs_report import execute
+
+		frappe.db.savepoint("hr_logging_off")
+		self.addCleanup(frappe.db.rollback, save_point="hr_logging_off")
+		log = save_work_log(self.details(), submit=1)["log"]
+		frappe.set_user("Administrator")
+		hr_employee = get_or_create_employee(self.hr, get_or_create_department("Work Log Portal Test"), "Work Log HR")
+		save_requirements(hr_employee, {"work_logs": "Disabled"})
+		frappe.set_user(self.hr)
+
+		self.assertTrue(work_logging_access()["can_review_team"])
+		self.assertEqual(permissions.get_permission_query_conditions(self.hr), "")
+		self.assertTrue(permissions.has_permission(frappe.get_doc("Daily Work Log", log["name"]), "read", self.hr))
+		self.assertIn(log["name"], [row.name for row in get_work_log_workspace(view="team")["rows"]])
+		execute({"from_date": nowdate(), "to_date": nowdate()})
+
+	def test_desk_entry_checks_the_log_employee(self):
+		from volunteering.volunteering.employee_requirements import save_requirements
+
+		frappe.db.savepoint("desk_logging_off")
+		self.addCleanup(frappe.db.rollback, save_point="desk_logging_off")
+		frappe.set_user("Administrator")
+		save_requirements(self.employee, {"work_logs": "Disabled"})
+		doc = frappe.get_doc({
+			"doctype": "Daily Work Log", "employee": self.employee, "date": nowdate(),
+			"items": [{"task_title": "Desk entry", "description": "Desk entry for an employee with logging off.", "time_spent_hours": 6}],
+		})
+		with self.assertRaises(frappe.PermissionError):
+			doc.insert(ignore_permissions=True)
+
+	def test_work_logs_offer_home_projects_and_preserve_existing_desk_links(self):
+		frappe.set_user("Administrator")
+		get_or_create_user(self.staff, ["Projects User"])
+		project_fields = {
+			"doctype": "Project",
+			"company": frappe.db.get_value("Employee", self.employee, "company"),
+			"cost_center": get_or_create_cost_center(),
+		}
+		suffix = frappe.generate_hash(length=8)
+		desk = frappe.get_doc({**project_fields, "project_name": f"Work log Desk {suffix}"}).insert()
+		frappe.db.set_value("Project", desk.name, "owner", self.staff)
+		home = frappe.get_doc({
+			**project_fields,
+			"project_name": f"Work log Home {suffix}",
+			"project_setup_version": 1,
+			"project_owner": self.staff,
+			"project_purpose": "Work log project fixture",
+			"operational_status": "Active",
+			"project_participants": [{"user": self.staff, "access_level": "Basic"}],
+		})
+		save_test_project(home)
+
+		frappe.set_user(self.staff)
+		self.assertTrue(frappe.has_permission("Project", "read", doc=desk.name))
+		projects = {item.name for item in get_work_log_access()["projects"]}
+		self.assertIn(home.name, projects)
+		self.assertNotIn(desk.name, projects)
+		details = self.details()
+		details["items"][0]["project"] = desk.name
+		with self.assertRaisesRegex(frappe.ValidationError, "approved Home project"):
+			save_work_log(details)
+		details["items"][0]["project"] = home.name
+		log = save_work_log(details)["log"]
+		self.assertEqual(log["items"][0]["project"], home.name)
+
+		# Simulate a draft saved before Home started filtering out Desk projects.
+		frappe.db.set_value("Daily Work Log Item", {"parent": log["name"]}, "project", desk.name)
+		log = get_work_log(name=log["name"])["log"]
+		with self.assertRaisesRegex(frappe.ValidationError, "approved Home project"):
+			save_work_log(self.details_for(log, items=log["items"] * 2))
+		saved = save_work_log(self.details_for(log, notes="Updated an existing log"))["log"]
+		self.assertEqual(saved["items"][0]["project"], desk.name)
 
 	def test_submit_retries_do_not_create_extra_logs_or_attendance_updates(self):
 		from volunteering.volunteering import attendance_service

@@ -235,6 +235,53 @@ class IntegrationTestTeamCharter(IntegrationTestCase):
   preview=resources.preview_payroll(self.emp,f'{self.today.year}-12',1)
   self.assertEqual(preview['calendar_days'],31);self.assertEqual(preview['salary_reduction'],1000)
   self.assertEqual(preview['employer_pf'],round(20000*30/31*.12))
+ def test_payroll_supporting_document_is_private_and_retained_with_its_revision(self):
+  import base64
+  from frappe.core.doctype.file.utils import find_file_by_url
+
+  frappe.set_user('Administrator')
+  accounts = get_or_create_user('charter-payroll.accounts@example.com', ['Accounts Manager'])
+  frappe.set_user(self.hr)
+  details = {'employee': self.emp, 'effective_from': str(self.today), 'monthly_basic': 25000, 'payroll_state': 'Maharashtra'}
+  contents = f'Approval,Reference\nPayroll review,{uuid.uuid4().hex}\n'.encode()
+  proof = {'file_name': 'salary-review.csv', 'content': base64.b64encode(contents).decode()}
+  with self.assertRaises(frappe.ValidationError):
+   resources.save_payroll_profile(details, '', supporting_document=proof)
+  self.assertEqual(resources.get_payroll_profile(self.emp)['history'], [])
+
+  first = resources.save_payroll_profile(details, 'Documented payroll change approved by HR', supporting_document=proof)
+  revision = first['history'][0]
+  stored = revision['supporting_document']
+  file = frappe.get_doc('File', stored['name'])
+  self.assertEqual((file.attached_to_doctype, file.attached_to_name), (resources.PAYROLL_REVISION_DOCTYPE, revision.name))
+  self.assertEqual(file.file_name, 'salary-review.csv')
+  self.assertTrue(file.is_private)
+  self.assertTrue(file.file_url.startswith('/private/files/'))
+  self.assertEqual(file.get_content(encodings=()), contents)
+  self.assertFalse(file.has_permission('write'))
+
+  with self.assertRaises(frappe.ValidationError):
+   resources.save_payroll_profile(
+    details, 'A payroll change with an invalid supporting document', first['profile'].modified,
+    supporting_document={**proof, 'file_name': 'salary-review.pdf'},
+   )
+  self.assertEqual(len(resources.get_payroll_profile(self.emp)['history']), 1)
+
+  frappe.set_user(accounts)
+  self.assertEqual(find_file_by_url(stored.file_url, name=stored.name).name, file.name)
+  later = resources.save_payroll_profile(
+   {**details, 'monthly_basic': 26000}, 'Changed salary in a later payroll revision', first['profile'].modified,
+  )
+  self.assertIsNone(later['history'][0]['supporting_document'])
+  self.assertEqual(later['history'][1]['supporting_document'].name, file.name)
+  for user in (self.staff, 'Guest'):
+   frappe.set_user(user)
+   with self.assertRaises(frappe.PermissionError):
+    resources.get_payroll_profile(self.emp)
+   self.assertIsNone(find_file_by_url(stored.file_url, name=stored.name))
+   with self.assertRaises(frappe.PermissionError):
+    frappe.get_doc('File', file.name).get_content()
+
  def test_basic_only_profile_derives_gross_and_preserves_previous_revisions(self):
   frappe.set_user(self.hr)
   year = self.today.year
@@ -260,6 +307,157 @@ class IntegrationTestTeamCharter(IntegrationTestCase):
   frappe.set_user(self.hr)
   with patch.object(balances,'salary_processed',return_value=True):
    with self.assertRaises(frappe.ValidationError):resources.save_payroll_profile({'employee':self.emp,'effective_from':str(self.today)},'Attempted change to locked payroll period')
+ def test_hr_generates_and_reads_home_salary_slip_without_existing_structure(self):
+  from volunteering.volunteering import salary_slips_portal as slips
+  from volunteering.volunteering.accounting_test_utils import get_or_create_expense_account, get_or_create_payable_account
+  from volunteering.volunteering.employee_profile import get_my_payroll
+
+  frappe.db.savepoint('salary_slip_submission')
+  self.addCleanup(frappe.db.rollback, save_point='salary_slip_submission')
+  company = frappe.db.get_value('Employee', self.emp, 'company')
+  expense = get_or_create_expense_account(company)
+  payable = get_or_create_payable_account(company)
+  year = self.today.year
+  period = f'{year}-12'
+  joining = date(year, 1, 1)
+  self.rules['attendance_based_payroll'] = 0
+  self.assertFalse(frappe.db.exists('Salary Structure Assignment', {'employee': self.emp, 'docstatus': 1}))
+  frappe.set_user(self.hr)
+  slips.save_home_payroll_ledgers(expense, payable, 'Set ledgers for the test Home payroll structure')
+  profile = resources.save_payroll_profile({
+   'employee': self.emp, 'effective_from': str(joining), 'monthly_basic': 18250,
+   'payroll_state': 'Maharashtra', 'basic_component': 'Basic',
+  }, 'Enter dated Basic pay for the Home salary slip regression')
+  with patch('volunteering.volunteering.overrides.salary_slip.policy_on', return_value=self.rules):
+   first = slips.generate_salary_slip(self.emp, period)
+   second = slips.generate_salary_slip(self.emp, period)
+  self.assertTrue(first['created'])
+  self.assertFalse(second['created'])
+  self.assertEqual(first['slip']['name'], second['slip']['name'])
+  self.assertEqual(first['slip']['gross_pay'], 18250)
+  self.assertEqual(first['slip']['net_pay'], 18250)
+  self.assertEqual(first['slip']['docstatus'], 0)
+  self.assertTrue(first['slip']['can_submit'])
+  self.assertEqual(first['slip']['earnings'][0]['component'], slips.HOME_BASIC)
+  self.assertEqual(first['slip']['earnings'][0]['proration_base'], 18250)
+  self.assertEqual(first['slip']['calculation']['payroll_days'], 31)
+  saved = slips.get_salary_slip(self.emp, first['slip']['name'])
+  self.assertEqual(saved['earnings'], first['slip']['earnings'])
+  self.assertEqual(saved['calculation'], first['slip']['calculation'])
+  self.assertIn(first['slip']['name'], [row.name for row in slips.list_salary_slips(self.emp, year)['slips']])
+  resources.save_payroll_profile({
+   'employee': self.emp, 'effective_from': f'{year + 1}-01-01', 'monthly_basic': 19500,
+   'payroll_state': 'Maharashtra', 'basic_component': 'Basic',
+  }, 'Change Basic pay for the next payroll month', profile['profile']['modified'])
+  with patch('volunteering.volunteering.overrides.salary_slip.policy_on', return_value=self.rules):
+   next_month = slips.generate_salary_slip(self.emp, f'{year + 1}-01')
+  self.assertEqual(next_month['slip']['gross_pay'], 19500)
+  self.assertEqual(slips.get_salary_slip(self.emp, first['slip']['name'])['gross_pay'], 18250)
+  self.assertEqual(frappe.db.count('Salary Structure Assignment', {'employee': self.emp, 'docstatus': 1}), 1)
+  with self.assertRaises(frappe.PermissionError):
+   slips.get_salary_slip(self.manager_emp, first['slip']['name'])
+  slip_name = first['slip']['name']
+  modified = str(first['slip']['modified'])
+  with self.assertRaises(frappe.PermissionError):
+   slips.submit_salary_slip(self.manager_emp, slip_name, modified)
+  with self.assertRaises(frappe.TimestampMismatchError):
+   slips.submit_salary_slip(self.emp, slip_name, str(joining))
+  self.assertEqual(frappe.db.get_value('Salary Slip', slip_name, 'docstatus'), 0)
+  frappe.set_user(self.staff)
+  for action, arguments in (
+   (slips.list_salary_slips, (self.emp, year)),
+   (slips.get_salary_slip, (self.emp, first['slip']['name'])),
+   (slips.generate_salary_slip, (self.emp, period)),
+   (slips.submit_salary_slip, (self.emp, slip_name, modified)),
+  ):
+   with self.assertRaises(frappe.PermissionError):
+    action(*arguments)
+  self.assertNotIn(slip_name, [row.name for row in get_my_payroll()['slips']])
+
+  frappe.set_user(self.hr)
+  frappe.db.set_single_value('Payroll Settings', 'email_salary_slip_to_employee', 0)
+  with (
+   patch('volunteering.volunteering.overrides.salary_slip.policy_on', return_value=self.rules),
+   patch('volunteering.volunteering.employee_calendars.policy_on', return_value=self.rules),
+   patch('volunteering.volunteering.employee_calendars.nowdate', return_value=f'{year + 1}-02-01'),
+  ):
+   submitted = slips.submit_salary_slip(self.emp, slip_name, modified)
+   retried = slips.submit_salary_slip(self.emp, slip_name, modified)
+  self.assertEqual(submitted['docstatus'], 1)
+  self.assertEqual(submitted['status'], 'Submitted')
+  self.assertEqual(submitted['net_pay'], 18250)
+  self.assertFalse(submitted['can_submit'])
+  self.assertEqual(retried['modified'], submitted['modified'])
+  self.assertEqual(slips.get_salary_slip(self.emp, slip_name)['docstatus'], 1)
+  frappe.set_user(self.staff)
+  self.assertIn(slip_name, [row.name for row in get_my_payroll()['slips']])
+
+ def test_custom_earnings_and_deductions_reach_preview_and_salary_slip(self):
+  from volunteering.volunteering.overrides.salary_slip import SevamritaSalarySlip
+
+  year = self.today.year
+  start, end = date(year, 12, 1), date(year, 12, 31)
+  company = frappe.db.get_value('Employee', self.emp, 'company')
+  ledgers = {}
+  for root in ('Expense', 'Liability'):
+   parent = frappe.db.get_value('Account', {'company': company, 'root_type': root, 'is_group': 1}, 'name')
+   ledgers[root] = frappe.get_doc({
+    'doctype': 'Account', 'company': company, 'parent_account': parent,
+    'account_name': f'Payroll rows {root} {uuid.uuid4().hex[:8]}',
+   }).insert(ignore_permissions=True).name
+  frappe.set_user(self.staff)
+  with self.assertRaises(frappe.PermissionError):
+   resources.create_payroll_component('Performance incentive', 'Earning', ledgers['Expense'])
+  frappe.set_user(self.hr)
+  earning = resources.create_payroll_component(f'Incentive {uuid.uuid4().hex[:8]}', 'Earning', ledgers['Expense'], 1)
+  deduction = resources.create_payroll_component(f'Recovery {uuid.uuid4().hex[:8]}', 'Deduction', ledgers['Liability'])
+  details = {
+   'employee': self.emp, 'effective_from': str(start), 'monthly_basic': 20000, 'payroll_state': 'Maharashtra',
+   'payroll_rows': [
+    {'component': earning['name'], 'schedule': 'Monthly', 'amount': 500},
+    {'component': earning['name'], 'schedule': 'One-time', 'amount': 750, 'month': f'{year}-12'},
+    {'component': earning['name'], 'schedule': 'Hourly', 'amount': 225, 'hours': 6.5, 'month': f'{year}-12'},
+    {'component': deduction['name'], 'schedule': 'Monthly', 'amount': 250},
+   ],
+  }
+  result = resources.save_payroll_profile(details, 'Enter approved employee earnings and deductions')
+  self.assertEqual(len(result['profile']['payroll_rows']), 4)
+  current = resources.preview_payroll(self.emp, f'{year}-12')
+  self.assertEqual(current['gross_after_absence'], 22712.50)
+  self.assertEqual(current['total_deduction'], 250)
+  self.assertEqual(current['net_pay'], 22462.50)
+  self.assertEqual(resources.preview_payroll(self.emp, f'{year + 1}-01')['net_pay'], 20250)
+  with self.assertRaisesRegex(frappe.ValidationError, 'effective month'):
+   resources.save_payroll_profile(
+    {**details, 'effective_from': f'{year + 1}-01-01'}, 'Reject a one-time amount before its effective month', result['profile']['modified'],
+   )
+
+  slip = frappe.get_doc({
+   'doctype': 'Salary Slip', 'employee': self.emp, 'company': company,
+   'start_date': start, 'end_date': end, 'currency': 'INR', 'exchange_rate': 1,
+   'salary_structure': 'Test structure', 'earnings': [{'salary_component': 'Basic', 'amount': 20000}],
+  })
+  slip._evaluated_components = {'earnings': [], 'deductions': [], 'employer_contributions': []}
+  with (
+   patch.object(SevamritaSalarySlip, 'add_structure_components'),
+   patch.object(SevamritaSalarySlip, 'add_employee_benefits'),
+   patch.object(SevamritaSalarySlip, 'add_tax_components'),
+   patch('volunteering.volunteering.overrides.salary_slip.policy_on', return_value=self.rules),
+  ):
+   for _ in range(2):
+    slip.calculate_net_pay(skip_tax_breakup_computation=True)
+    self.assertEqual(len(slip.earnings), 4)
+    self.assertEqual(len(slip.deductions), 1)
+    self.assertEqual(slip.gross_pay, current['gross_after_absence'])
+    self.assertEqual(slip.net_pay, current['net_pay'])
+    self.assertTrue(slip.earnings[-1].is_tax_applicable)
+
+  details['effective_from'] = f'{year + 1}-01-01'
+  details['payroll_rows'] = []
+  resources.save_payroll_profile(details, 'Remove additional salary rows from next month', result['profile']['modified'])
+  self.assertEqual(resources.preview_payroll(self.emp, f'{year}-12')['net_pay'], 22462.50)
+  self.assertEqual(resources.preview_payroll(self.emp, f'{year + 1}-01')['net_pay'], 20000)
+
  def test_payroll_ledgers_require_unrestricted_liability_accounts(self):
   from volunteering.volunteering.accounting_test_utils import get_or_create_bank_account,get_or_create_payable_account
   bank=get_or_create_bank_account();payable=get_or_create_payable_account()
@@ -271,13 +469,38 @@ class IntegrationTestTeamCharter(IntegrationTestCase):
   account=frappe.get_doc({'doctype':'Account','account_name':'Charter payroll deductions '+uuid.uuid4().hex[:8],'parent_account':parent,'company':company,'is_group':0}).insert(ignore_permissions=True).name
   self.assertTrue(resources.configure_payroll_ledgers(account,account,'Verified employee PF and PT payable mappings')['configured'])
   self.assertEqual(frappe.db.get_value('Salary Component Account',{'parent':'SF Employee PF','company':company},'account'),account)
+ def test_monthly_home_payroll_counts_only_hr_confirmed_absence(self):
+  start, end = date(self.today.year, 11, 1), date(self.today.year, 11, 30)
+  slip = frappe.get_doc({'doctype': 'Salary Slip', 'employee': self.emp, 'company': 'Sevamrita Foundation',
+   'payroll_frequency': 'Monthly', 'start_date': start, 'end_date': end, 'joining_date': start})
+  review = [{'pending': False, 'unpaid_days': 1}, {'pending': False, 'unpaid_days': 0.5},
+   {'pending': False, 'unpaid_days': 0}, {'pending': True, 'unpaid_days': 0}]
+  with (
+   patch('volunteering.volunteering.overrides.salary_slip.policy_on', return_value={**self.rules, 'calendar_day_payroll': 0}),
+   patch('volunteering.volunteering.overrides.salary_slip.calendar_days', return_value={date(self.today.year, 11, 8): {}}),
+   patch('volunteering.volunteering.overrides.salary_slip.attendance_review', return_value=review),
+   patch.object(type(slip), 'calculate_lwp_or_ppl_based_on_leave_application', return_value=1) as leave_days,
+  ):
+   slip.get_working_days_details(lwp=5)
+  self.assertNotIn(date(self.today.year, 11, 8), leave_days.call_args.args[1])
+  self.assertEqual((slip.total_working_days, slip.absent_days, slip.leave_without_pay, slip.payment_days), (30, 1.5, 1, 27.5))
+
  def test_actual_salary_uses_calendar_divisor_and_employer_pf_is_separate(self):
   from volunteering.volunteering.overrides.salary_slip import SevamritaSalarySlip
+  from volunteering.volunteering.salary_slips_portal import _calculation_details, _proration_base
+
   start=date(self.today.year,12,1);end=date(self.today.year,12,31)
   slip=frappe.get_doc({'doctype':'Salary Slip','employee':self.emp,'start_date':start,'end_date':end,'actual_start_date':start,'actual_end_date':end})
   with patch('volunteering.volunteering.overrides.salary_slip.policy_on',return_value=self.rules),patch.object(type(slip),'get_holidays_for_employee',return_value=[]),patch.object(type(slip),'calculate_lwp_ppl_and_absent_days_based_on_attendance',return_value=(0,1)),patch.object(type(slip),'get_half_absent_days',return_value=1):
    slip.get_working_days_details()
   self.assertEqual(slip.total_working_days,31);self.assertEqual(slip.payment_days,29.5)
+  slip.salary_structure = 'Test salary structure'
+  basic = slip.append('earnings', {'salary_component': 'Basic', 'default_amount': 31000, 'amount': 29500, 'depends_on_payment_days': 1})
+  calculation = _calculation_details(slip)
+  self.assertEqual((calculation['payroll_days'], calculation['absent_days'], calculation['other_days']), (31, 1.5, 0))
+  self.assertEqual(_proration_base(slip, basic), 31000)
+  basic.amount = 29000
+  self.assertIsNone(_proration_base(slip, basic))
   profile={'pf_enrolled':1,'pt_applicable':1,'payroll_state':'Maharashtra','basic_component':'Basic'}
   slip.set('earnings',[{'salary_component':'Basic','amount':20000}]);slip.gross_pay=30000
   with patch('volunteering.volunteering.overrides.salary_slip.policy_on',return_value=self.rules),patch.object(resources,'payroll_profile_on',return_value=profile):slip.apply_regional_deductions()

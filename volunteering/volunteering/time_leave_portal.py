@@ -15,8 +15,12 @@ from volunteering.volunteering.hr_leave_balances import (
 	PAID, COMP, LWP, ensure_current_balance, ensure_allocation, lock_employee,
 	paid_balance, post_leave, require_unprocessed_salary,
 )
+from volunteering.volunteering.employee_requirements import LEAVE_OFF_MESSAGE, leave_applies
 
 TYPES = {"Weekly Off Swap", "Compensatory Credit", "WFH", "Attendance Correction"}
+LEAVE_TYPES = (PAID, COMP, LWP, "Maternity Leave", "Paternity Leave", "Optional Holiday")
+# Requests that belong to the leave system, which HR turns on or off per employee.
+PERSONAL_LEAVE_TYPES = (*LEAVE_TYPES, "Compensatory Credit")
 
 
 def access():
@@ -41,8 +45,18 @@ def _employee(value=None):
 	if not target or (target != own and not data["can_override"]):
 		frappe.throw(_("Only HR Managers can submit on another employee's behalf."), frappe.PermissionError)
 	if frappe.db.get_value("Employee", target, "status") != "Active": frappe.throw(_("Choose an active employee."))
-	if not applies_to_employee(target): frappe.throw(_("Automatic leave and attendance policy applies to salaried employees only."))
 	return target
+
+
+def _check_request_applies(employee, request_type, day):
+	"""Leave follows HR's per-employee setting; other requests follow the attendance policy."""
+	if request_type in PERSONAL_LEAVE_TYPES:
+		if leave_applies(employee, day): return
+		if employee == (access()["employee"] or {}).get("name"):
+			frappe.throw(_(LEAVE_OFF_MESSAGE), frappe.PermissionError)
+		frappe.throw(_("The leave system is not enabled for this employee."), frappe.PermissionError)
+	if request_type in TYPES and not applies_to_employee(employee, day):
+		frappe.throw(_("Automatic attendance does not apply to this employee. Contact HR if this is a mistake."))
 
 
 def _can_review(employee, approver=None, needs_hr=False):
@@ -111,6 +125,7 @@ def get_time_workspace(view="mine", employee=""):
 
 def _time_workspace(view="mine", employee=""):
 	data = access(); own = (data["employee"] or {}).get("name")
+	leave_on = leave_applies(own)
 	if view not in {"mine", "team"}: frappe.throw(_("Choose My requests or Team review."))
 	if view == "team" and not data["can_review"]: frappe.throw(_("You cannot review this team."), frappe.PermissionError)
 	allowed = [row.name for row in data["people"]]
@@ -122,17 +137,21 @@ def _time_workspace(view="mine", employee=""):
 			doc = frappe.get_doc(doctype, name)
 			if view == "team" and not data["can_override"] and not _can_review(doc.employee, doc.get("leave_approver") if doctype == "Leave Application" else doc.approver, doc.get("requires_hr")): continue
 			rows.append(_normal_row(doc))
-	policy = policy_on(); personal = bool(own and applies_to_employee(own))
-	if personal: ensure_current_balance(own)
-	credits = _credits(own) if personal else []
+	policy = policy_on(); attendance = bool(own and applies_to_employee(own))
+	# HR decides leave per employee. Screens stay the same; the client explains when leave is off.
+	if leave_on: ensure_current_balance(own)
+	credits = _credits(own) if leave_on else []
 	return {**data, "view": view, "requests": sorted(rows, key=lambda row: row["modified"], reverse=True),
-		"request_types": [PAID, COMP, LWP, "Maternity Leave", "Paternity Leave", "Optional Holiday", *sorted(TYPES)], "special_effective_from":"2026-12-01",
+		"request_types": [*LEAVE_TYPES, *sorted(TYPES)], "leave_request_types": PERSONAL_LEAVE_TYPES,
+		"leave_applicable": leave_on, "leave_off_message": "" if leave_on else _(LEAVE_OFF_MESSAGE),
+		"special_effective_from":"2026-12-01",
 		"policy": {key: policy[key] for key in DEFAULTS}, "policy_effective_from": policy.get("_effective_from"),
-		"eligible": personal, "today": nowdate(), "paid_balance": paid_balance(own) if personal else 0,
-		"comp_balance": flt(sum(row["available"] for row in credits)), "credits": credits,
+		"eligible": bool(own and (attendance or leave_on)), "today": nowdate(),
+		"paid_balance": paid_balance(own) if leave_on else None,
+		"comp_balance": flt(sum(row["available"] for row in credits)) if leave_on else None, "credits": credits,
 		"postings": frappe.get_all("HR Leave Posting", filters={"employee": own or "__none__"},
 			fields=["name", "posting_date", "days", "leave_type", "reason", "source", "adjustment"], order_by="creation desc", limit=50),
-		"leave_year": [str(day) for day in leave_year()], "legacy_allocation": bool(personal and not (frappe.db.get_value("Leave Allocation",
+		"leave_year": [str(day) for day in leave_year()], "legacy_allocation": bool(leave_on and not (frappe.db.get_value("Leave Allocation",
 			{"employee": own, "leave_type": PAID, "docstatus": 1, "from_date": ["<=", nowdate()], "to_date": [">=", nowdate()]}, "sf_managed_policy")))}
 
 
@@ -173,6 +192,7 @@ def _submit_request(details, request_key):
 	# These are a pair of dates, rather than the ends of an absence range.
 	if abs((end-start).days)>366 or (end<start and type != "Weekly Off Swap"):
 		frappe.throw(_("Choose a date range of at most one year."))
+	_check_request_applies(employee, type, start)
 	policy = policy_on(start)
 	exception = reason_text(raw["hr_exception_reason"]) if raw.get("hr_exception_reason") else ""
 	if exception: require_policy_manager()

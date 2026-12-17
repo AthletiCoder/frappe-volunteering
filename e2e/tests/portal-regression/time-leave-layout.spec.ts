@@ -22,6 +22,7 @@ for (const width of [320, 390, 1440]) {
       await expect(page.getByText('Paid leave remaining', { exact: true })).toBeVisible();
       await expect(page.getByText('Compensatory leave remaining', { exact: true })).toBeVisible();
       await page.getByRole('button', { name: 'New request', exact: true }).click();
+      await expect(page.getByLabel('Request type', { exact: true })).toHaveValue('Privilege Leave');
       const from = await page.getByLabel('From date', { exact: true }).boundingBox();
       const to = await page.getByLabel('To date', { exact: true }).boundingBox();
       expect(from).not.toBeNull(); expect(to).not.toBeNull();

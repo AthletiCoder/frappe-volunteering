@@ -27,6 +27,8 @@ import org.sevamrita.mobile.data.items
 
 enum class Page { HOME, WORK, PROJECTS, PROJECT, PROPOSALS, PROPOSAL, PROPOSAL_FORM, ADVANCES, ADVANCE, NEW_ADVANCE, CLAIMS, CLAIM, CORRECT_CLAIM, NEW_CLAIM, COMBINED_START, COMBINED_INVOICE, MULTI_CLAIM, MULTI_RESULT, ADVANCE_QUEUE, ADVANCE_REVIEW, CLAIM_QUEUE, CLAIM_REVIEW, RECEIPT, PROFILE, INVOICE, INVOICE_RESULT, BUDGET_HEALTH, CHART, LEDGER, ACCOUNT_FORM, OPENING_BALANCES, DONATIONS, BANK_ACCOUNT, OFFICE_ADDRESSES, OFFICE_ADDRESS_FORM, TEAM, PROJECT_MAPPING, PROJECT_MAPPING_DETAIL, CLAIM_LIMITS, FISCAL_YEARS, WORK_LOGS, WORK_LOG, HR_MANAGEMENT, EMPLOYEE_FORM, SYSTEM_MANAGEMENT, USER_FORM, COLLABORATION, PURCHASES, PURCHASE, MORE, TIME_LEAVE, UNAVAILABLE }
 
+const val WORK_LOGGING_OFF_MESSAGE = "Your work logging is turned off. Contact HR if this is a mistake."
+
 data class PortalState(
     val signedIn: Boolean = false,
     val booting: Boolean = true,
@@ -55,6 +57,7 @@ data class PortalState(
     val workLogDraft: WorkLogDraft? = null,
     val workLogOriginal: WorkLogDraft? = null,
     val workLogLoading: Boolean = false,
+    val workLogLoggingOff: String = "",
     val workLogView: String = "mine",
     val workLogMonth: String = "",
     val workLogEmployee: String = "",
@@ -173,8 +176,7 @@ class PortalViewModel(application: Application) : AndroidViewModel(application) 
             val current = state.value
             val startRoute = tasksStartRoute(chat, api.currentUser)
             val workLogging = access.optJSONObject("work_logging")
-            val canKeepRoute = if (current.chatNavigation.current.section() == TasksSection.CHATS) chatAllowed
-                else workLogging?.optBoolean("can_create") == true || workLogging?.optBoolean("can_review_team") == true
+            val canKeepRoute = access.canOpenTasksSection(current.chatNavigation.current.section())
             // An opened notification or an interaction during cached startup takes priority.
             val keepNavigation = current.signedIn && current.user == api.currentUser && navigationRevision > 0 && canKeepRoute
             val navigation = if (keepNavigation) current.chatNavigation else ChatNavigation(current = startRoute)
@@ -195,9 +197,12 @@ class PortalViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun tasksStartRoute(home: JSONObject, user: String): ChatRoute {
-        val workLogging = home.optJSONObject("work_logging")
-        val workLogAccess = workLogging?.optBoolean("can_create") == true || workLogging?.optBoolean("can_review_team") == true
-        return tasksStartRoute(sectionPreferences.read(api.endpoint(), user), home.optBoolean("chat_access", true), workLogAccess)
+        return tasksStartRoute(
+            sectionPreferences.read(api.endpoint(), user),
+            home.canOpenTasksSection(TasksSection.CHATS),
+            home.canOpenTasksSection(TasksSection.WORK_LOGS),
+            home.canOpenTasksSection(TasksSection.TIME_LEAVE),
+        )
     }
 
     private suspend fun loadErpHome(generation: Int) {
@@ -297,8 +302,25 @@ class PortalViewModel(application: Application) : AndroidViewModel(application) 
         state.value = state.value.copy(workLogLoading = true, workLogDraft = null, error = "", notice = "")
         runTask(onFailure = { state.value = state.value.copy(workLogLoading = false) }) {
             val data = api.call("volunteering.volunteering.work_log_portal.get_work_log", JSONObject().put("name", name).put("date", date).put("employee", employee))
-            if (revision == navigationRevision && generation == sessionGeneration) setWorkLog(data)
+            if (revision != navigationRevision || generation != sessionGeneration) return@runTask
+            if (data.optBoolean("logging_off")) {
+                state.value = state.value.copy(workLogLoading = false)
+                showWorkLogLoggingOff(data.optString("message"))
+            } else setWorkLog(data)
         }
+    }
+
+    fun showWorkLogLoggingOff(message: String = "") {
+        state.value = state.value.copy(workLogLoggingOff = message.ifBlank { WORK_LOGGING_OFF_MESSAGE })
+    }
+
+    /** Closes the logging-off notice; leaves an empty work-log screen if one was opened for it. */
+    fun dismissWorkLogLoggingOff() {
+        val current = state.value
+        state.value = current.copy(workLogLoggingOff = "")
+        val onEmptyLog = current.workLogDraft == null &&
+            (if (BuildConfig.ERP_APP) current.page == Page.WORK_LOG else current.chatNavigation.current.view == ChatView.WORK_LOG)
+        if (onEmptyLog) { if (BuildConfig.ERP_APP) backInErp(Page.WORK_LOGS) else backInChat() }
     }
 
     private fun setWorkLog(data: JSONObject) {
@@ -1374,9 +1396,7 @@ class PortalViewModel(application: Application) : AndroidViewModel(application) 
     fun switchTasksSection(section: TasksSection) {
         val current = state.value
         if (current.busy) return
-        val workLogging = current.chatHome.optJSONObject("work_logging")
-        if (section == TasksSection.CHATS && !current.chatHome.optBoolean("chat_access", true)) return
-        if (section != TasksSection.CHATS && workLogging?.optBoolean("can_create") != true && workLogging?.optBoolean("can_review_team") != true) return
+        if (!current.chatHome.canOpenTasksSection(section)) return
         moveChat(current.chatNavigation.switchSection(section), loadWorkLogs = false)
         if (section == TasksSection.WORK_LOGS) {
             openWorkLogs(current.workLogView, employee = current.workLogEmployee)

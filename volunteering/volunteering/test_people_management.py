@@ -143,6 +143,29 @@ class IntegrationTestPeopleManagement(IntegrationTestCase):
 				name=user["name"],
 			)
 
+	def test_hr_managers_can_set_work_logging_and_personal_leave_independently(self):
+		frappe.set_user(self.hr)
+		employee = save_managed_employee(self._new_employee(""))["employee"]
+		self.assertEqual(employee["work_logs"], "Default")
+		employee = save_managed_employee(
+			{**employee, "work_logs": "Disabled"}, employee["name"], employee["modified"],
+		)["employee"]
+		self.assertEqual(employee["work_logs"], "Disabled")
+		self.assertEqual(employee["personal_leave"], "Applicable")
+		employee = save_managed_employee(
+			{**employee, "work_logs": "Default", "personal_leave": "Not applicable"},
+			employee["name"], employee["modified"],
+		)["employee"]
+		self.assertEqual(employee["work_logs"], "Default")
+		self.assertEqual(employee["personal_leave"], "Not applicable")
+
+		frappe.set_user("Administrator")
+		clerk = get_or_create_user("people-requirements-clerk@example.com", ["HR User"])
+		frappe.set_user(clerk)
+		self.assertNotIn("work_logs", get_managed_employee(employee["name"]))
+		with self.assertRaises(frappe.PermissionError):
+			save_managed_employee({**employee, "personal_leave": "Applicable"}, employee["name"], employee["modified"])
+
 	def test_employee_settings_create_and_rename_preserve_employee_links(self):
 		frappe.set_user(self.hr)
 		suffix = frappe.generate_hash(length=8)

@@ -7,7 +7,11 @@ from datetime import date
 import frappe
 from frappe import _
 from frappe.utils import cstr, flt, getdate, nowdate, now_datetime
+from volunteering.volunteering import payroll_rows
 from volunteering.volunteering.hr_policy import is_policy_manager, require_policy_manager, reason_text, policy_on
+from volunteering.volunteering.supporting_documents import parse_proof_documents
+
+PAYROLL_REVISION_DOCTYPE = 'HR Payroll Profile Revision'
 
 FIXED_NAMES=['Republic Day','Independence Day','Gandhi Jayanti','Shivaji Jayanti','Gudi Padwa','Maharashtra Day','Ganesh Chaturthi','Holi','Ram Navami','Janmashtami','Dussehra','Diwali']
 OPTIONAL_NAMES=['Eid-ul-Fitr','Bakrid','Good Friday','Christmas','Buddha Purnima','Guru Nanak Jayanti']
@@ -40,8 +44,8 @@ DEFAULT_CHARTER={
   {'city':'Hyderabad','centres':'No centre yet','activities_head':'To be appointed','office':''}]}
 
 
-def is_payroll_manager():
- return is_policy_manager() or 'Accounts Manager' in frappe.get_roles()
+def is_payroll_manager(user=None):
+ return is_policy_manager(user) or 'Accounts Manager' in frappe.get_roles(user)
 
 
 def _require_payroll():
@@ -64,7 +68,16 @@ def _payroll_setup(company):
 @frappe.whitelist(methods=['POST'])
 def get_payroll_workspace():
  _require_payroll()
- return {**_payroll_setup('Sevamrita Foundation'), 'can_manage_policy': is_policy_manager(), 'today': nowdate()}
+ from volunteering.volunteering.salary_slips_portal import can_manage_slips
+ return {**_payroll_setup('Sevamrita Foundation'), 'can_manage_policy': is_policy_manager(), 'today': nowdate(),
+  'salary_rows': payroll_rows.options(), 'can_view_slips': can_manage_slips(), 'can_generate_slips': can_manage_slips('create')}
+
+
+@frappe.whitelist(methods=['POST'])
+def create_payroll_component(name, kind, ledger, taxable=0):
+ _require_payroll()
+ component = payroll_rows.create_component(name, kind, ledger, bool(frappe.utils.cint(taxable)))
+ return {'name': component.name, 'type': component.type}
 
 
 def submitted_salary_slips(employee):
@@ -78,6 +91,7 @@ def submitted_salary_slips(employee):
 @frappe.whitelist(methods=['POST'])
 def get_people_centre(year=None):
  from volunteering.volunteering.time_leave_portal import access
+ from volunteering.volunteering.employee_requirements import LEAVE_OFF_MESSAGE, leave_applies, work_logs_disabled
  data=access();own=(data['employee'] or {}).get('name');year=int(year or getdate(nowdate()).year)
  if not 2024<=year<=2100:frappe.throw(_('Choose a year between 2024 and 2100.'))
  company=frappe.db.get_value('Employee',own,'company') if own else 'Sevamrita Foundation'
@@ -89,7 +103,9 @@ def get_people_centre(year=None):
  setup=_payroll_setup(company) if can_payroll else {'people':data['people'],'payroll_accounts':{},'liability_accounts':[]}
  manager=frappe.db.get_value('Employee',own,'reports_to') if own else None
  current=policy_on();upcoming=policy_on('2026-12-01')
+ leave_on = leave_applies(own)
  return {**charter(),**setup,'year':year,'today':nowdate(),'employee':data['employee'],'can_manage':data['can_override'],'can_payroll':can_payroll,
+  'leave_applicable':leave_on, 'leave_off_message':'' if leave_on else _(LEAVE_OFF_MESSAGE), 'work_logs_disabled':work_logs_disabled(own),
   'employment_types':frappe.get_all('Employment Type',pluck='name') if data['can_override'] else [],'holidays':holidays,'fixed_names':FIXED_NAMES,'optional_names':OPTIONAL_NAMES,
   'fixed_count':sum(bool(row.enabled and row.kind=='Fixed') for row in holidays),
   'optional_used':optional_units(own,date(year,1,1)) if own else 0,'optional_limit':policy_on(date(year,12,31))['optional_holidays'],
@@ -157,8 +173,27 @@ def save_charter(settings, expected_revision, reason):
 
 
 def payroll_profile_on(employee, day):
- row=frappe.db.get_value('HR Payroll Profile Revision',{'employee':employee,'effective_from':['<=',day]},['settings'],as_dict=True,order_by='effective_from desc, creation desc')
+ row=frappe.db.get_value(PAYROLL_REVISION_DOCTYPE,{'employee':employee,'effective_from':['<=',day]},['settings'],as_dict=True,order_by='effective_from desc, creation desc')
  return frappe.parse_json(row.settings) if row else None
+
+
+def _payroll_profile_history(employee):
+ revisions = frappe.get_all(
+  PAYROLL_REVISION_DOCTYPE, filters={'employee': employee},
+  fields=['name', 'effective_from', 'settings', 'reason', 'author', 'published_on'],
+  order_by='creation desc', limit=30,
+ )
+ if not revisions:
+  return revisions
+ files = frappe.get_all('File', filters={
+  'attached_to_doctype': PAYROLL_REVISION_DOCTYPE,
+  'attached_to_name': ['in', [row.name for row in revisions]],
+  'is_private': 1, 'is_folder': 0,
+ }, fields=['attached_to_name', 'name', 'file_name', 'file_url'])
+ by_revision = {file.attached_to_name: file for file in files}
+ for revision in revisions:
+  revision['supporting_document'] = by_revision.get(revision.name)
+ return revisions
 
 
 @frappe.whitelist(methods=['POST'])
@@ -166,12 +201,16 @@ def get_payroll_profile(employee):
  _require_payroll()
  doc=frappe.db.get_value('HR Payroll Profile',{'employee':employee},['name','modified'],as_dict=True)
  data=frappe.get_doc('HR Payroll Profile',doc.name).as_dict() if doc else {'employee':employee,'effective_from':nowdate(),'monthly_basic':0,'monthly_gross':0,'pf_enrolled':0,'pt_applicable':0,'pt_exempt':0,'payroll_state':'Maharashtra','basic_component':'Basic'}
- return {'profile':data,'history':frappe.get_all('HR Payroll Profile Revision',filters={'employee':employee},fields=['name','effective_from','settings','reason','author','published_on'],order_by='creation desc',limit=30)}
+ settings = payroll_profile_on(employee, data['effective_from']) if doc else None
+ data['payroll_rows'] = (settings or {}).get('payroll_rows', [])
+ return {'profile': data, 'history': _payroll_profile_history(employee)}
 
 
 @frappe.whitelist(methods=['POST'])
-def save_payroll_profile(details, reason, expected_modified=None):
+def save_payroll_profile(details, reason, expected_modified=None, supporting_document=None):
  _require_payroll();reason=reason_text(reason);raw=frappe.parse_json(details)
+ proof = frappe.parse_json(supporting_document)
+ documents = parse_proof_documents([proof]) if proof is not None else []
  from volunteering.volunteering.hr_leave_balances import lock_employee, require_unprocessed_salary
  employee=raw.get('employee');lock_employee(employee)
  if not frappe.db.exists('Employee',{'name':employee,'status':'Active'}):frappe.throw(_('Choose an active employee.'))
@@ -194,9 +233,23 @@ def save_payroll_profile(details, reason, expected_modified=None):
  name=frappe.db.get_value('HR Payroll Profile',{'employee':employee},'name')
  doc=frappe.get_doc('HR Payroll Profile',name) if name else frappe.new_doc('HR Payroll Profile')
  if name and str(doc.modified)!=cstr(expected_modified):frappe.throw(_('The payroll profile changed. Reload it.'))
+ if 'payroll_rows' in raw:
+  values['payroll_rows'] = payroll_rows.clean_rows(raw['payroll_rows'], values['basic_component'], day)
+  if values['payroll_rows'] and frappe.db.get_value('Employee', employee, 'company') != payroll_rows.COMPANY:
+   frappe.throw(_('Choose a Sevamrita employee for these salary components.'))
+ elif name:
+  values['payroll_rows'] = (payroll_profile_on(employee, doc.effective_from) or {}).get('payroll_rows', [])
+ rows = values.pop('payroll_rows', [])
  doc.update({**values,'change_reason':reason});doc.flags.hr_resource_service=True;doc.save(ignore_permissions=True)
- revision=frappe.get_doc({'doctype':'HR Payroll Profile Revision','employee':employee,'effective_from':day,'settings':json.dumps(values),'reason':reason,'author':frappe.session.user,'published_on':now_datetime()})
+ revision=frappe.get_doc({'doctype':PAYROLL_REVISION_DOCTYPE,'employee':employee,'effective_from':day,'settings':json.dumps({**values, 'payroll_rows': rows}),'reason':reason,'author':frappe.session.user,'published_on':now_datetime()})
  revision.flags.hr_resource_service=True;revision.insert(ignore_permissions=True)
+ for filename, content in documents:
+  file = frappe.get_doc({
+   'doctype': 'File', 'file_name': filename, 'content': content, 'is_private': 1,
+   'attached_to_doctype': PAYROLL_REVISION_DOCTYPE, 'attached_to_name': revision.name,
+  })
+  file.flags.payroll_profile_attachment = True
+  file.insert(ignore_permissions=True)
  return get_payroll_profile(employee)
 
 
@@ -232,10 +285,17 @@ def preview_payroll(employee, month=None, unpaid_days=0):
  except (TypeError,ValueError):frappe.throw(_('Enter valid unpaid days.'))
  if not math.isfinite(unpaid) or not 0<=unpaid<=days:frappe.throw(_('Unpaid days must fit within the selected month.'))
  fraction=(days-unpaid)/days
+ period = first.strftime('%Y-%m')
+ rows = payroll_rows.rows_for_month(profile, period)
+ gross = round(profile['monthly_gross'] * fraction + sum(row['total'] for row in rows if row['kind'] == 'Earning'), 2)
+ extra_deductions = round(sum(row['total'] for row in rows if row['kind'] == 'Deduction'), 2)
+ statutory = deduction_values(profile['monthly_basic']*fraction,gross,frappe.db.get_value('Employee',employee,'gender'),first.month,profile,policy)
  return {'month':first.strftime('%Y-%m'),'calendar_days':days,'unpaid_days':unpaid,'salary_reduction':round(profile['monthly_gross']*(1-fraction),2),
-  **deduction_values(profile['monthly_basic']*fraction,profile['monthly_gross']*fraction,frappe.db.get_value('Employee',employee,'gender'),first.month,profile,policy),
+  **statutory, 'salary_rows': rows,
+  'total_deduction': round(statutory['total_deduction'] + extra_deductions, 2),
+  'net_pay': round(statutory['net_before_other_deductions'] - extra_deductions, 2),
   'pf_enabled': bool(policy['pf_enabled']), 'pt_enabled': bool(policy['pt_enabled']),
-  'gross_after_absence':round(profile['monthly_gross']*fraction,2),'preview_only':True}
+  'gross_after_absence':gross,'preview_only':True}
 
 
 @frappe.whitelist(methods=['POST'])

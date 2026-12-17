@@ -136,6 +136,7 @@ class ChatNavigationTest {
     fun timeAndLeaveIsIndependentAndRespectsAccess() {
         assertEquals(ChatView.TIME_LEAVE, tasksStartRoute("TIME_LEAVE", chatAccess = false, workLogAccess = true).view)
         assertEquals(ChatView.CONVERSATIONS, tasksStartRoute("TIME_LEAVE", chatAccess = true, workLogAccess = false).view)
+        assertEquals(ChatView.TIME_LEAVE, tasksStartRoute("WORK_LOGS", chatAccess = false, workLogAccess = false, timeLeaveAccess = true).view)
         assertEquals(TasksSection.TIME_LEAVE, ChatRoute(ChatView.TIME_LEAVE).section())
         val navigation = ChatNavigation().navigate(ChatRoute(ChatView.MY_TASKS)).switchSection(TasksSection.TIME_LEAVE)
         assertEquals(ChatView.TIME_LEAVE, navigation.current.view)

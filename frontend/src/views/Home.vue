@@ -15,7 +15,7 @@
 			<div v-if="payload.allowed && (waitingCount || logWork || payload.flags?.can_file_expense_claim_for_others)" class="home-hero__actions">
 				<RouterLink v-if="waitingCount" to="/todos" class="hero-btn hero-btn--accent">Review what’s waiting<Icon name="arrow-right" size="sm" /></RouterLink>
 				<RouterLink v-if="payload.flags?.can_file_expense_claim_for_others" :to="{ path: '/expense-claim', query: { for: 'another-employee' } }" class="hero-btn hero-btn--ghost"><Icon name="receipt" size="sm" />File a claim for another employee</RouterLink>
-				<a v-if="logWork" :href="logWork.route" class="hero-btn hero-btn--ghost"><Icon name="clock" size="sm" />Log today’s work</a>
+				<a v-if="logWork" :href="logWork.route" class="hero-btn hero-btn--ghost"><Icon name="clock" size="sm" />Work log calendar</a>
 			</div>
 		</div>
 
@@ -221,7 +221,7 @@ const logsDue = computed(() => Number(logWork.value?.pending || 0));
 // One row per kind of request that is still moving, with work logs first when some are due.
 const requestRows = computed(() => {
 	const rows = [];
-	if (logWork.value) rows.push({ id: "logs", label: "Work logs to fill", icon: "clock", href: "/volunteering/work-logs", value: logsDue.value ? `${logsDue.value} ${logsDue.value === 1 ? "day" : "days"}` : "None", due: logsDue.value > 0 });
+	if (logWork.value) rows.push({ id: "logs", label: "Work logs to fill", icon: "clock", href: logWork.value.route, value: logsDue.value ? `${logsDue.value} ${logsDue.value === 1 ? "day" : "days"}` : "None", due: logsDue.value > 0 });
 	for (const kind of buildRecordKinds(payload.value)) {
 		if (kind.id === "log_work" || !kind.open) continue;
 		rows.push({ id: kind.id, label: kind.label, icon: kind.icon, href: kind.href, value: `${kind.open} in progress`, due: false });

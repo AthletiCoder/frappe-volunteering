@@ -20,6 +20,7 @@ from frappe.utils import cint, cstr, getdate, now_datetime, validate_email_addre
 
 from volunteering.volunteering.employee_designations import ADDITIONAL_DESIGNATIONS_FIELD, additional_designations_by_employee
 from volunteering.volunteering.employment_type import UNPAID_EMPLOYMENT_TYPE, is_unpaid_employment_type
+from volunteering.volunteering.employee_requirements import requirement_changes, requirements_on, save_requirements
 
 SEVAMRITA_COMPANY = "Sevamrita Foundation"
 HR_ROLES = frozenset({"HR Manager", "HR User"})
@@ -122,6 +123,8 @@ def _employee_fields():
 
 def _employee_row(row):
 	result = {field: row.get(field) for field in _employee_fields()}
+	if can_manage_employee_settings():
+		result.update(requirements_on(row.name))
 	result["additional_designations"] = [item.designation for item in row.get(ADDITIONAL_DESIGNATIONS_FIELD) or []]
 	manager = result.get("reports_to")
 	result["reporting_manager_name"] = (
@@ -272,9 +275,11 @@ def save_managed_employee(details, name=None, expected_modified=None):
 	company = _company()
 	if not company:
 		frappe.throw(_("Set up Sevamrita Foundation before adding employees."))
+	details = frappe.parse_json(details)
 	values = _employee_values(details)
+	requirements = requirement_changes(details)
 	if name:
-		doc = frappe.get_doc("Employee", cstr(name).strip())
+		doc = frappe.get_doc("Employee", cstr(name).strip(), for_update=True)
 		if doc.company != company:
 			frappe.throw(_("This employee is outside Sevamrita Foundation."), frappe.PermissionError)
 		_check_modified(doc, expected_modified, _("employee"))
@@ -292,6 +297,7 @@ def save_managed_employee(details, name=None, expected_modified=None):
 			doc.set(field, value)
 	doc.flags.ignore_permissions = True
 	doc.save()
+	save_requirements(doc.name, requirements)
 	return {"employee": _employee_row(doc), "workspace": get_hr_management_workspace()}
 
 

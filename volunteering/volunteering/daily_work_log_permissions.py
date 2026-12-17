@@ -1,5 +1,6 @@
 import frappe
 from frappe import _
+from volunteering.volunteering.employee_requirements import work_logs_disabled
 
 
 HR_ROLES = {"HR Manager", "HR User", "System Manager"}
@@ -7,6 +8,8 @@ HR_ROLES = {"HR Manager", "HR User", "System Manager"}
 
 def validate_daily_work_log(doc, method=None):
 	"""Non-HR users may only create work logs for themselves."""
+	if doc.is_new() and work_logs_disabled(doc.employee, doc.date):
+		frappe.throw(_("Work logging is disabled for this employee on this date."), frappe.PermissionError)
 	if frappe.session.user == "Administrator":
 		return
 
@@ -38,7 +41,7 @@ def get_permission_query_conditions(user):
 	manager_employee = frappe.db.get_value("Employee", {"user_id": user}, "name")
 	conditions = []
 
-	own_employee = frappe.db.get_value("Employee", {"user_id": user}, "name")
+	own_employee = manager_employee
 	if own_employee:
 		conditions.append(f"`tabDaily Work Log`.employee = {frappe.db.escape(own_employee)}")
 
@@ -91,7 +94,7 @@ def can_edit_work_log(doc, user):
 	if not employee:
 		return False
 
-	if doc.employee != employee:
+	if doc.employee != employee or work_logs_disabled(employee):
 		return False
 
 	if doc.docstatus == 1 and doc.status == "Reviewed":

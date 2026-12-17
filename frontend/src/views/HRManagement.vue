@@ -177,8 +177,28 @@
 					</div>
 				</fieldset>
 
+				<fieldset v-if="workspace.can_manage_employee_settings" class="form-step">
+					<legend class="form-step__title"><span aria-hidden="true" class="step-num">4</span>Work and leave</legend>
+					<div class="form-step__grid">
+						<label class="field-label">Work logging
+							<select v-model="form.work_logs" class="field-input">
+								<option value="Default">Enabled</option>
+								<option value="Disabled">Disabled</option>
+							</select>
+							<span class="field-help">Disable the work-log screens and missing-log reminders for this employee.</span>
+						</label>
+						<label class="field-label">Leave
+							<select v-model="form.personal_leave" class="field-input">
+								<option value="Applicable">Applicable</option>
+								<option value="Not applicable">Not applicable</option>
+							</select>
+							<span class="field-help">Turn off leave accrual, balances and leave requests for this employee. They can still approve their team’s leave.</span>
+						</label>
+					</div>
+				</fieldset>
+
 				<fieldset class="form-step">
-					<legend class="form-step__title"><span aria-hidden="true" class="step-num" :class="{ 'step-num--done': form.cell_number || form.company_email || form.personal_email }">4</span>Contact</legend>
+					<legend class="form-step__title"><span aria-hidden="true" class="step-num" :class="{ 'step-num--done': form.cell_number || form.company_email || form.personal_email }">{{ workspace.can_manage_employee_settings ? 5 : 4 }}</span>Contact</legend>
 					<div class="form-step__grid">
 						<label class="field-label"
 							>Mobile<input
@@ -350,6 +370,8 @@ const blank = () => ({
 	cell_number: "",
 	company_email: "",
 	personal_email: "",
+	work_logs: "Default",
+	personal_leave: "Applicable",
 });
 const form = reactive(blank());
 const availableDesignations = computed(() => workspace.options.designations.filter(
@@ -487,8 +509,10 @@ async function save() {
 	error.value = "";
 	success.value = "";
 	try {
+		const { work_logs, personal_leave, ...details } = form;
+		if (workspace.can_manage_employee_settings) Object.assign(details, { work_logs, personal_leave });
 		const result = await call(`${API}save_managed_employee`, {
-			details: { ...form },
+			details,
 			name: form.name || null,
 			expected_modified: form.modified || null,
 		});

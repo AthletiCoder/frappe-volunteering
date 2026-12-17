@@ -3,13 +3,62 @@ import calendar
 import frappe
 from frappe import _
 from frappe.utils import add_days, flt, getdate
-from hrms.payroll.doctype.salary_slip.salary_slip import SalarySlip, verify_lwp_days_corrected
+from hrms.payroll.doctype.salary_slip.salary_slip import SalarySlip, get_salary_component_data, verify_lwp_days_corrected
 from volunteering.volunteering.hr_policy import policy_on
+from volunteering.volunteering.payroll_attendance import attendance_review, calendar_payroll, reviews_attendance
+from volunteering.volunteering.employee_calendars import calendar_days
+from volunteering.volunteering.payroll_rows import rows_for_slip
+from volunteering.volunteering.salary_slips_portal import HOME_BASIC, HOME_STRUCTURE
 
 
 class SevamritaSalarySlip(SalarySlip):
+    def calculate_net_pay(self, skip_tax_breakup_computation=False):
+        for field in ("earnings", "deductions"):
+            rows = self.get(field) or []
+            if any(row.get("sf_payroll_profile_row") for row in rows):
+                self.set(field, [row for row in rows if not row.get("sf_payroll_profile_row")])
+        from volunteering.volunteering.hr_resources import payroll_profile_on
+
+        profile = payroll_profile_on(self.employee, self.end_date) if self.employee and self.end_date else None
+        if self.salary_structure == HOME_STRUCTURE:
+            if not profile or flt(profile["monthly_gross"]) != flt(profile["monthly_basic"]):
+                frappe.throw(_("Save an effective payroll profile with separate salary rows for any additional earnings."))
+            self.set_salary_structure_assignment()
+            self._salary_structure_assignment.base = profile["monthly_basic"]
+            # The Home structure reads the dated profile for this slip's base.
+            # Use a local assignment document to preserve the shared HRMS cache.
+            self._ssa_doc = frappe.get_doc("Salary Structure Assignment", self._salary_structure_assignment.name)
+            self._ssa_doc.base = profile["monthly_basic"]
+            self._evaluated_components = None
+        self._profile_salary_rows = (
+            rows_for_slip(profile, self.start_date, self.end_date, self.relieving_date)
+            if profile and profile.get("payroll_rows") else []
+        )
+        return super().calculate_net_pay(skip_tax_breakup_computation)
+
+    def add_additional_salary_components(self, component_type):
+        super().add_additional_salary_components(component_type)
+        kind = "Earning" if component_type == "earnings" else "Deduction"
+        for row in getattr(self, "_profile_salary_rows", []):
+            if row["kind"] != kind:
+                continue
+            component = row["component"]
+            data = get_salary_component_data(component)
+            if not data or frappe.db.get_value("Salary Component", component, "type") != kind:
+                frappe.throw(_("Review salary component {0} in the employee payroll profile.").format(component))
+            self.append(component_type, {
+                **data,
+                "amount": row["total"],
+                "default_amount": row["total"],
+                "depends_on_payment_days": 0,
+                "sf_payroll_profile_row": 1,
+            })
+
     def get_working_days_details(self,lwp=None,for_preview=0,lwp_days_corrected=None):
         policy=policy_on(self.end_date)
+        if calendar_payroll(self):
+            self.get_monthly_calendar_payable_days(policy, for_preview)
+            return
         if not policy.get('calendar_day_payroll') or self.salary_slip_based_on_timesheet:
             return super().get_working_days_details(lwp,for_preview,lwp_days_corrected)
         start,end=getdate(self.start_date),getdate(self.end_date)
@@ -34,6 +83,21 @@ class SevamritaSalarySlip(SalarySlip):
         self.payment_days=max(0,paid-self.leave_without_pay-absent)
         if lwp_days_corrected and verify_lwp_days_corrected(self.employee,start,end,lwp_days_corrected):self.payment_days=min(paid,self.payment_days+lwp_days_corrected)
 
+    def get_monthly_calendar_payable_days(self, policy, for_preview):
+        start, end = getdate(self.actual_start_date), getdate(self.actual_end_date)
+        month = getdate(self.start_date)
+        self.total_working_days = calendar.monthrange(month.year, month.month)[1]
+        paid_days = max(0, (end - start).days + 1)
+        self.absent_days = 0
+        self.leave_without_pay = 0
+        if not for_preview:
+            holidays = calendar_days(self.employee, start.year)
+            workdays = [day for day in (add_days(start, offset) for offset in range(paid_days)) if day not in holidays]
+            self.leave_without_pay = self.calculate_lwp_or_ppl_based_on_leave_application(holidays, workdays, 0.5)
+            if reviews_attendance(self, policy):
+                self.absent_days = sum(row["unpaid_days"] for row in attendance_review(self))
+        self.payment_days = max(0, paid_days - flt(self.leave_without_pay) - flt(self.absent_days))
+
     def apply_regional_deductions(self):
         super().apply_regional_deductions()
         # Recalculation must not retain deductions from an earlier profile.
@@ -51,7 +115,7 @@ class SevamritaSalarySlip(SalarySlip):
         calculate_pf = policy.get('pf_enabled', 1) and profile.get('pf_enrolled')
         calculate_pt = policy.get('pt_enabled', 1) and profile.get('pt_applicable')
         if not (calculate_pf or calculate_pt):return
-        basic_component=profile.get('basic_component') or 'Basic'
+        basic_component=HOME_BASIC if self.salary_structure == HOME_STRUCTURE else (profile.get('basic_component') or 'Basic')
         basic=next((flt(row.amount) for row in self.earnings if row.salary_component==basic_component),None)
         if calculate_pf and basic is None:frappe.throw(_('Choose the Basic salary component in this employee payroll profile before calculating PF.'))
         values=deduction_values(basic or 0,flt(self.gross_pay),frappe.db.get_value('Employee',self.employee,'gender'),getdate(self.end_date).month,profile,policy)

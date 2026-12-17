@@ -1,10 +1,15 @@
 <template>
 	<div class="work-log-page mx-auto max-w-5xl space-y-4 pb-4">
         <PageHeader :title="pageTitle" eyebrow="Time & leave">
-            <template v-if="editing" #actions><RouterLink :to="{ path: '/work-logs', query: calendarQuery }" class="btn-back">Calendar</RouterLink></template>
+            <template v-if="editing" #actions><RouterLink :to="backToCalendar" class="btn-back">{{ fromHrAttendance ? "Attendance calendar" : "Calendar" }}</RouterLink></template>
         </PageHeader>
 		<p v-if="error" role="alert" class="message-error">{{ error }}</p>
 		<p v-if="message" role="status" class="message-success">{{ message }}</p>
+		<dialog ref="loggingOffDialog" class="logging-off-dialog" role="alertdialog" aria-labelledby="logging-off-title" aria-describedby="logging-off-text">
+			<h2 id="logging-off-title" class="text-base font-semibold text-ink">Work logging is off</h2>
+			<p id="logging-off-text" class="mt-2 text-sm text-muted">{{ loggingOffText }}</p>
+			<form method="dialog" class="mt-4 flex justify-end"><button class="btn-primary" autofocus>OK</button></form>
+		</dialog>
 		<p v-if="loading" role="status" class="text-muted">Loading work logs…</p>
 		<template v-else-if="workspace">
         <nav v-if="!editing && workspace.can_review_team" class="view-tabs" aria-label="Work log views">
@@ -39,10 +44,11 @@
                             <div class="flex items-center gap-3"><label class="sr-only" for="log-month">Month</label><input id="log-month" type="month" :value="workspace.month" :max="workspace.today.slice(0, 7)" class="month-input" :disabled="busy" @change="changeMonth($event.target.value)" /><button class="text-xs text-accent" :disabled="busy" @click="changeMonth(workspace.today.slice(0, 7))">This month</button></div>
                             <button class="month-arrow" aria-label="Next month" :disabled="busy || workspace.month >= workspace.today.slice(0, 7)" @click="changeMonth(offsetMonth(workspace.month, 1))">›</button>
                         </div>
+                        <p v-if="listView === 'mine' && !workspace.work_logs_disabled" class="text-sm text-muted">Select a date to log work or view an entry.</p>
                         <div class="calendar-grid">
                             <span v-for="day in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']" :key="day" class="weekday">{{ day }}</span>
                             <template v-for="(date, index) in dates" :key="date || 'empty-' + index">
-                                <button v-if="date" :data-date="date" :aria-label="dayLabel(dayMap[date])" :title="dayMap[date]?.day_note || ''" :disabled="busy || !dayMap[date]?.can_open" :class="['calendar-day', dayClass(dayMap[date]?.status), { today: date === workspace.today }]" @click="openDay(dayMap[date])"><span class="day-number">{{ Number(date.slice(8)) }}</span><span class="day-hours">{{ dayMap[date]?.total_hours != null ? hoursLabel(dayMap[date].total_hours) + ' h' : dayMap[date]?.status === 'Holiday' ? 'Off' : dayMap[date]?.status === 'On leave' ? 'Leave' : '—' }}</span></button>
+                                <button v-if="date" :data-date="date" :aria-label="dayLabel(dayMap[date])" :title="dayMap[date]?.day_note || ''" :disabled="busy || !dayMap[date]?.can_open" :class="['calendar-day', dayClass(dayMap[date]?.status), { today: date === workspace.today }]" @click="openDay(dayMap[date])"><span class="day-number">{{ Number(date.slice(8)) }}</span><span class="day-hours">{{ dayMap[date]?.total_hours != null ? hoursLabel(dayMap[date].total_hours) + ' h' : ['Holiday', 'Day off'].includes(dayMap[date]?.status) ? 'Off' : dayMap[date]?.status === 'On leave' ? 'Leave' : '—' }}</span></button>
                                 <span v-else class="calendar-empty" aria-hidden="true"></span>
                             </template>
                         </div>
@@ -65,10 +71,10 @@
                 <div class="log-editor">
                     <div class="min-w-0 space-y-4">
                         <div class="log-dayhead">
-                            <label class="log-date" :class="{ 'log-date--locked': !log.can_edit || !!log.name || busy }">
+                            <label class="log-date" :class="{ 'log-date--locked': !canChangeDate }">
                                 <span class="log-date__tile" aria-hidden="true"><span class="log-date__month">{{ monthShort(form.date) }}</span><span class="log-date__day">{{ Number(String(form.date).slice(8, 10)) || "" }}</span></span>
-                                <span class="min-w-0"><span class="block text-xs font-medium text-muted">{{ weekdayLabel(form.date) }}</span><span class="block text-base font-semibold text-ink">{{ dateLabel(form.date) }}</span><span v-if="log.can_edit && !log.name" class="block text-xs text-navy-600">Change date</span></span>
-                                <input v-model="form.date" type="date" aria-label="Work date" :min="workspace.can_override ? undefined : workspace.earliest_date" :max="workspace.today" :disabled="!log.can_edit || !!log.name || busy" @change="switchDate" />
+                                <span class="min-w-0"><span class="block text-xs font-medium text-muted">{{ weekdayLabel(form.date) }}</span><span class="block text-base font-semibold text-ink">{{ dateLabel(form.date) }}</span><span v-if="canChangeDate" class="block text-xs text-navy-600">Change date</span></span>
+                                <input v-model="form.date" type="date" aria-label="Work date" :min="workspace.can_override ? undefined : workspace.earliest_date" :max="workspace.today" :disabled="!canChangeDate" @change="switchDate" />
                             </label>
                             <div class="flex flex-wrap items-center gap-2">
                                 <span :class="['status', statusClass(log.status)]"><span class="h-1.5 w-1.5 rounded-full bg-current"></span>{{ log.status }}</span>
@@ -148,6 +154,12 @@ const log = computed(() => workspace.value?.log);
 const pageTitle = computed(() => (editing.value ? !log.value?.is_own && !!log.value : listView.value === "team") ? "Team work log" : "My work log");
 const listView = computed(() => route.query.view === "team" ? "team" : "mine");
 const calendarQuery = computed(() => ({ view: listView.value, month: route.query.month || workspace.value?.month || form.date.slice(0, 7) || undefined, employee: listView.value === "team" ? route.query.employee : undefined }));
+const fromHrAttendance = computed(() => route.query.from === "hr-attendance" && access.value?.can_override);
+const canChangeDate = computed(() => log.value?.can_edit && !log.value.name && !busy.value && !fromHrAttendance.value);
+const backToCalendar = computed(() => fromHrAttendance.value ? {
+    path: "/hr-management/attendance",
+    query: { employee: route.query.employee, month: route.query.month, date: route.query.date },
+} : { path: "/work-logs", query: calendarQuery.value });
 const dates = computed(() => monthDates(workspace.value?.month || ""));
 const dayMap = computed(() => Object.fromEntries((workspace.value?.days || []).map(day => [day.date, day])));
 const missingDays = computed(() => (workspace.value?.days || []).filter(day => day.status === "Not filled" && day.can_open && day.date < workspace.value.today).length);
@@ -184,7 +196,15 @@ async function load() {
             await router.replace({ path: "/work-logs", query: { view: "team" } }); return;
         }
         let data;
-        if (editing.value) data = await call(API + "get_work_log", { name: route.query.log || "", date: route.query.date || "", employee: route.query.employee || "" });
+        if (editing.value) {
+            data = await call(API + "get_work_log", { name: route.query.log || "", date: route.query.date || "", employee: route.query.employee || "" });
+            if (current !== revision) return;
+            if (data.logging_off) {
+                showLoggingOff(data.message);
+                await router.replace({ path: "/work-logs", query: { view: "mine", month: (route.query.date || route.query.month || "").slice(0, 7) || undefined } });
+                return;
+            }
+        }
         else if (listView.value === "team" && !route.query.employee) {
             peopleQuery.value = route.query.search || "";
             data = await call(API + "get_work_log_team", { month: route.query.month || "", query: peopleQuery.value, page: Number(route.query.page) || 1 });
@@ -198,8 +218,15 @@ function changeMonth(month) { if (month && !busy.value) router.push({ path: "/wo
 function openPerson(person) { router.push({ path: "/work-logs", query: { view: "team", month: workspace.value.month, employee: person.name } }); }
 function peoplePage(page) { router.push({ path: "/work-logs", query: { ...route.query, page } }); }
 function searchPeople() { router.push({ path: "/work-logs", query: { ...route.query, search: peopleQuery.value || undefined, page: undefined } }); }
+const LOGGING_OFF_MESSAGE = "Your work logging is turned off. Contact HR if this is a mistake.";
+const loggingOffDialog = ref(null), loggingOffText = ref(LOGGING_OFF_MESSAGE);
+function showLoggingOff(text) {
+    loggingOffText.value = text || LOGGING_OFF_MESSAGE;
+    if (!loggingOffDialog.value?.open) loggingOffDialog.value?.showModal();
+}
 function openDay(day) {
     if (!day?.can_open || busy.value) return;
+    if (!day.name && day.logging_off && listView.value === "mine") { showLoggingOff(); return; }
     router.push({ path: "/work-logs", query: { ...calendarQuery.value, ...(day.name ? { log: day.name } : { new: "1", date: day.date }) } });
 }
 function setDetails(item, value) {
@@ -246,6 +273,8 @@ watch(() => route.fullPath, load, { immediate: true });
 </script>
 
 <style scoped>
+.logging-off-dialog { @apply w-[min(26rem,calc(100vw-2rem))] rounded-2xl border border-line bg-surface p-5 shadow-soft; }
+.logging-off-dialog::backdrop { background: rgb(15 23 42 / 0.4); }
 .card { @apply rounded-2xl border border-line bg-surface p-5 shadow-soft sm:p-6; }
 .work-log-page { min-height: calc(100dvh - 10rem); display: flex; flex-direction: column; }
 .person-card { @apply flex w-full items-center gap-4 px-4 py-3.5 text-left transition-colors sm:px-5; }

@@ -1,0 +1,47 @@
+{
+ "doctype": "DocType",
+ "name": "Employee Work Leave Requirement",
+ "module": "Volunteering",
+ "autoname": "hash",
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "field_order": [
+  "employee",
+  "effective_from",
+  "work_logs",
+  "personal_leave"
+ ],
+ "fields": [
+  {
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "label": "Employee",
+   "options": "Employee",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "effective_from",
+   "fieldtype": "Date",
+   "label": "Effective From",
+   "reqd": 1
+  },
+  {
+   "fieldname": "work_logs",
+   "fieldtype": "Select",
+   "label": "Work Logs",
+   "options": "Default\nDisabled",
+   "default": "Default",
+   "reqd": 1
+  },
+  {
+   "fieldname": "personal_leave",
+   "fieldtype": "Select",
+   "label": "Leave",
+   "options": "Applicable\nNot applicable",
+   "default": "Applicable",
+   "reqd": 1
+  }
+ ],
+ "permissions": []
+}

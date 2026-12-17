@@ -20,9 +20,13 @@ async function workspace(page: Page) {
   });
 }
 
-test("Home work logging displays the monthly calendar and blocks future dates", async ({ page }) => {
+test("Track work opens the monthly calendar for logging work and viewing past entries", async ({ page }) => {
   await loginViaAPI(page.request, PERSONAS.employee.email, PERSONAS.employee.password);
-  await page.goto("/volunteering/work-logs");
+  await page.goto("/volunteering/home");
+  const trackWork = page.locator('[data-action-id="log_work"]');
+  await expect(trackWork.getByRole("link")).toHaveCount(1);
+  await trackWork.getByRole("link", { name: /^Track work/ }).click();
+  await expect(page).toHaveURL(/\/volunteering\/work-logs$/);
   await expect(page.getByRole("heading", { name: "My work log", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Log work", exact: true })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Work log calendar" })).toBeVisible();
@@ -41,8 +45,40 @@ test("Home work logging displays the monthly calendar and blocks future dates", 
   const emptyDay = calendar.days.find((day: any) => day.can_open && !day.name);
   expect(emptyDay).toBeTruthy();
   await page.locator(`[data-date="${emptyDay.date}"]`).click();
-  await expect(page).toHaveURL(/\/volunteering\/work-logs\?.*new=1/);
-  await expect(page.getByRole("link", { name: "Calendar" })).toBeVisible();
+  await expect(page).toHaveURL(url => url.searchParams.get("date") === emptyDay.date);
+  await expect(page.getByLabel("Activity *", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Calendar", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Work log calendar" })).toBeVisible();
+});
+
+test("HR opens attendance and work logs for the same employee and date", async ({ page }) => {
+  await loginViaAPI(page.request, PERSONAS.employee.email, PERSONAS.employee.password);
+  await page.goto("/volunteering/work-logs");
+  const logs = await workspace(page);
+  await page.context().clearCookies();
+  await loginViaAPI(page.request, PERSONAS.hr.email, PERSONAS.hr.password);
+  await page.goto("/volunteering/hr-management");
+  await page.getByRole("link", { name: "Attendance calendar", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Attendance calendar", exact: true })).toBeVisible();
+  const employee = page.getByRole("combobox", { name: "Employee", exact: true });
+  await employee.fill(logs.calendar_employee.name);
+  const calendar = page.getByRole("region", { name: "Employee attendance calendar" });
+  await expect(calendar).toBeVisible();
+  const entry = logs.days.find((day: any) => day.name && day.status === "Draft") ||
+    logs.days.find((day: any) => day.can_open && !day.name && !day.logging_off);
+  expect(entry).toBeTruthy();
+  await calendar.locator(`[data-date="${entry.date}"]`).click();
+  await expect(page.getByLabel("Correct attendance to")).toBeVisible();
+  await expect(page.getByLabel("Reason for correction")).toBeVisible();
+  await page.getByRole("link", { name: entry.name ? "Open work log" : "Add work log", exact: true }).click();
+  await expect(page.getByLabel("Work date")).toHaveValue(entry.date);
+  await expect(page.getByLabel("HR exception reason")).toBeVisible();
+  await page.getByRole("link", { name: "Attendance calendar", exact: true }).filter({ visible: true }).last().click();
+  await expect(calendar.locator(`[data-date="${entry.date}"]`)).toHaveAttribute("aria-pressed", "true");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await calendar.locator(`[data-date="${entry.date}"]`).click();
+  await expect(page.locator('section[aria-labelledby="attendance-day-heading"]')).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 test("employee draft and submission, manager review, and private notes", async ({ page }) => {

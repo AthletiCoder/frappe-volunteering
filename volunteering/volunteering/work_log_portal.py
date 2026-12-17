@@ -1,8 +1,9 @@
 """Session-scoped work logging for Home and the native app."""
 
-from decimal import Decimal, InvalidOperation
 from calendar import monthrange
+from collections import Counter
 from datetime import date as date_type, timedelta
+from decimal import Decimal, InvalidOperation
 import re
 from urllib.parse import urlparse
 
@@ -12,6 +13,10 @@ from frappe.utils import add_days, cint, cstr, getdate, nowdate
 
 from volunteering.volunteering.daily_work_log_permissions import HR_ROLES, can_review_work_log
 from volunteering.volunteering.doctype.daily_work_log.daily_work_log import get_daily_work_log_settings
+from volunteering.volunteering.employee_requirements import LEAVE_OFF_MESSAGE, leave_applies, requirements_by_employee, work_logs_disabled
+from volunteering.volunteering.home_cutover import is_home_project
+
+LOGGING_OFF_MESSAGE = "Your work logging is turned off. Contact HR if this is a mistake."
 
 
 def work_logging_access():
@@ -23,7 +28,16 @@ def work_logging_access():
 	)
 	is_hr = user == "Administrator" or bool(HR_ROLES.intersection(frappe.get_roles(user)))
 	has_team = bool(employee and frappe.db.exists("Employee", {"reports_to": employee.name}))
-	return {"employee": employee, "can_create": bool(employee), "can_review_team": is_hr or has_team, "is_hr": is_hr}
+	from volunteering.volunteering.hr_policy import is_policy_manager
+	disabled = work_logs_disabled(employee.name if employee else None)
+	return {
+		# Screens stay as they are; logging_off only stops a new log being started.
+		"employee": employee, "can_create": bool(employee),
+		"can_review_team": is_hr or has_team, "is_hr": is_hr,
+		"work_logs_disabled": disabled, "can_open_time_leave": bool(employee) or is_policy_manager(),
+		"leave_applicable": leave_applies(employee.name if employee else None),
+		"leave_off_message": _(LEAVE_OFF_MESSAGE),
+	}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -31,14 +45,16 @@ def get_tasks_app_access():
 	from volunteering.volunteering.collaboration_access import has_app_chat_access
 	access = work_logging_access()
 	chat_access = has_app_chat_access()
-	if not chat_access and not access["can_create"] and not access["can_review_team"]:
-		frappe.throw(_("Your account needs App chat access or work logging access."), frappe.PermissionError)
+	if not chat_access and not any(access[key] for key in ("can_create", "can_review_team", "can_open_time_leave")):
+		frappe.throw(_("Your account needs access to Chat, Work logs or Time and leave."), frappe.PermissionError)
 	return {"work_logging": access, "chat_access": chat_access}
 
 
 def _access():
 	access = work_logging_access()
 	if not access["can_create"] and not access["can_review_team"]:
+		if access["work_logs_disabled"]:
+			frappe.throw(_("HR has disabled work logging for your account."), frappe.PermissionError)
 		frappe.throw(_("Your account needs an active employee record to log work."), frappe.PermissionError)
 	return access
 
@@ -53,7 +69,7 @@ def _options(access):
 		"earliest_date": str(add_days(nowdate(), -policy["work_log_days"])),
 		"recommended_hours": policy["full_day_hours"],
 		"projects": frappe.get_list(
-			"Project", filters={"status": "Open"}, fields=["name", "project_name"],
+			"Project", filters={"status": "Open", "project_setup_version": [">", 0]}, fields=["name", "project_name"],
 			order_by="project_name asc", limit_page_length=0,
 		) if access["can_create"] and frappe.has_permission("Project", "read") else [],
 	}
@@ -114,9 +130,11 @@ def get_work_log_calendar(month="", employee=""):
 	for row in rows:
 		by_date.setdefault(getdate(row.date), row)
 	leaves = frappe.get_all("Leave Application", filters={"employee": person.name, "docstatus": 1, "status": "Approved", "from_date": ["<=", last], "to_date": [">=", first]}, fields=["leave_type", "from_date", "to_date", "half_day", "half_day_date"])
+	requirements = requirements_by_employee([person.name], last)
 	days, summary = [], {"Not filled": 0, "Draft": 0, "Submitted": 0, "Reviewed": 0, "total_hours": 0}
 	for offset in range((last - first).days + 1):
 		day = first + timedelta(days=offset)
+		disabled = work_logs_disabled(person.name, day, requirements)
 		row = by_date.get(day)
 		active = bool(row and row.docstatus < 2)
 		in_employment = (not person.date_of_joining or day >= getdate(person.date_of_joining)) and (not person.relieving_date or day <= getdate(person.relieving_date))
@@ -133,13 +151,17 @@ def get_work_log_calendar(month="", employee=""):
 		if not active and status == "Not filled":
 			if holiday: status = "Holiday"
 			elif leave and not half: status = "On leave"
+			elif disabled: status = "Work logging off"
+		# Own days stay clickable so the app can explain logging is off.
+		opens_new = in_employment and (not disabled or own) and ((own and day >= earliest) or options["can_override"])
 		if status in summary:
 			summary[status] += 1
 			summary["total_hours"] += hours or 0
 		days.append({"date": str(day), "status": status, "total_hours": hours,
 			"day_note": (holiday.get("description") if holiday else "") or (("Half-day " if half else "") + leave.leave_type if leave else ""),
 			"name": row.name if row else "", "cancelled": bool(row and not active),
-			"can_open": day <= today and bool(row or (in_employment and ((own and day >= earliest) or options["can_override"])))})
+			"can_open": day <= today and bool(row or opens_new),
+			"logging_off": bool(disabled and not active)})
 	summary["submitted_total"] = summary["Submitted"] + summary["Reviewed"]
 	summary["awaiting_review"] = summary["Submitted"]
 	return {**options, "month": first.strftime("%Y-%m"), "calendar_employee": person,
@@ -220,7 +242,7 @@ def _payload(doc, access):
 		("name", "employee", "employee_name", "date", "status", "docstatus", "total_hours", "notes", "is_wfh")
 	}
 	data.update({
-		"modified": str(doc.modified), "can_edit": doc.docstatus == 0 and (doc.employee == own or _options(access)["can_override"]),
+		"modified": str(doc.modified), "can_edit": doc.docstatus == 0 and ((doc.employee == own and not access["work_logs_disabled"]) or _options(access)["can_override"]),
 		"hr_exception_reason": doc.get("hr_exception_reason") or "",
 		"is_own": doc.employee == own,
 		"can_review": can_review,
@@ -250,6 +272,11 @@ def get_work_log(name="", date="", employee=""):
 		name = frappe.db.get_value(
 			"Daily Work Log", {"employee": person.name, "date": date, "docstatus": ["<", 2]}, "name",
 		)
+		# An existing log still opens; only starting a new one is stopped.
+		if not name and work_logs_disabled(person.name, date):
+			if person.name == (access["employee"] or {}).get("name"):
+				return {**_options(access), "log": None, "logging_off": True, "message": _(LOGGING_OFF_MESSAGE)}
+			frappe.throw(_("Work logging is disabled for this employee on this date."), frappe.PermissionError)
 	if name:
 		log = _payload(_load(name, access), access)
 	else:
@@ -274,6 +301,8 @@ def _text(value, label, limit):
 def _items(raw, previous_projects):
 	if not isinstance(raw, list) or not 1 <= len(raw) <= 100:
 		frappe.throw(_("Add between one and 100 work items."))
+	# Retain existing project links without allowing additional legacy links.
+	previous_projects = Counter(previous_projects)
 	items = []
 	for row in raw:
 		if not isinstance(row, dict):
@@ -288,8 +317,13 @@ def _items(raw, previous_projects):
 		if link and (urlparse(link).scheme not in ("https", "http") or not urlparse(link).netloc):
 			frappe.throw(_("Output links must start with https:// or http://."))
 		project = _text(row.get("project"), "Project", 140)
-		if project and project not in previous_projects and not frappe.has_permission("Project", "read", doc=project):
-			frappe.throw(_("Choose a project you have access to."), frappe.PermissionError)
+		if project:
+			if previous_projects[project]:
+				previous_projects[project] -= 1
+			elif not is_home_project(project):
+				frappe.throw(_("Choose an approved Home project or log this activity as General work."))
+			elif not frappe.has_permission("Project", "read", doc=project):
+				frappe.throw(_("Choose a project you have access to."), frappe.PermissionError)
 		items.append({
 			"task_title": _text(row.get("task_title"), "Task title", 140),
 			"description": _text(row.get("description"), "Description", 4000),
@@ -325,6 +359,10 @@ def save_work_log(details, submit=0):
 		frappe.throw(_("Work cannot be logged for a future date."))
 	# Serialize per employee, including first submissions and retrying a new form.
 	frappe.db.get_value("Employee", target, "name", for_update=True)
+	if work_logs_disabled(target, date):
+		if target == own:
+			frappe.throw(_(LOGGING_OFF_MESSAGE), frappe.PermissionError)
+		frappe.throw(_("Work logging is disabled for this employee on this date."), frappe.PermissionError)
 	name = raw.get("name") or frappe.db.get_value(
 		"Daily Work Log", {"employee": target, "date": date, "docstatus": ["<", 2]}, "name",
 	)
@@ -337,7 +375,7 @@ def save_work_log(details, submit=0):
 			| {"time_spent_hours": float(row.time_spent_hours)}
 			for row in doc.items
 		]
-		incoming = _items(raw.get("items"), {item.project for item in doc.items})
+		incoming = _items(raw.get("items"), (item.project for item in doc.items))
 		same_contents = incoming == stored_items and cstr(raw.get("notes") or "").strip() == (doc.notes or "") and date == getdate(doc.date)
 		if same_contents and ((doc.docstatus == 1 and cint(submit)) or (doc.docstatus == 0 and not cint(submit))):
 			return get_work_log(name=doc.name)
@@ -350,10 +388,10 @@ def save_work_log(details, submit=0):
 		doc = frappe.new_doc("Daily Work Log")
 		doc.employee = target
 		doc.date = date
-	previous_projects = {item.project for item in doc.items}
+		incoming = _items(raw.get("items"), ())
 	doc.notes = _text(raw.get("notes"), "Notes", 4000)
 	doc.flags.hr_exception_reason = exception
-	doc.set("items", _items(raw.get("items"), previous_projects))
+	doc.set("items", incoming)
 	doc.save(ignore_permissions=bool(exception))
 	if cint(submit):
 		doc.flags.ignore_permissions = bool(exception)

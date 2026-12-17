@@ -6,6 +6,7 @@ import frappe
 from frappe.utils import add_days, date_diff, flt, getdate, nowdate
 
 from volunteering.volunteering.attendance_service import count_special_day_work, get_holiday_info
+from volunteering.volunteering.employee_requirements import requirements_by_employee, work_logs_disabled
 from volunteering.volunteering.leave_setup import get_fy_dates
 
 
@@ -230,8 +231,11 @@ def _missing_log_count(employees, from_date, to_date):
 	count = 0
 	current = getdate(from_date)
 	end = getdate(to_date)
+	requirements = requirements_by_employee(employees, end)
 	while current <= end:
 		for emp in employees:
+			if work_logs_disabled(emp, current, requirements):
+				continue
 			if get_holiday_info(emp, current):
 				continue
 			if frappe.db.exists(
