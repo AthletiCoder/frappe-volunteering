@@ -863,13 +863,41 @@ def upload_project_document(project, filename, content):
 	)
 
 
-def validate_project_deletion(doc, method=None):
-	frappe.throw(
-		_(
-			"Project history is retained. Projects Managers can remove unused projects from Home → Projects instead."
-		),
-		frappe.PermissionError,
-	)
+def validate_project_deletion(doc):
+	if cint(doc.get("project_setup_version")):
+		frappe.throw(
+			_("Home project history is retained. Projects Managers can archive unused projects from Home → Projects."),
+			frappe.PermissionError,
+		)
+	if not _is_admin():
+		frappe.throw(_("Only Administrator can delete an unused Desk project."), frappe.PermissionError)
+
+	from frappe.model.delete_doc import check_if_doc_is_dynamically_linked, check_if_doc_is_linked
+
+	check_if_doc_is_linked(doc)
+	check_if_doc_is_dynamically_linked(doc)
+	if (
+		doc.sales_order
+		or has_financial_records(doc.name)
+		or (
+			frappe.db.has_column("Employee Advance", "intended_project")
+			and frappe.db.exists("Employee Advance", {"intended_project": doc.name})
+		)
+	):
+		frappe.throw(_("This Desk project has linked financial records."), frappe.LinkExistsError)
+
+	# Frappe normally removes or detaches these records along with their parent.
+	# For unused Desk projects, protect content and assignments as well.
+	reference = {"reference_type": "Project", "reference_name": doc.name}
+	for doctype, filters in (
+		("File", {"attached_to_doctype": "Project", "attached_to_name": doc.name}),
+		("ToDo", reference),
+		("Communication", {"reference_doctype": "Project", "reference_name": doc.name}),
+		("Communication Link", {"link_doctype": "Project", "link_name": doc.name}),
+		("Comment", {"reference_doctype": "Project", "reference_name": doc.name, "comment_type": "Comment"}),
+	):
+		if frappe.db.exists(doctype, filters):
+			frappe.throw(_("This Desk project has a linked {0} record.").format(_(doctype)), frappe.LinkExistsError)
 
 
 def has_financial_records(project):

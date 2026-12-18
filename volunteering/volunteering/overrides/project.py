@@ -5,6 +5,10 @@ from volunteering.volunteering import project_workspace as workspace
 
 
 class VolunteeringProject(Project):
+	def on_trash(self):
+		# Keep Sales Order links intact. ERPNext's hook would clear them on trash.
+		workspace.validate_project_deletion(self)
+
 	def get_permlevel_access(self, permission_type="write"):
 		levels = super().get_permlevel_access(permission_type)
 		if permission_type == "read":

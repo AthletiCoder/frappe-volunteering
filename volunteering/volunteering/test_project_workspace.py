@@ -334,6 +334,55 @@ class IntegrationTestProjectGovernance(IntegrationTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			get_project(self.legacy_project)
 
+	def _new_desk_project(self):
+		frappe.set_user("Administrator")
+		return frappe.get_doc({
+			"doctype": "Project", "project_name": f"Unused Desk project {frappe.generate_hash(length=8)}",
+			"company": self.company, "cost_center": self.cost_center,
+		}).insert()
+
+	def test_only_administrator_can_delete_an_unused_desk_project(self):
+		project = self._new_desk_project()
+		frappe.set_user(self.manager)
+		with self.assertRaisesRegex(frappe.PermissionError, "Only Administrator"):
+			project.delete(ignore_permissions=True)
+		self.assertTrue(frappe.db.exists("Project", project.name))
+
+		frappe.set_user("Administrator")
+		project.delete()
+		self.assertFalse(frappe.db.exists("Project", project.name))
+		self.assertTrue(frappe.db.exists("Deleted Document", {"deleted_doctype": "Project", "deleted_name": project.name}))
+
+	def test_administrator_cannot_delete_a_home_project(self):
+		approved = self.approve()
+		frappe.set_user("Administrator")
+		with self.assertRaisesRegex(frappe.PermissionError, "Home project history"):
+			frappe.delete_doc("Project", approved["project"])
+		self.assertTrue(frappe.db.exists("Project", approved["project"]))
+
+	def test_administrator_cannot_delete_desk_projects_with_links(self):
+		for doctype, fields in (
+			("Task", {"subject": "Linked task", "project": "{project}"}),
+			("Sales Order", {"project": "{project}", "docstatus": 2}),
+			("Employee Advance", {"intended_project": "{project}", "docstatus": 2}),
+			("File", {"file_name": "support.pdf", "attached_to_doctype": "Project", "attached_to_name": "{project}"}),
+		):
+			with self.subTest(doctype=doctype):
+				project = self._new_desk_project()
+				linked = frappe.get_doc({
+					"doctype": doctype, "name": frappe.generate_hash(length=12),
+					**{key: project.name if value == "{project}" else value for key, value in fields.items()},
+				})
+				# Insert the reference directly to exercise the deletion rule independently
+				# of each linked record's own creation or submission workflow.
+				linked.db_insert()
+				with self.assertRaises(frappe.LinkExistsError):
+					frappe.delete_doc("Project", project.name, force=True)
+				self.assertTrue(frappe.db.exists("Project", project.name))
+				for field, value in fields.items():
+					if value == "{project}":
+						self.assertEqual(frappe.db.get_value(doctype, linked.name, field), project.name)
+
 	def test_all_members_can_claim_but_only_owner_and_financial_roles_see_amounts(self):
 		approved = self.approve()
 		for user in (self.basic, self.financial):

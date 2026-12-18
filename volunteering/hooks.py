@@ -384,7 +384,6 @@ doc_events = {
 			"volunteering.volunteering.project_workspace.validate_project_structure",
 		],
 		"on_update": "volunteering.volunteering.project_workspace.record_budget_revision",
-		"on_trash": "volunteering.volunteering.project_workspace.validate_project_deletion",
 	},
 }
 
