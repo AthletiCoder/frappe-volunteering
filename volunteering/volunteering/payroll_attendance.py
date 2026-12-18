@@ -26,7 +26,11 @@ def reviews_attendance(slip, policy):
 
 
 def attendance_review(slip):
-	"""List scheduled days, their evidence and any HR decision. Weekly offs stay paid."""
+	"""List scheduled days, their evidence and any HR decision. Weekly offs stay paid.
+
+	When HR has turned off someone's work logging, a working day with no attendance
+	counts as present. HR records an Unpaid decision only for a known absence.
+	"""
 	from volunteering.volunteering.employee_calendars import calendar_days
 	from volunteering.volunteering.employee_requirements import requirements_by_employee, work_logs_disabled
 
@@ -58,14 +62,16 @@ def attendance_review(slip):
 			available = 0.5 if leave.half_day and (leave.half_day_date == day or leave.from_date == leave.to_date) else 0
 		mark = attendance.get(day) or frappe._dict()
 		decision = decisions.get(day) if available else None
-		confirmed = mark.status in ("Present", "Work From Home") or (
+		logging_off = work_logs_disabled(slip.employee, day, requirements)
+		present_by_default = bool(logging_off and not mark.status)
+		confirmed = present_by_default or mark.status in ("Present", "Work From Home") or (
 			mark.status == "Half Day" and available == 0.5 and mark.half_day_status == "Present"
 		)
 		# A revised leave approval may reduce the time available for an existing HR decision.
 		invalid = bool(decision and decision.unpaid_days > available)
 		rows.append({
 			"date": day, "attendance": mark.status, "half_day_status": mark.half_day_status,
-			"work_hours": logs.get(day), "work_logging_disabled": work_logs_disabled(slip.employee, day, requirements),
+			"work_hours": logs.get(day), "work_logging_disabled": logging_off, "present_by_default": present_by_default,
 			"leave_type": leave.leave_type if leave else None, "available_days": available,
 			"decision": decision.decision if decision else "", "reason": decision.reason if decision else "",
 			"reviewed_by": decision.modified_by if decision else "",

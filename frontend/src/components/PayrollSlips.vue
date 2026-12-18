@@ -232,13 +232,14 @@ const reviewStatus = record => {
 	if (record.pending) return 'Needs review';
 	if (record.decision === 'Exempt') return 'Paid exemption';
 	if (record.decision === 'Unpaid') return `${number(record.unpaid_days)} days unpaid`;
+	if (record.present_by_default) return 'Present by default';
 	return record.attendance || 'Recorded leave';
 };
 const reviewEvidence = record => [
-	record.attendance || 'No attendance recorded',
+	record.attendance || (record.present_by_default ? '' : 'No attendance recorded'),
 	record.attendance === 'Half Day' && record.half_day_status ? `Other half: ${record.half_day_status.toLowerCase()}` : '',
 	record.leave_type,
-	record.work_hours != null ? `${number(record.work_hours)} hours logged` : record.work_logging_disabled ? 'Work logging disabled' : 'No submitted work log',
+	record.work_hours != null ? `${number(record.work_hours)} hours logged` : record.work_logging_disabled ? 'Work logging off · counts as present unless HR marks it unpaid' : 'No submitted work log',
 ].filter(Boolean).join(' · ');
 
 onMounted(() => operation(async () => {

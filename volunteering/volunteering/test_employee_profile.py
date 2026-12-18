@@ -12,6 +12,13 @@ class UnitTestEmployeeProfile(UnitTestCase):
 		previous = frappe.session.user
 		self.addCleanup(setattr, frappe.session, "user", previous)
 		frappe.session.user = "profile.employee@example.com"
+		# Additional designations have their own query and tests; keep these unit tests on the profile fields.
+		designations = patch(
+			"volunteering.volunteering.employee_profile.additional_designations_by_employee",
+			side_effect=lambda names: {name: ["Field Coordinator"] for name in names},
+		)
+		self.additional_designations = designations.start()
+		self.addCleanup(designations.stop)
 
 	def lookup(self, doctype, filters, fields, as_dict=False):
 		if doctype == "User" and filters == frappe.session.user:
@@ -51,6 +58,8 @@ class UnitTestEmployeeProfile(UnitTestCase):
 		self.assertEqual(profile["employee"]["name"], "PROFILE-EMP-1")
 		self.assertEqual(profile["employee"]["reporting_manager_name"], "Reporting Manager")
 		self.assertEqual(profile["employee"]["expense_approver_name"], "Expense Approver")
+		self.assertEqual(profile["employee"]["additional_designations"], ["Field Coordinator"])
+		self.additional_designations.assert_called_once_with(["PROFILE-EMP-1"])
 		self.assertEqual(get_value.call_count, 4)
 		get_doc.assert_not_called()
 		for field in ("bank_ac_no", "salary", "pan_number", "reset_password_key"):

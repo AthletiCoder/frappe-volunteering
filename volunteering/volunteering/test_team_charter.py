@@ -485,6 +485,60 @@ class IntegrationTestTeamCharter(IntegrationTestCase):
   self.assertNotIn(date(self.today.year, 11, 8), leave_days.call_args.args[1])
   self.assertEqual((slip.total_working_days, slip.absent_days, slip.leave_without_pay, slip.payment_days), (30, 1.5, 1, 27.5))
 
+ def test_work_logging_off_counts_unmarked_days_as_present(self):
+  from volunteering.volunteering import payroll_attendance
+  from volunteering.volunteering.attendance_service import ensure_attendance
+  from volunteering.volunteering.employee_requirements import DOCTYPE
+  end = self.today.replace(day=1) - timedelta(days=1)
+  start = end.replace(day=1)
+  off_day = start + timedelta(days=7)
+  absent_day = start + timedelta(days=9)
+  plain_day = start + timedelta(days=10)
+  frappe.db.set_value('Employee', self.emp, 'date_of_joining', start)
+  slip = frappe._dict(employee=self.emp, actual_start_date=start, actual_end_date=end)
+  self.addCleanup(frappe.db.delete, DOCTYPE, {'employee': self.emp})
+  self.addCleanup(frappe.db.delete, payroll_attendance.DOCTYPE, {'employee': self.emp})
+  with patch('volunteering.volunteering.employee_calendars.calendar_days', return_value={off_day: {}}):
+   rows = {row['date']: row for row in payroll_attendance.attendance_review(slip)}
+   self.assertTrue(rows[plain_day]['pending'], 'With logging on, a day with no attendance needs review.')
+
+   frappe.get_doc({'doctype': DOCTYPE, 'employee': self.emp, 'effective_from': start,
+    'work_logs': 'Disabled', 'personal_leave': 'Applicable'}).insert(ignore_permissions=True)
+   ensure_attendance(self.emp, absent_day, 'Absent')
+   rows = {row['date']: row for row in payroll_attendance.attendance_review(slip)}
+   self.assertNotIn(off_day, rows)
+   self.assertFalse(rows[plain_day]['pending'])
+   self.assertTrue(rows[plain_day]['present_by_default'])
+   self.assertEqual(rows[plain_day]['unpaid_days'], 0)
+   self.assertTrue(rows[absent_day]['pending'], 'An absence HR recorded still needs a decision.')
+   self.assertFalse(rows[absent_day]['present_by_default'])
+
+   payroll_attendance.save_decisions(slip, [{'date': str(plain_day), 'decision': 'Unpaid', 'unpaid_days': 1,
+    'reason': 'Verified absence reported by the project lead'}])
+   rows = {row['date']: row for row in payroll_attendance.attendance_review(slip)}
+   self.assertEqual(rows[plain_day]['unpaid_days'], 1)
+   self.assertEqual([day for day, row in rows.items() if row['pending']], [absent_day])
+
+ def test_weekly_payroll_requires_attendance_when_work_logging_is_off(self):
+  from volunteering.volunteering import employee_calendars
+  from volunteering.volunteering.attendance_service import ensure_attendance
+  from volunteering.volunteering.employee_requirements import save_requirements
+
+  save_requirements(self.emp, {'work_logs': 'Disabled'})
+  slip = frappe._dict(
+   employee=self.emp, company=frappe.db.get_value('Employee', self.emp, 'company'),
+   payroll_frequency='Weekly', salary_slip_based_on_timesheet=0,
+   start_date=self.today, end_date=self.today,
+  )
+  with (
+   patch.object(employee_calendars, 'policy_on', return_value=self.rules),
+   patch.object(employee_calendars, 'holiday_on', return_value=None),
+  ):
+   with self.assertRaisesRegex(frappe.ValidationError, 'Record attendance'):
+    employee_calendars.validate_salary_policy(slip)
+   ensure_attendance(self.emp, self.today, 'Present')
+   employee_calendars.validate_salary_policy(slip)
+
  def test_actual_salary_uses_calendar_divisor_and_employer_pf_is_separate(self):
   from volunteering.volunteering.overrides.salary_slip import SevamritaSalarySlip
   from volunteering.volunteering.salary_slips_portal import _calculation_details, _proration_base

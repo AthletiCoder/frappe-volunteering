@@ -139,6 +139,7 @@ def validate_salary_policy(doc, method=None):
 	if person.relieving_date: end = min(end, getdate(person.relieving_date))
 	requirements = requirements_by_employee([doc.employee], end)
 	while day <= end:
+		# Only the monthly review treats unmarked days as payable when logging is off.
 		logging_off = work_logs_disabled(doc.employee, day, requirements)
 		if (logging_off or policy_on(day).get("_revision")) and not holiday_on(doc.employee, day):
 			marked = frappe.db.exists("Attendance", {"employee": doc.employee, "attendance_date": day, "docstatus": 1})
