@@ -230,7 +230,7 @@ def user_can_approve_amount(user, amount, doctype=None):
 	grade = get_approval_band_for_user(user)
 	if doctype == "Expense Claim":
 		return grade_can_approve_expense_claim(grade, amount)
-	return grade_can_approve(grade, amount)
+	return grade_can_approve(grade, amount, employee_advance=doctype == "Employee Advance")
 
 
 def assign_pending_approver(doc):

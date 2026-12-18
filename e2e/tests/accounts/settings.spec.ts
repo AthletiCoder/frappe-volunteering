@@ -18,25 +18,25 @@ test.describe("Accounting settings @accounts @ui", () => {
     }) => {
       await page.goto("/volunteering/home");
       const accountsMenu = page.locator('nav[aria-label="Sections"] details').filter({
-        hasText: "Expense Claim approval limits",
+        hasText: "Expense Claim and advance approval limits",
       });
       await accountsMenu.locator("summary").click();
       await expect(
-        accountsMenu.getByRole("link", { name: "Expense Claim approval limits" }),
+        accountsMenu.getByRole("link", { name: "Expense Claim and advance approval limits" }),
       ).toBeVisible();
-      await accountsMenu.getByRole("link", { name: "Expense Claim approval limits" }).click();
+      await accountsMenu.getByRole("link", { name: "Expense Claim and advance approval limits" }).click();
       await expect(
-        page.getByRole("heading", { name: "Expense Claim approval limits" }),
+        page.getByRole("heading", { name: "Expense Claim and advance approval limits" }),
       ).toBeVisible();
       const managerLimit = page.getByLabel("Manager Expense Claim limit");
       await expect(managerLimit).toBeVisible();
       const existing = await managerLimit.inputValue();
       await managerLimit.fill(existing || "2000");
       await page
-        .getByRole("button", { name: "Save Expense Claim limits" })
+        .getByRole("button", { name: "Save approval limits" })
         .click();
       await expect(page.getByRole("status")).toContainText(
-        "Expense Claim approval limits saved",
+        "Approval limits saved",
       );
     });
 

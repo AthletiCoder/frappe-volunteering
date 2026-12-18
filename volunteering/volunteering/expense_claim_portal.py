@@ -3,8 +3,8 @@
 
 """Employee-facing Expense Claim submission service.
 
-The portal deliberately exposes only project-approved expense-category labels and
-the employee's own advances.  Company, employee, cost centre, payable account,
+The portal exposes project-approved expense categories and eligible payment sources.
+Company, employee, cost centre, payable account,
 approval routing, sanctioned amounts and ledger fields remain server-controlled.
 """
 
@@ -24,6 +24,9 @@ from frappe.utils import cint, cstr, flt, getdate, nowdate
 
 from volunteering.volunteering.approval_routing import get_requester_user
 from volunteering.volunteering.authority import get_employee_for_user
+from volunteering.volunteering.doctype.volunteering_accounting_settings.volunteering_accounting_settings import (
+	get_accounting_settings,
+)
 from volunteering.volunteering.employee_advance_controls import advance_residual_amount
 from volunteering.volunteering.expense_claim_permissions import can_file_for_another_employee
 from volunteering.volunteering.home_cutover import (
@@ -34,6 +37,7 @@ from volunteering.volunteering.home_cutover import (
 from volunteering.volunteering.manager_float_service import (
 	REIMBURSEMENT_MANAGER_ADVANCE,
 	REIMBURSEMENT_OUT_OF_POCKET,
+	get_manager_float_context,
 	list_fundable_manager_advances,
 )
 from volunteering.volunteering.receipt_review import skips_manager_approval
@@ -105,7 +109,6 @@ def _project_names(projects) -> dict[str, str]:
 			"Project",
 			filters={"name": ["in", projects]},
 			fields=["name", "project_name"],
-			limit=500,
 		)
 	}
 
@@ -146,7 +149,7 @@ def _claim_summary(row, project_names=None) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-def get_my_expense_claims(view="mine"):
+def get_my_expense_claims(view="mine", project="", from_date="", to_date=""):
 	"""List personal claims, or claims this authorised filer entered for colleagues."""
 	employee = _require_employee()
 	filters = {"employee": employee, **home_project_filter()}
@@ -155,6 +158,24 @@ def get_my_expense_claims(view="mine"):
 		filters.update(employee=["!=", employee], owner=frappe.session.user)
 	elif view != "mine":
 		frappe.throw(_("Choose a valid claims view."))
+	project_names = _project_names(frappe.get_all("Expense Claim", filters=filters, pluck="project", distinct=True))
+	projects = [
+		{"value": name, "label": label}
+		for name, label in sorted(project_names.items(), key=lambda pair: (pair[1].casefold(), pair[0]))
+	]
+	start = getdate(from_date) if from_date else None
+	end = getdate(to_date) if to_date else None
+	if start and end:
+		if start > end:
+			frappe.throw(_("Choose a to date on or after the from date."))
+		filters["posting_date"] = ["between", [start, end]]
+	elif start:
+		filters["posting_date"] = [">=", start]
+	elif end:
+		filters["posting_date"] = ["<=", end]
+	project = cstr(project).strip()
+	if project:
+		filters["project"] = project
 	rows = frappe.get_all(
 		"Expense Claim",
 		filters=filters,
@@ -181,14 +202,13 @@ def get_my_expense_claims(view="mine"):
 		],
 		order_by="posting_date desc, creation desc",
 		limit=500,
-	)
-	projects = _project_names(row.project for row in rows)
-	claims = [_claim_summary(row, projects) for row in rows]
+	) if not project or project in project_names else []
+	claims = [_claim_summary(row, project_names) for row in rows]
 	counts = {"All": len(claims)}
 	for claim in claims:
 		counts[claim["stage"]] = counts.get(claim["stage"], 0) + 1
 	return {
-		"employee": employee, "claims": claims, "counts": counts,
+		"employee": employee, "claims": claims, "counts": counts, "projects": projects,
 		"can_file_for_others": can_file_expense_claim_for_others(),
 	}
 
@@ -457,7 +477,9 @@ def get_expense_claim_form(claimant=None):
 		if manager_employee
 		else None
 	)
-	manager_advances = [] if delegated else list_fundable_manager_advances(manager_employee, 0, home_only=True)
+	show_manager_advance = not delegated and bool(cint(get_accounting_settings().get("show_manager_advance_payment_source")))
+	manager_advance_context = get_manager_float_context(employee) if show_manager_advance else {}
+	manager_advances = manager_advance_context["fundable_advances"] if manager_advance_context.get("can_request") else []
 	return {
 		"employee": employee,
 		"employee_name": employee_values.employee_name or employee,
@@ -470,6 +492,7 @@ def get_expense_claim_form(claimant=None):
 		"projects": projects,
 		"own_advances": [] if delegated else _own_advances(employee, employee_values.company),
 		"manager_advance": {
+			"enabled": show_manager_advance,
 			"available": bool(manager_advances),
 			"manager_name": manager.employee_name if manager else None,
 			"maximum_available": flt(manager_advances[0]["residual"]) if manager_advances else 0,

@@ -42,19 +42,21 @@ class IntegrationTestExpenseApprovalLimitsPortal(IntegrationTestCase):
 		writer = PdfWriter()
 		writer.add_blank_page(width=72, height=72)
 		writer.write(buffer)
+		previous = next(row for row in payload["rows"] if row["grade"] == "Manager")
 		updated = save_expense_approval_limits(
 			rows,
 			attachments=[{"file_name": "approval-note.pdf", "content": base64.b64encode(buffer.getvalue()).decode()}],
 			expected_modified=payload["modified"],
+			advance_limits={"Manager": 0},
 		)
-		previous = next(row for row in payload["rows"] if row["grade"] == "Manager")
 		current = next(row for row in updated["rows"] if row["grade"] == "Manager")
 		self.assertEqual(current["expense_claim_limit"], manager["expense_claim_limit"])
-		self.assertEqual(current["advance_approval_limit"], previous["advance_approval_limit"])
+		self.assertEqual(current["advance_approval_limit"], 0)
 		history = updated["history"][0]
 		self.assertEqual(history["owner"], self.hr)
 		self.assertEqual(history["changes"], [{
 			"grade": "Manager", "previous": previous["expense_claim_limit"], "new": manager["expense_claim_limit"],
+			"advance_approval": {"previous": previous["advance_approval_limit"], "new": 0},
 		}])
 		self.assertEqual(len(history["attachments"]), 1)
 		file = frappe.get_doc("File", history["attachments"][0]["name"])
@@ -73,8 +75,16 @@ class IntegrationTestExpenseApprovalLimitsPortal(IntegrationTestCase):
 
 	def test_save_without_proof_and_block_stale_editor(self):
 		payload, rows, manager = self._form(self.hr)
+		# Original clients can still save the full settings rows. Advance limits
+		# are only written by the explicit advance_limits argument.
+		for row in rows:
+			row["advance_approval_limit"] = 123456
 		updated = save_expense_approval_limits(rows, expected_modified=payload["modified"])
 		self.assertEqual(updated["history"][0]["attachments"], [])
+		self.assertEqual(
+			[row["advance_approval_limit"] for row in updated["rows"]],
+			[row["advance_approval_limit"] for row in payload["rows"]],
+		)
 		manager["expense_claim_limit"] += 100
 		with self.assertRaisesRegex(frappe.ValidationError, "changed while you were editing"):
 			save_expense_approval_limits(rows, expected_modified=payload["modified"])
@@ -85,10 +95,18 @@ class IntegrationTestExpenseApprovalLimitsPortal(IntegrationTestCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "does not match its file type"):
 			save_expense_approval_limits(
 				rows, attachments=[{"file_name": "invalid.pdf", "content": base64.b64encode(b"invalid").decode()}],
+				advance_limits={"Manager": 1500},
 			)
 		after = get_expense_approval_limits()
 		self.assertEqual(after["rows"], payload["rows"])
 		self.assertEqual(after["history"], payload["history"])
+
+	def test_advance_limits_validate_amount_and_keep_board_unlimited(self):
+		payload, rows, _manager = self._form(self.hr)
+		for limits in ({"Manager": -1}, {"Manager": "NaN"}, {"Manager": "1.001"}, {"Board of Directors": 100}):
+			with self.subTest(limits=limits), self.assertRaises(frappe.ValidationError):
+				save_expense_approval_limits(rows, advance_limits=limits)
+		self.assertEqual(get_expense_approval_limits()["rows"], payload["rows"])
 
 	def test_hr_user_without_manager_role_cannot_open_or_save_limits(self):
 		frappe.set_user(self.hr_staff)
@@ -96,4 +114,4 @@ class IntegrationTestExpenseApprovalLimitsPortal(IntegrationTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			get_expense_approval_limits()
 		with self.assertRaises(frappe.PermissionError):
-			save_expense_approval_limits([])
+			save_expense_approval_limits([], advance_limits={"Manager": 1500})

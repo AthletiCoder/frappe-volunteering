@@ -45,6 +45,7 @@ import org.sevamrita.mobile.LabelValue
 import org.sevamrita.mobile.SectionCard
 import org.sevamrita.mobile.data.display
 import org.sevamrita.mobile.data.items
+import org.sevamrita.mobile.data.strings
 import org.sevamrita.mobile.data.text
 import org.sevamrita.mobile.money
 import java.io.File
@@ -81,7 +82,6 @@ fun AdvanceReviewScreen(state: PortalState, model: PortalViewModel) {
             LabelValue("Project", item.display("project_name"))
             LabelValue("Purpose", item.display("purpose"))
             LabelValue("Needed by", item.display("required_by_date"))
-            LabelValue("Expected settlement", item.display("expected_settlement_date"))
             if (item.text("additional_note").isNotBlank()) LabelValue("Note", item.text("additional_note"))
             if (item.text("supporting_document").startsWith("/private/files/")) TextButton(onClick = {
                 model.openReceipt(item.text("supporting_document"), Page.ADVANCE_REVIEW)
@@ -139,6 +139,7 @@ fun ClaimReviewScreen(state: PortalState, model: PortalViewModel) {
     var reason by remember(item) { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     val rows = item.items("expenses")
+    val duplicates = item.items("duplicate_receipts")
     val amounts = remember(item) { rows.associate { it.text("name") to mutableStateOf(it.optDouble("amount").toString()) } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { Heading(item.display("employee_name", "Expense claim"), item.display("name")) }
@@ -149,6 +150,17 @@ fun ClaimReviewScreen(state: PortalState, model: PortalViewModel) {
             LabelValue("Approval basis", money(item.optDouble("approval_basis")))
             LabelValue("Paid with", item.display("source"))
             if (item.text("remark").isNotBlank()) LabelValue("Purpose", item.text("remark"))
+        } }
+        if (duplicates.isNotEmpty()) item { SectionCard {
+            Text("Possible duplicate receipt", fontWeight = FontWeight.SemiBold)
+            if (item.text("receipt_review_status") == "Verified") {
+                Text("Receipts were verified. Check the matching claims before processing this expense.")
+                if (item.text("receipt_review_notes").isNotBlank()) Text(item.text("receipt_review_notes"))
+            }
+            duplicates.forEach { match ->
+                LabelValue(match.display("name"), listOf(match.display("posting_date"), match.display("stage")).joinToString(" · "))
+                Text(match.strings("reasons").joinToString(" · "))
+            }
         } }
         item { Heading("Expenses and receipts", "Open every receipt before deciding") }
         items(rows) { row -> SectionCard {

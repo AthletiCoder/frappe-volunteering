@@ -23,6 +23,14 @@ volunteering.accounting_workflow.setup_form = function (doctype) {
 				volunteering.accounting_workflow.show_advance_disbursement_status(frm);
 			}
 			if (doctype === "Expense Claim") {
+				const matches = frm.doc.__onload?.duplicate_receipts || [];
+				if (matches.length) {
+					const rows = matches.map((match) => {
+						const details = [match.name, match.posting_date, match.stage, ...match.reasons];
+						return `<li>${details.filter(Boolean).map(frappe.utils.escape_html).join(" · ")}</li>`;
+					});
+					frm.set_intro(`<strong>${__("Possible duplicate receipt")}</strong><ul>${rows.join("")}</ul>`, "orange");
+				}
 				volunteering.accounting_workflow.lock_claim_employee(frm);
 				volunteering.accounting_workflow.show_advance_link_hints(frm);
 				volunteering.accounting_workflow.hide_expense_claim_account_fields(frm);

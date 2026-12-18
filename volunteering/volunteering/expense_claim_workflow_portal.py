@@ -45,6 +45,7 @@ from volunteering.volunteering.receipt_review import (
 	PENDING_RECEIPT_REVIEW,
 	RECEIPT_REVIEWER_ROLE,
 	REVIEW_STATUS_VERIFIED,
+	duplicate_receipt_matches,
 	receipt_reviewer_has_conflict,
 	review_receipts,
 )
@@ -313,6 +314,7 @@ def get_expense_claim_work_item(name: str, review_project: str | None = None, ap
 		"approval_status": doc.approval_status,
 		"receipt_review_status": doc.get("receipt_review_status") or "Not Submitted",
 		"receipt_review_notes": doc.get("receipt_review_notes") or "",
+		"duplicate_receipts": duplicate_receipt_matches(doc),
 		"remark": doc.remark or "",
 		"claimed_amount": flt(doc.total_claimed_amount, 2),
 		"sanctioned_amount": flt(doc.total_sanctioned_amount, 2),

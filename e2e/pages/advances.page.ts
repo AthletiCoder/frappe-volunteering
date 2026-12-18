@@ -42,10 +42,6 @@ export class AdvancesPage {
     });
   }
 
-  outOfPocketClaimLink() {
-    return this.page.getByRole("link", { name: "New claim (out of pocket)" });
-  }
-
   managerFloatClaimLink() {
     return this.page.getByRole("link", {
       name: "New claim (manager's advance)",

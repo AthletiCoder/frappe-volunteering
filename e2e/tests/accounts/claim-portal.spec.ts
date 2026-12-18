@@ -165,7 +165,10 @@ test.describe("Employee expense portal @ui @expense-portal", () => {
     await expect(
       page.getByRole("heading", { name: "My reimbursement claims" }),
     ).toBeVisible();
-    await expect(page.getByLabel("Status")).toBeVisible();
+    await expect(page.getByRole("group", { name: "Filter claims by status" })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Project", exact: true })).toBeVisible();
+    await expect(page.getByLabel("From date", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("To date", { exact: true })).toBeVisible();
     await expect(
       page.getByRole("link", { name: "Submit an expense" }).first(),
     ).toBeVisible();

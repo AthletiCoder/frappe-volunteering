@@ -52,11 +52,34 @@
 					</div>
 				</aside>
 				<section class="min-w-0 space-y-3" aria-label="Claims">
-					<label class="field-label relative block"><span class="sr-only">Find a claim</span><Icon name="search" size="sm" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" /><input v-model.trim="search" class="field-input !mt-0 pl-9" aria-label="Find a claim" placeholder="Search by claim number, project or purpose" /></label>
+					<form class="kit-panel space-y-3 p-4" aria-label="Filter claims by project and invoice date" @submit.prevent="applyFilters">
+						<label class="field-label relative block"><span class="sr-only">Find a claim</span><Icon name="search" size="sm" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" /><input v-model.trim="search" class="field-input !mt-0 pl-9" aria-label="Find a claim" placeholder="Search by claim number, project or purpose" /></label>
+						<div class="grid gap-3 lg:grid-cols-2 lg:items-end">
+							<label class="field-label min-w-0">Project
+								<select v-model="project" class="field-input">
+									<option value="">All projects</option>
+									<option v-for="option in projects" :key="option.value" :value="option.value">{{ option.label }}</option>
+								</select>
+							</label>
+							<fieldset class="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-3">
+								<legend class="mb-1 text-xs text-muted">Invoice / accounting date</legend>
+								<label class="field-label min-w-0">From date
+									<input v-model="fromDate" type="date" class="field-input min-w-0" :max="toDate || undefined" />
+								</label>
+								<label class="field-label min-w-0">To date
+									<input v-model="toDate" type="date" class="field-input min-w-0" :min="fromDate || undefined" />
+								</label>
+							</fieldset>
+						</div>
+						<div class="flex flex-wrap justify-end gap-2">
+							<button v-if="project || fromDate || toDate || search || stage !== 'All' || appliedFilters" type="button" class="btn-secondary" @click="clearFilters">Clear filters</button>
+							<button type="submit" class="btn-primary">Apply filters</button>
+						</div>
+					</form>
 					<div v-if="!filtered.length" class="kit-panel flex flex-col items-center px-6 py-12 text-center">
 						<span class="flex h-12 w-12 items-center justify-center rounded-2xl bg-navy-50 text-navy-900"><Icon name="receipt" /></span>
 						<h2 class="mt-3 text-base font-semibold text-ink">No matching claims</h2>
-						<p class="mt-1 text-sm text-muted">{{ claims.length ? "Try another status or search." : filedView ? "You have not filed any claims for colleagues yet." : "You have not raised an expense claim yet." }}</p>
+						<p class="mt-1 text-sm text-muted">{{ claims.length || appliedFilters ? "Try changing or clearing the filters." : filedView ? "You have not filed any claims for colleagues yet." : "You have not raised an expense claim yet." }}</p>
 						<RouterLink to="/expense-claim" class="btn-primary mt-4 inline-flex">Submit an expense</RouterLink>
 					</div>
 					<div v-else class="kit-panel overflow-hidden">
@@ -209,6 +232,7 @@ const router = useRouter();
 const loading = ref(true);
 const error = ref("");
 const claims = ref([]);
+const projects = ref([]);
 const counts = ref({});
 const canFileForOthers = ref(false);
 const filedView = computed(() => route.query.view === "filed");
@@ -216,6 +240,10 @@ const selected = ref(null);
 const closeAction = ref(""), withdrawalReason = ref(""), closing = ref(false);
 const stage = ref("All");
 const search = ref("");
+const project = ref("");
+const fromDate = ref("");
+const toDate = ref("");
+const appliedFilters = computed(() => Boolean(route.query.project || route.query.from_date || route.query.to_date));
 const stages = [
 	"All",
 	"Draft",
@@ -243,11 +271,17 @@ const filtered = computed(() => {
 });
 
 async function load() {
+	project.value = typeof route.query.project === "string" ? route.query.project : "";
+	fromDate.value = typeof route.query.from_date === "string" ? route.query.from_date : "";
+	toDate.value = typeof route.query.to_date === "string" ? route.query.to_date : "";
 	loading.value = true;
 	error.value = "";
 	try {
-		const result = await call(`${API}get_my_expense_claims`, { view: filedView.value ? "filed" : "mine" });
+		const result = await call(`${API}get_my_expense_claims`, {
+			view: filedView.value ? "filed" : "mine", project: project.value, from_date: fromDate.value, to_date: toDate.value,
+		});
 		claims.value = result.claims || [];
+		projects.value = result.projects || [];
 		counts.value = result.counts || {};
 		canFileForOthers.value = !!result.can_file_for_others;
 		if (route.query.claim) await loadDetail(String(route.query.claim));
@@ -255,11 +289,27 @@ async function load() {
 	} catch (e) {
 		error.value = e.message || String(e);
 		claims.value = [];
+		projects.value = [];
 		counts.value = {};
 		selected.value = null;
 	} finally {
 		loading.value = false;
 	}
+}
+
+function applyFilters() {
+	return router.push({ path: "/expense-claims", query: {
+		view: filedView.value ? "filed" : undefined,
+		project: project.value || undefined,
+		from_date: fromDate.value || undefined,
+		to_date: toDate.value || undefined,
+	} });
+}
+
+function clearFilters() {
+	project.value = fromDate.value = toDate.value = search.value = "";
+	stage.value = "All";
+	return applyFilters();
 }
 
 async function closeClaim() {
@@ -283,11 +333,13 @@ async function loadDetail(name) {
 }
 
 async function openDetail(name) {
-	await router.push({ path: "/expense-claims", query: { claim: name, view: filedView.value ? "filed" : undefined } });
+	await router.push({ path: "/expense-claims", query: { ...route.query, claim: name } });
 }
 
 async function closeDetail() {
-	await router.push({ path: "/expense-claims", query: { view: filedView.value ? "filed" : undefined } });
+	const query = { ...route.query };
+	delete query.claim;
+	await router.push({ path: "/expense-claims", query });
 }
 
 function money(value, currency = "INR") {

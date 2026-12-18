@@ -1,8 +1,8 @@
 <template>
 	<div class="max-w-5xl mx-auto space-y-5">
 		<PageHeader
-			title="Expense Claim approval limits"
-			subtitle="Set the amount each employee grade can approve for an expense submission."
+			title="Expense Claim and advance approval limits"
+			subtitle="Set approval authority by employee grade."
 		>
 			<template #actions>
 				<RouterLink to="/home" class="btn-back">Back to Home</RouterLink>
@@ -17,8 +17,7 @@
 			<section class="rounded-2xl border border-line bg-accent-soft p-5 text-sm">
 				<strong>Manager review follows the reporting chain.</strong>
 				<p class="mt-2 text-muted">
-					If a claim exceeds the assigned reviewer’s limit, they can escalate it to the next reviewer.
-					When invoices are submitted together, each invoice’s own amount determines approval authority.
+					Expense Claim limits apply to each invoice. Advance limits apply to the employee’s total outstanding advances, including the request under review. Reviewers can escalate requests that exceed their limit.
 				</p>
 			</section>
 
@@ -38,14 +37,22 @@
 							<span class="text-xs text-muted">Employee grade</span>
 							<p class="font-semibold mt-1">{{ row.grade }}</p>
 						</div>
-						<div>
-							<span class="text-xs text-muted">Advance/general authority</span>
-							<p class="font-medium mt-1">
-								{{
-									row.unlimited ? "Unlimited" : money(row.advance_approval_limit)
-								}}
-							</p>
-						</div>
+						<label class="field-label mb-0">
+							Advance approval limit
+							<span v-if="row.unlimited" class="field-input block bg-soft">Unlimited</span>
+							<input
+								v-else
+								v-model.number="row.advance_approval_limit"
+								type="number"
+								min="0"
+								step="0.01"
+								max="999999999999.99"
+								required
+								:disabled="saving"
+								class="field-input"
+								:aria-label="`${row.grade} advance approval limit`"
+							/>
+						</label>
 						<label class="field-label mb-0">
 							Expense Claim limit
 							<span v-if="row.unlimited" class="field-input block bg-soft"
@@ -93,7 +100,7 @@
 
 				<div class="flex justify-end">
 					<button type="submit" class="btn-primary" :disabled="saving">
-						{{ saving ? "Saving…" : "Save Expense Claim limits" }}
+						{{ saving ? "Saving…" : "Save approval limits" }}
 					</button>
 				</div>
 			</form>
@@ -111,8 +118,9 @@
 							<li v-for="change in revision.changes" :key="change.grade">
 								<strong>{{ change.grade }}</strong>
 								<template v-if="change.previous != null">
-									<span class="text-muted"> from {{ money(change.previous) }} to </span><strong>{{ money(change.new) }}</strong>
+									<span class="block text-muted">Expense Claim limit changed from {{ money(change.previous) }} to <strong class="text-ink">{{ money(change.new) }}</strong></span>
 								</template>
+								<span v-if="change.advance_approval" class="block text-muted">Advance approval limit changed from {{ money(change.advance_approval.previous) }} to <strong class="text-ink">{{ money(change.advance_approval.new) }}</strong></span>
 								<span v-if="change.delegated_approval" class="block text-muted">{{ change.delegated_approval.new ? 'Enabled' : 'Disabled' }} approval of claims filed for others</span>
 							</li>
 						</ul>
@@ -206,7 +214,7 @@ async function load() {
 		applyPayload(await call(method + "get_expense_approval_limits"));
 	} catch (err) {
 		authorized.value = false;
-		error.value = err.message || "Unable to load Expense Claim approval limits.";
+		error.value = err.message || "Unable to load approval limits.";
 	} finally {
 		loading.value = false;
 	}
@@ -225,15 +233,18 @@ async function save() {
 					expense_claim_limit,
 					allow_delegated_claim_approval,
 				})),
+				advance_limits: Object.fromEntries(
+					rows.value.filter((row) => !row.unlimited).map((row) => [row.grade, row.advance_approval_limit]),
+				),
 				expected_modified: modified.value,
 				attachments: await Promise.all(proofFiles.value.map(proofPayload)),
 			}),
 		);
 		proofFiles.value = [];
 		fileError.value = "";
-		message.value = "Expense Claim approval limits saved.";
+		message.value = "Approval limits saved.";
 	} catch (err) {
-		error.value = err.message || "Unable to save Expense Claim approval limits.";
+		error.value = err.message || "Unable to save approval limits.";
 	} finally {
 		saving.value = false;
 	}

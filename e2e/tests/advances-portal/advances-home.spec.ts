@@ -73,9 +73,7 @@ async function fillRequest(page: Page, amount: number, purpose: string) {
     .getByRole("spinbutton", { name: /Amount \(/ })
     .fill(String(amount));
   await page.getByLabel("Required by *", { exact: true }).fill(defaults.today);
-  await page
-    .getByLabel("Expected settlement date *", { exact: true })
-    .fill(defaults.today);
+  await expect(page.getByLabel(/expected settlement/i)).toHaveCount(0);
   await page.getByLabel("Purpose *", { exact: true }).fill(purpose);
   return defaults;
 }
@@ -149,7 +147,7 @@ test("AP-001: Home request form exposes scoped projects and masked bank details,
   ).toBeVisible();
   await expect(
     page.getByRole("radio", { name: /Team expenses/ }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   await page.getByRole("combobox", { name: "Intended project *" }).fill("");
   await expect(
     page
@@ -167,7 +165,8 @@ test("AP-002: Employee saves a private quotation, edits the draft and submits ab
   await cleanupEmployeeAdvances(request, employee);
   try {
     await fillRequest(page, 1000, "Portal quotation and draft test");
-    await page.getByLabel(/Estimate \/ quotation \(optional\)/).setInputFiles({
+    const details = page.locator('section.form-card').filter({ has: page.getByRole('heading', { name: 'Request details' }) });
+    await details.getByLabel(/Budget document \/ supporting document \(optional\)/).setInputFiles({
       name: "portal-estimate.png",
       mimeType: "image/png",
       buffer: Buffer.from(
@@ -178,7 +177,7 @@ test("AP-002: Employee saves a private quotation, edits the draft and submits ab
     const draft = await saveRequest(page, false);
     expect(draft.workflow_state).toBe("Draft");
     const card = page.locator(`[id="advance-${draft.name}"]`);
-    const quote = card.getByRole("link", { name: "View estimate / quotation" });
+    const quote = card.getByRole("link", { name: "View supporting document" });
     await expect(quote).toHaveAttribute("href", /^\/private\/files\//);
     expect(
       (await page.request.get((await quote.getAttribute("href"))!)).status(),
@@ -273,7 +272,7 @@ test("AP-006: manager decides in Home and Accounts sees the approved advance to 
   await cleanupEmployeeAdvances(request, employee);
   try {
     await fillRequest(page, 500, "Home approval and disbursement queue test");
-    await page.getByLabel(/Estimate \/ quotation \(optional\)/).setInputFiles({
+    await page.getByLabel(/Budget document \/ supporting document \(optional\)/).setInputFiles({
       name: "advance-estimate.png",
       mimeType: "image/png",
       buffer: Buffer.from(
@@ -292,7 +291,7 @@ test("AP-006: manager decides in Home and Accounts sees the approved advance to 
       page.getByRole("heading", { name: "Approval decision" }),
     ).toBeVisible();
     const estimate = page.getByRole("link", {
-      name: "Open private estimate / quotation",
+      name: "Open private supporting document",
     });
     await expect(estimate).toHaveAttribute("href", /^\/private\/files\//);
     expect(
@@ -517,7 +516,6 @@ test("AP-004: Direct manager freezes/unfreezes through My team; employee cannot 
         amount: 1,
         purpose: "Blocked freeze bypass",
         required_by_date: defaults.today,
-        expected_settlement_date: defaults.today,
         advance_use: "My expenses",
       },
       submit_request: 1,

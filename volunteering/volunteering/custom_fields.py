@@ -242,6 +242,7 @@ ACCOUNTING_CUSTOM_FIELDS = {
 			"options": "Out of Pocket\nManager Advance",
 			"insert_after": "reimbursement_section",
 			"default": "Out of Pocket",
+			"hidden": 1,
 			"description": (
 				"Manager Advance: settle from your reporting manager's paid advance "
 				"after approval (no bank reimbursement to you). "
@@ -548,6 +549,7 @@ ACCOUNTING_CUSTOM_FIELDS = {
 			"label": "Expected Settlement Date",
 			"fieldtype": "Date",
 			"insert_after": "required_by_date",
+			"hidden": 1,
 		},
 		{
 			"fieldname": "advance_use",
@@ -555,6 +557,7 @@ ACCOUNTING_CUSTOM_FIELDS = {
 			"fieldtype": "Select",
 			"options": "My expenses\nTeam expenses",
 			"default": "My expenses",
+			"hidden": 1,
 			"insert_after": "expected_settlement_date",
 		},
 		{
@@ -565,7 +568,7 @@ ACCOUNTING_CUSTOM_FIELDS = {
 		},
 		{
 			"fieldname": "advance_supporting_document",
-			"label": "Estimate / Quotation",
+			"label": "Budget document / supporting document",
 			"fieldtype": "Attach",
 			"insert_after": "advance_additional_note",
 		},

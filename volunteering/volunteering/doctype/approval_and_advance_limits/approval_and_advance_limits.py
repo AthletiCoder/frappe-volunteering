@@ -21,6 +21,8 @@ class ApprovalandAdvanceLimits(Document):
 
 			if flt(row.max_approve_amount) < 0:
 				frappe.throw(_("Row {0}: Approval authority cannot be negative.").format(row.idx))
+			if row.use_advance_approval_limit and flt(row.max_advance_approval_amount) < 0:
+				frappe.throw(_("Row {0}: Advance approval limit cannot be negative.").format(row.idx))
 			if flt(row.max_expense_claim_amount) < 0:
 				frappe.throw(_("Row {0}: Expense Claim limit cannot be negative.").format(row.idx))
 

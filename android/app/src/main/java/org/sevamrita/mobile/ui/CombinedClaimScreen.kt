@@ -50,6 +50,7 @@ fun CombinedClaimScreen(state: PortalState, model: PortalViewModel) {
     var receipt by remember(form) { mutableStateOf<Evidence?>(null) }
     var error by remember(form) { mutableStateOf("") }
     val accounts = state.data.items("value")
+    val managerAdvance = eligibleManagerAdvance(form)
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) try { receipt = readEvidence(context, uri); error = "" }
         catch (exception: Exception) { receipt = null; error = exception.message ?: "Could not read invoice." }
@@ -65,8 +66,9 @@ fun CombinedClaimScreen(state: PortalState, model: PortalViewModel) {
             SelectField("How was this paid?", source, buildList {
                 add("PERSONAL" to "Paid personally")
                 if (form.items("own_advances").isNotEmpty()) add("OWN_ADVANCE" to "Against my advance")
-                if (form.optJSONObject("manager_advance")?.optBoolean("available") == true) add("MANAGER_ADVANCE" to "Against manager's advance")
+                if (managerAdvance != null) add("MANAGER_ADVANCE" to "Against manager's advance")
             }) { source = it; advance = "" }
+            if (source == "MANAGER_ADVANCE" && managerAdvance != null) ManagerAdvanceBalance(managerAdvance)
             if (source == "OWN_ADVANCE") SelectField("Paid advance *", advance,
                 form.items("own_advances").map { it.text("name") to it.display("name") }) { advance = it }
         } }
@@ -99,10 +101,10 @@ fun CombinedClaimScreen(state: PortalState, model: PortalViewModel) {
                     source == "OWN_ADVANCE" && advance.isBlank() -> "Choose a paid advance."
                     itemName.isBlank() -> "Enter an item name."
                     value == null || !value.isFinite() || value <= 0 -> "Enter a positive amount."
+                    source == "MANAGER_ADVANCE" && value > (managerAdvance?.optDouble("maximum_available") ?: 0.0) -> "The amount exceeds the balance on your manager's advance."
                     runCatching { LocalDate.parse(date) > LocalDate.now() }.getOrDefault(true) -> "Choose a valid invoice date, not in the future."
                     invoicePath.isBlank() -> "Choose whether to attach or generate an invoice."
                     invoicePath == "EXISTING" && receipt == null -> "Attach the invoice."
-                    source == "MANAGER_ADVANCE" && value > (form.optJSONObject("manager_advance")?.optDouble("maximum_available") ?: 0.0) -> "The manager's advance does not cover this expense."
                     else -> ""
                 }
                 if (error.isBlank()) {

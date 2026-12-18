@@ -107,6 +107,19 @@
 					/>
 				</div>
 			</section>
+			<section v-if="selected.duplicate_receipts?.length" class="warning-box mb-5" aria-labelledby="duplicate-receipt-heading">
+				<h2 id="duplicate-receipt-heading" class="font-semibold">Possible duplicate receipt</h2>
+				<p v-if="selected.receipt_review_status === 'Verified'" class="mt-1 text-sm">Receipts were verified. Check the matching claims before processing this expense.</p>
+				<p v-if="!readOnly && selected.receipt_review_status === 'Verified' && selected.receipt_review_notes" class="mt-1 whitespace-pre-wrap text-sm">{{ selected.receipt_review_notes }}</p>
+				<ul class="mt-3 space-y-2 text-sm">
+					<li v-for="match in selected.duplicate_receipts" :key="match.name">
+						<RouterLink v-if="match.review_project" :to="{ path: '/expense-claim-workflow', query: { claim: match.name, review_project: match.review_project } }" class="font-semibold underline" target="_blank" rel="noopener">{{ match.name }}</RouterLink>
+						<strong v-else>{{ match.name }}</strong>
+						<span> · {{ date(match.posting_date) }} · {{ match.stage }}</span>
+						<span class="block">{{ match.reasons.join(' · ') }}</span>
+					</li>
+				</ul>
+			</section>
 			<section v-if="readOnly && (selected.remark || selected.receipt_review_notes || selected.classification_note)" class="form-card mb-5 space-y-2">
 				<h2 class="form-title">Claim notes</h2>
 				<p v-if="selected.remark" class="whitespace-pre-wrap text-sm">{{ selected.remark }}</p>

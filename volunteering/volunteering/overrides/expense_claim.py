@@ -10,10 +10,17 @@ from volunteering.volunteering.expense_account_classification import (
 from volunteering.volunteering.project_expense_accounts import (
 	assign_and_validate_project_expense_accounts,
 )
+from volunteering.volunteering.receipt_review import duplicate_receipt_matches
 
 
 class VolunteeringExpenseClaim(ExpenseClaim):
 	"""Expense Claim with Project-scoped account selection."""
+
+	def onload(self):
+		super().onload()
+		matches = duplicate_receipt_matches(self)
+		if matches:
+			self.set_onload("duplicate_receipts", matches)
 
 	def set_expense_account(self, validate=False):
 		# HRMS normally derives this from Expense Claim Type. In Sevamrita the

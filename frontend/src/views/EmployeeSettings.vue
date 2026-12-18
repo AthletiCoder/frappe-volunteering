@@ -25,7 +25,7 @@
 					<div>
 						<h2 class="text-lg font-semibold text-ink">{{ category.plural }}</h2>
 						<RouterLink v-if="kind === 'grades'" to="/expense-approval-limits" class="text-sm text-accent underline">
-							Set expense claim approval limits
+							Set approval limits
 						</RouterLink>
 						<p v-else-if="kind === 'employment_types'" class="mt-1 text-sm text-muted">
 						Use a name starting with “Unpaid” for unpaid staff.

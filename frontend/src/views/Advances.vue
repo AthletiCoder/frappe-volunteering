@@ -103,16 +103,6 @@
 								class="field-input"
 							/>
 						</label>
-						<label class="field-label">
-							Expected settlement date *
-							<input
-								v-model="form.expected_settlement_date"
-								type="date"
-								:min="form.required_by_date || defaults.today"
-								required
-								class="field-input"
-							/>
-						</label>
 					</div>
 					<label class="field-label mt-4">
 						Purpose *
@@ -125,49 +115,24 @@
 							placeholder="What will the money be used for?"
 						></textarea>
 					</label>
+					<label class="field-label mt-4">
+						Budget document / supporting document (optional)
+						<input
+							type="file"
+							accept=".pdf,.png,.jpg,.jpeg"
+							class="field-input"
+							:disabled="readingFile || saving"
+							@change="chooseSupport"
+						/>
+						<span class="field-hint">PDF, PNG or JPEG, up to 5 MB.</span>
+					</label>
+					<p v-if="form.support_filename" class="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-ok">
+						<Icon name="check" size="sm" />Ready to upload privately: {{ form.support_filename }}
+					</p>
 				</section>
 
 				<section class="form-card">
-					<h3 class="step-title"><span class="step-num step-num--done" aria-hidden="true">2</span>Who will use the advance?</h3>
-					<div class="grid gap-3 sm:grid-cols-2 mt-4">
-						<label
-							class="choice-card"
-							:class="{
-								selected: form.advance_use === 'My expenses',
-							}"
-						>
-							<input v-model="form.advance_use" type="radio" value="My expenses" />
-							<span
-								><strong>My expenses</strong
-								><small>I will submit the bills myself.</small></span
-							>
-						</label>
-						<label
-							class="choice-card"
-							:class="{
-								selected: form.advance_use === 'Team expenses',
-								disabled: !defaults.has_direct_reports,
-							}"
-						>
-							<input
-								v-model="form.advance_use"
-								type="radio"
-								value="Team expenses"
-								:disabled="!defaults.has_direct_reports"
-							/>
-							<span
-								><strong>Team expenses</strong
-								><small
-									>Direct reports may submit eligible bills against my
-									advance.</small
-								></span
-							>
-						</label>
-					</div>
-				</section>
-
-				<section class="form-card">
-					<h3 class="step-title"><span class="step-num" :class="{ 'step-num--done': defaults.approved_bank }" aria-hidden="true">3</span>Payment and support</h3>
+					<h3 class="step-title"><span class="step-num" :class="{ 'step-num--done': defaults.approved_bank }" aria-hidden="true">2</span>Payment and notes</h3>
 					<div
 						v-if="defaults.approved_bank"
 						class="rounded-xl border border-line bg-soft p-3 text-sm mt-4"
@@ -179,31 +144,15 @@
 							{{ defaults.approved_bank.ifsc }}
 						</p>
 					</div>
-					<div class="grid gap-4 sm:grid-cols-2 mt-4">
-						<label class="field-label">
-							Estimate / quotation (optional)
-							<input
-								type="file"
-								accept=".pdf,.png,.jpg,.jpeg"
-								class="field-input"
-								:disabled="readingFile || saving"
-								@change="chooseSupport"
-							/>
-							<span class="field-hint">PDF, PNG or JPEG; maximum 5 MB.</span>
-						</label>
-						<label class="field-label">
-							Additional note (optional)
-							<textarea
-								v-model.trim="form.additional_note"
-								rows="3"
-								maxlength="1000"
-								class="field-input"
-							></textarea>
-						</label>
-					</div>
-					<p v-if="form.support_filename" class="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-ok">
-						<Icon name="check" size="sm" />Ready to upload privately: {{ form.support_filename }}
-					</p>
+					<label class="field-label mt-4">
+						Additional note (optional)
+						<textarea
+							v-model.trim="form.additional_note"
+							rows="3"
+							maxlength="1000"
+							class="field-input"
+						></textarea>
+					</label>
 				</section>
 
 				</div>
@@ -214,8 +163,6 @@
 						<dl class="summary-list">
 							<div><dt>Project</dt><dd>{{ selectedProjectLabel || "Not chosen" }}</dd></div>
 							<div><dt>Needed by</dt><dd>{{ shortDate(form.required_by_date) || "—" }}</dd></div>
-							<div><dt>Settle by</dt><dd>{{ shortDate(form.expected_settlement_date) || "—" }}</dd></div>
-							<div><dt>For</dt><dd>{{ form.advance_use }}</dd></div>
 						</dl>
 						<div class="mt-4 flex flex-col-reverse gap-2">
 						<button
@@ -262,7 +209,6 @@
 			</form>
 		</section>
 
-		<ManagerFloatPanel />
 		<TeamFloatRequests />
 
 		<div class="mb-3 mt-8 flex items-end justify-between gap-3"><h2 class="text-lg font-semibold text-ink">My advances</h2><p v-if="advances.length" class="text-sm text-muted">{{ advances.length }} {{ advances.length === 1 ? "advance" : "advances" }}</p></div>
@@ -302,12 +248,8 @@
 					<dd class="font-semibold tabular-nums text-ink">{{ stat.value }}</dd>
 				</div>
 			</dl>
-			<p
-				v-if="adv.required_by_date || adv.expected_settlement_date"
-				class="text-xs text-muted mt-3"
-			>
-				Required by: {{ adv.required_by_date || "—" }} · Expected settlement:
-				{{ adv.expected_settlement_date || "—" }}
+			<p v-if="adv.required_by_date" class="text-xs text-muted mt-3">
+				Required by {{ shortDate(adv.required_by_date) }}
 			</p>
 			<p v-if="adv.advance_additional_note" class="text-sm text-muted mt-2">
 				{{ adv.advance_additional_note }}
@@ -318,7 +260,7 @@
 				class="text-sm text-accent underline mt-2 inline-block"
 				target="_blank"
 				rel="noopener"
-				>View estimate / quotation</a
+				>View supporting document</a
 			>
 
 			<details class="mt-3">
@@ -385,7 +327,6 @@ import { formatMoney } from "../lib/money";
 import PageHeader from "../components/PageHeader.vue";
 import Icon from "../components/Icon.vue";
 import SearchSelect from "../components/SearchSelect.vue";
-import ManagerFloatPanel from "../components/ManagerFloatPanel.vue";
 import TeamFloatRequests from "../components/TeamFloatRequests.vue";
 
 const API = "volunteering.volunteering.advance_portal.";
@@ -400,7 +341,6 @@ const defaults = ref({
 	approver: {},
 	currency: "INR",
 	today: "",
-	has_direct_reports: false,
 });
 const showForm = ref(false);
 const loading = ref(false);
@@ -414,7 +354,6 @@ const blankForm = () => ({
 	amount: null,
 	purpose: "",
 	required_by_date: defaults.value.today || "",
-	expected_settlement_date: defaults.value.today || "",
 	advance_use: "My expenses",
 	additional_note: "",
 	support_filename: "",
@@ -552,7 +491,6 @@ async function editAdvance(name) {
 			amount: data.advance_amount,
 			purpose: data.purpose || "",
 			required_by_date: data.required_by_date || defaults.value.today,
-			expected_settlement_date: data.expected_settlement_date || defaults.value.today,
 			advance_use: data.advance_use || "My expenses",
 			additional_note: data.advance_additional_note || "",
 			support_filename: "",
@@ -595,26 +533,6 @@ onMounted(loadAll);
 .text-ink-2 { color: var(--ink-2); }
 .field-hint {
 	@apply mt-1 block text-xs text-muted;
-}
-.choice-card {
-	@apply flex cursor-pointer gap-3 rounded-xl border border-line bg-surface p-4;
-}
-.choice-card { transition: border-color var(--dur-fast) ease, background-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease; }
-.choice-card:hover:not(.disabled) { border-color: var(--navy-200); background: var(--navy-50); }
-.choice-card.selected, .choice-card.selected:hover {
-	background: var(--accent-soft);
-	border-color: var(--navy-900);
-	box-shadow: inset 0 0 0 1px var(--navy-900);
-}
-.choice-card.disabled {
-	@apply cursor-not-allowed opacity-50;
-}
-.choice-card strong,
-.choice-card small {
-	@apply block;
-}
-.choice-card small {
-	@apply mt-1 text-sm text-muted;
 }
 .message-error,
 .message-success {

@@ -65,6 +65,7 @@ fun MultiClaimScreen(state: PortalState, model: PortalViewModel) {
     var pickingBill by remember(form) { mutableStateOf<Int?>(null) }
     var error by remember(form) { mutableStateOf("") }
     val accounts = state.data.items("value")
+    val managerAdvance = eligibleManagerAdvance(form)
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) try {
             bills.firstOrNull { it.key == pickingBill }?.evidence = readEvidence(context, uri)
@@ -82,11 +83,11 @@ fun MultiClaimScreen(state: PortalState, model: PortalViewModel) {
             SelectField("How were these paid?", source, buildList {
                 add("PERSONAL" to "Paid personally")
                 if (form.items("own_advances").isNotEmpty()) add("OWN_ADVANCE" to "Against my advance")
-                if (form.optJSONObject("manager_advance")?.optBoolean("available") == true) add("MANAGER_ADVANCE" to "Against manager's advance")
+                if (managerAdvance != null) add("MANAGER_ADVANCE" to "Against manager's advance")
             }) { source = it; advance = "" }
+            if (source == "MANAGER_ADVANCE" && managerAdvance != null) ManagerAdvanceBalance(managerAdvance)
             if (source == "OWN_ADVANCE") SelectField("Paid advance *", advance,
                 form.items("own_advances").map { it.text("name") to "${it.text("name")} · ${money(it.optDouble("residual"))}" }) { advance = it }
-            if (source == "MANAGER_ADVANCE") Text("Available from manager: ${money(form.optJSONObject("manager_advance")?.optDouble("maximum_available") ?: 0.0)}")
         } }
         items(bills, key = { it.key }) { bill -> SectionCard {
             Text("Invoice ${bills.indexOf(bill) + 1}", fontWeight = FontWeight.Bold)
@@ -123,7 +124,7 @@ fun MultiClaimScreen(state: PortalState, model: PortalViewModel) {
                     bills.any { runCatching { LocalDate.parse(it.date) > today }.getOrDefault(true) } -> "Invoice dates must be valid and not in the future."
                     bills.any { it.evidence == null } -> "Attach a receipt to every invoice."
                     bills.any { it.items.any { item -> item.category.isBlank() || item.itemName.isBlank() || (item.amount.toDoubleOrNull() ?: 0.0) <= 0 } } -> "Enter an item name, category and positive amount for every expense."
-                    source == "MANAGER_ADVANCE" && bills.sumOf { it.total() } > (form.optJSONObject("manager_advance")?.optDouble("maximum_available") ?: 0.0) -> "The manager's advance does not cover the combined amount."
+                    source == "MANAGER_ADVANCE" && bills.sumOf { it.total() } > (managerAdvance?.optDouble("maximum_available") ?: 0.0) -> "The total exceeds the balance on your manager's advance."
                     else -> ""
                 }
                 if (error.isBlank()) {

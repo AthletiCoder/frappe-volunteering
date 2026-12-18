@@ -54,13 +54,9 @@ def _validate_portal_request_fields(doc):
 	_validate_advance_project(project_name, doc.employee)
 
 	required_by = getdate(doc.get("required_by_date") or nowdate())
-	settlement = getdate(doc.get("expected_settlement_date") or required_by)
 	if required_by < getdate(nowdate()):
 		frappe.throw(_("Required By cannot be in the past."))
-	if settlement < required_by:
-		frappe.throw(_("Expected Settlement Date cannot be before Required By."))
 	doc.required_by_date = required_by
-	doc.expected_settlement_date = settlement
 
 	advance_use = cstr(doc.get("advance_use") or "My expenses").strip()
 	if advance_use not in ("My expenses", "Team expenses"):

@@ -54,7 +54,6 @@ fun AdvanceRequestScreen(form: JSONObject, projectHint: String, busy: Boolean, s
     var amount by remember(form) { mutableStateOf("") }
     var purpose by remember(form) { mutableStateOf("") }
     var needed by remember(form) { mutableStateOf(LocalDate.now().toString()) }
-    var settle by remember(form) { mutableStateOf(LocalDate.now().plusDays(30).toString()) }
     var note by remember(form) { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     val projects = form.items("projects")
@@ -71,7 +70,6 @@ fun AdvanceRequestScreen(form: JSONObject, projectHint: String, busy: Boolean, s
             OutlinedTextField(amount, { amount = it }, label = { Text("Amount (INR) *") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(purpose, { purpose = it }, label = { Text("Purpose *") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
             DateField("Needed by", needed) { needed = it }
-            DateField("Expected settlement", settle) { settle = it }
             OutlinedTextField(note, { note = it }, label = { Text("Additional note (optional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
         } }
         if (form.optJSONObject("freeze")?.optBoolean("frozen") == true) item { Text("Your advances are currently frozen. Contact your manager before requesting another.") }
@@ -86,7 +84,7 @@ fun AdvanceRequestScreen(form: JSONObject, projectHint: String, busy: Boolean, s
             }
             if (error.isBlank()) submit(JSONObject().put("intended_project", project).put("amount", value)
                 .put("purpose", purpose.trim()).put("required_by_date", needed)
-                .put("expected_settlement_date", settle).put("additional_note", note.trim()))
+                .put("additional_note", note.trim()))
         }, enabled = !busy && projects.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Submit request") } }
     }
 }
@@ -119,6 +117,7 @@ fun ExpenseRequestScreen(
     }
     val projects = form.items("projects")
     val accounts = accountData.items("value")
+    val managerAdvance = eligibleManagerAdvance(form)
     LaunchedEffect(form) {
         if (form.items("projects").isNotEmpty() && project.isNotBlank()) loadAccounts(project)
     }
@@ -138,9 +137,10 @@ fun ExpenseRequestScreen(
             val choices = buildList {
                 add("PERSONAL" to "Paid personally")
                 if (form.items("own_advances").isNotEmpty()) add("OWN_ADVANCE" to "Against my advance")
-                if (form.optJSONObject("manager_advance")?.optBoolean("available") == true) add("MANAGER_ADVANCE" to "Against manager's advance")
+                if (managerAdvance != null) add("MANAGER_ADVANCE" to "Against manager's advance")
             }
             SelectField("Payment source", source, choices) { source = it; advance = "" }
+            if (source == "MANAGER_ADVANCE" && managerAdvance != null) ManagerAdvanceBalance(managerAdvance)
             if (source == "OWN_ADVANCE") SelectField("Paid advance *", advance,
                 form.items("own_advances").map { it.text("name") to "${it.text("name")} · ₹${it.optDouble("residual")}" }) { advance = it }
         } }
@@ -167,6 +167,7 @@ fun ExpenseRequestScreen(
                 source == "OWN_ADVANCE" && advance.isBlank() -> "Choose a paid advance."
                 itemName.isBlank() -> "Enter an item name."
                 value == null || !value.isFinite() || value <= 0 -> "Enter a positive amount."
+                source == "MANAGER_ADVANCE" && value > (managerAdvance?.optDouble("maximum_available") ?: 0.0) -> "The amount exceeds the balance on your manager's advance."
                 receipt == null -> "Attach the receipt."
                 else -> ""
             }
@@ -183,6 +184,14 @@ fun ExpenseRequestScreen(
         }, enabled = !busy && projects.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Submit for receipt review") } }
         item { Text("Have several invoices with different dates? Use the separate multi-invoice claim option so each bill keeps its own accounting date.") }
     }
+}
+
+internal fun eligibleManagerAdvance(form: JSONObject): JSONObject? =
+    form.optJSONObject("manager_advance")?.takeIf { it.optBoolean("enabled") && it.optBoolean("available") }
+
+@Composable
+internal fun ManagerAdvanceBalance(advance: JSONObject) {
+    LabelValue("Available on ${advance.display("manager_name", "your manager")}'s advance", org.sevamrita.mobile.money(advance.optDouble("maximum_available")))
 }
 
 @Composable

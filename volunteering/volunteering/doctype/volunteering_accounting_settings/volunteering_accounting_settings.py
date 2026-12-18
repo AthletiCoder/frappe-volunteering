@@ -69,6 +69,12 @@ def get_limit_rows(settings=None):
 	return []
 
 
+def advance_approval_amount(row):
+	if cint(row.get("use_advance_approval_limit")):
+		return flt(row.get("max_advance_approval_amount"), 2)
+	return flt(row.get("max_approve_amount"))
+
+
 def get_grade_limit_map(settings=None):
 	"""Return grade authority limits used by advances and Expense Claims.
 
@@ -79,6 +85,7 @@ def get_grade_limit_map(settings=None):
 	for grade, max_approve, max_advance in DEFAULT_GRADE_LIMITS:
 		limits[grade] = {
 			"max_approve_amount": flt(max_approve),
+			"max_advance_approval_amount": flt(max_approve),
 			"max_expense_claim_amount": flt(max_approve),
 			"allow_delegated_claim_approval": False,
 			"max_advance_amount": flt(max_advance),
@@ -90,6 +97,7 @@ def get_grade_limit_map(settings=None):
 		expense_limit = row.get("max_expense_claim_amount")
 		limits[row.designation] = {
 			"max_approve_amount": flt(row.max_approve_amount),
+			"max_advance_approval_amount": advance_approval_amount(row),
 			"max_expense_claim_amount": flt(
 				row.max_approve_amount if expense_limit is None else expense_limit
 			),
@@ -100,14 +108,15 @@ def get_grade_limit_map(settings=None):
 	return limits
 
 
-def grade_can_approve(grade, amount, settings=None):
+def grade_can_approve(grade, amount, settings=None, *, employee_advance=False):
 	limits = get_grade_limit_map(settings)
 	if not grade or grade not in limits:
 		return False
 	row = limits[grade]
 	if row.get("unlimited"):
 		return True
-	return flt(amount) <= flt(row.get("max_approve_amount"))
+	limit_field = "max_advance_approval_amount" if employee_advance else "max_approve_amount"
+	return flt(amount) <= row[limit_field]
 
 
 def grade_can_approve_expense_claim(grade, amount, settings=None):

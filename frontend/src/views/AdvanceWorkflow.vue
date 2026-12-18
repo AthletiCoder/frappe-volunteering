@@ -123,13 +123,9 @@
 				>
 					{{ selected.additional_note }}
 				</p>
-				<div class="grid gap-3 sm:grid-cols-3 mt-4 text-sm">
+				<div class="grid gap-3 sm:grid-cols-2 mt-4 text-sm">
 					<Summary label="Requested on" :value="date(selected.posting_date)" />
 					<Summary label="Required by" :value="date(selected.required_by_date)" />
-					<Summary
-						label="Expected settlement"
-						:value="date(selected.expected_settlement_date)"
-					/>
 				</div>
 				<a
 					v-if="selected.supporting_document"
@@ -137,7 +133,7 @@
 					target="_blank"
 					rel="noopener"
 					class="text-sm text-accent underline mt-4 inline-block"
-					>Open private estimate / quotation</a
+					>Open private supporting document</a
 				>
 			</section>
 

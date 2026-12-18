@@ -16,7 +16,9 @@ from pathlib import PurePosixPath
 
 import frappe
 from frappe import _
-from frappe.utils import now_datetime
+from frappe.query_builder.functions import Lower, Trim
+from frappe.utils import cstr, now_datetime
+from pypika import Criterion
 
 from volunteering.volunteering.authority import BOARD_OF_DIRECTORS, get_grade_for_employee
 from volunteering.volunteering.expense_account_classification import (
@@ -101,6 +103,79 @@ def receipt_reviewer_has_conflict(doc, user: str) -> bool:
 	from volunteering.volunteering.approval_routing import get_requester_user
 
 	return user != "Administrator" and user in (get_requester_user(doc), doc.owner)
+
+
+def duplicate_receipt_matches(doc):
+	"""Read-only advisory based on other submitted claims in the same company."""
+	user = frappe.session.user
+	roles = set(frappe.get_roles(user))
+	accounts_manager = user == "Administrator" or "Accounts Manager" in roles
+	awaits_review = doc.workflow_state == PENDING_RECEIPT_REVIEW or (
+		doc.docstatus == 1 and doc.workflow_state == "Approved" and doc.receipt_review_status != REVIEW_STATUS_VERIFIED
+	)
+	if not accounts_manager and not (
+		RECEIPT_REVIEWER_ROLE in roles and awaits_review and not receipt_reviewer_has_conflict(doc, user)
+	):
+		return []
+	if doc.is_new() or (doc.docstatus == 0 and (doc.workflow_state or "Draft") == "Draft"):
+		return []
+
+	claim = frappe.qb.DocType("Expense Claim")
+	base = frappe.qb.from_(claim).where(
+		(claim.company == doc.company) & (claim.name != doc.name)
+		& ((claim.docstatus != 0) | claim.workflow_state.notin(["", "Draft"]))
+	)
+	reasons = {}
+	hashes = {row.content_hash for row in _receipt_files(doc.name) if row.content_hash}
+	if hashes:
+		attachment = frappe.qb.DocType("File")
+		by_file = (
+			base.join(attachment).on(attachment.attached_to_name == claim.name).select(claim.name)
+			.where((attachment.attached_to_doctype == "Expense Claim") & attachment.content_hash.isin(sorted(hashes)))
+			.distinct().run(pluck=True)
+		)
+		for name in by_file:
+			reasons[name] = [_("Identical receipt file")]
+
+	invoice_keys = {
+		(cstr(row.supplier_name).strip().lower(), cstr(row.supplier_invoice_number).strip().lower())
+		for row in doc.expenses
+	}
+	invoice_keys = sorted((supplier, number) for supplier, number in invoice_keys if supplier and number)
+	if invoice_keys:
+		detail = frappe.qb.DocType("Expense Claim Detail")
+		supplier, number = Lower(Trim(detail.supplier_name)), Lower(Trim(detail.supplier_invoice_number))
+		by_invoice = (
+			base.join(detail).on(detail.parent == claim.name).select(claim.name)
+			.where((detail.parenttype == "Expense Claim") & (detail.parentfield == "expenses"))
+			.where(Criterion.any([(supplier == name) & (number == invoice) for name, invoice in invoice_keys]))
+			.distinct().run(pluck=True)
+		)
+		for name in by_invoice:
+			reasons.setdefault(name, []).append(_("Same supplier and invoice number"))
+	if not reasons:
+		return []
+
+	from volunteering.volunteering.expense_claim_portal import _claim_stage
+	from volunteering.volunteering.home_cutover import is_home_project
+
+	rows = frappe.get_all(
+		"Expense Claim", filters={"name": ["in", list(reasons)]},
+		fields=["name", "project", "posting_date", "workflow_state", "approval_status", "status", "is_paid", "docstatus"],
+		order_by="posting_date desc, name desc",
+	)
+	# Receipt reviewers may see match references without gaining access to the
+	# earlier claim or its attachments. Accounts Managers already have that access.
+	return [
+		{
+			"name": row.name,
+			"posting_date": row.posting_date,
+			"stage": _claim_stage(row),
+			"reasons": reasons[row.name],
+			"review_project": row.project if accounts_manager and is_home_project(row.project) else None,
+		}
+		for row in rows
+	]
 
 
 def skips_manager_approval(employee):

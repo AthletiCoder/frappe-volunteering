@@ -1030,6 +1030,8 @@ def seed_employee_paid_advance(employee=None, paid_amount=1500):
 	paid_amount = flt(paid_amount)
 	cleanup_employee_advances(employee)
 	company = frappe.db.get_value("Employee", employee, "company")
+	# Only Home advances block a manager-advance claim on a Home project.
+	project = frappe.db.get_value("Project", {"project_name": E2E_PROJECT_NAME}, "name")
 	doc = frappe.get_doc(
 		{
 			"doctype": "Employee Advance",
@@ -1038,6 +1040,7 @@ def seed_employee_paid_advance(employee=None, paid_amount=1500):
 			"purpose": "E2E employee float fixture",
 			"advance_amount": paid_amount,
 			"posting_date": nowdate(),
+			"intended_project": project,
 		}
 	)
 	doc.flags.ignore_advance_eligibility = True

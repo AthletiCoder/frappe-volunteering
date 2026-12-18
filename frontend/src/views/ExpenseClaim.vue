@@ -156,7 +156,10 @@
 				<h2 class="step-title"><span class="step-num step-num--done" aria-hidden="true">{{ stepNo.paid }}</span>{{ hasMultipleInvoices ? 'How were these paid?' : 'How was this paid?' }}</h2>
 				<p v-if="form.claimant" class="text-sm text-muted">{{ defaults.employee_name }} paid personally and will be reimbursed after approval.</p>
 				<p v-else-if="hasMultipleInvoices" class="mb-3 text-sm text-muted">Use the same payment source for all invoices in this submission.</p>
-				<div v-if="!form.claimant" class="grid sm:grid-cols-3 gap-3">
+				<p v-if="form.reimbursement_source === 'MANAGER_ADVANCE' && !managerAdvance?.enabled" class="mb-3 text-sm text-muted">
+					Your saved submission uses your manager’s advance.
+				</p>
+				<div v-if="!form.claimant" class="grid sm:grid-cols-2 gap-3" :class="{ 'lg:grid-cols-3': managerAdvance?.enabled }">
 					<button
 						v-for="source in sourceChoices"
 						:key="source.value"
@@ -193,14 +196,11 @@
 					{{ money(Math.max(total - selectedAdvance.residual, 0)) }}
 					is due for reimbursement after approval.
 				</p>
-				<p
-					v-if="form.reimbursement_source === 'MANAGER_ADVANCE'"
-					class="form-hint mt-3 mb-0"
-				>
-					The approved amount is settled from
-					{{ defaults.manager_advance.manager_name }}’s advance; it is not reimbursed to
-					your bank account. Maximum currently available:
-					{{ money(defaults.manager_advance.maximum_available) }}.
+				<p v-if="form.reimbursement_source === 'MANAGER_ADVANCE' && managerAdvance?.enabled" class="form-hint mt-3 mb-0">
+					{{ managerAdvance.manager_name || "Your manager" }} has {{ money(managerAdvance.maximum_available) }} available on a single eligible advance. Approved bills are settled from that advance.
+				</p>
+				<p v-if="managerFundingShortfall" class="warning-box mt-3">
+					The claim total exceeds the available balance. Choose a different payment source or review your invoice amounts.
 				</p>
 			</section>
 
@@ -414,10 +414,6 @@
 						<div v-if="projectLabel"><dt>Project</dt><dd>{{ projectLabel }}</dd></div>
 						<div v-if="!isCorrection"><dt>Paid via</dt><dd>{{ sourceLabel }}</dd></div>
 					</dl>
-					<p v-if="managerFundingShortfall" class="warning-box mt-4">
-						The manager’s current advance does not cover this total. Choose another payment
-						source or ask the manager to obtain additional advance funding.
-					</p>
 					<button
 						type="submit"
 						class="btn-primary mt-4 min-h-11 w-full"
@@ -486,7 +482,6 @@ const defaults = ref({
 	expense_date: "",
 	projects: [],
 	own_advances: [],
-	manager_advance: { available: false, manager_name: "", maximum_available: 0 },
 	approver: {},
 });
 const blankExpense = () => ({
@@ -541,7 +536,9 @@ const isInvoiceReady = invoice => Boolean(invoice.invoice_date && invoice.invoic
 const receiptsReady = computed(() => receiptRows.value.filter(item => item.receipt_content || item.receipt_attachment).length);
 const itemsComplete = computed(() => usesInvoiceCards.value ? invoices.value.every(isInvoiceReady) : form.expenses.every(item => generatesInvoice.value ? itemIdentified(item) : completeItem(item) && (item.receipt_content || item.receipt_attachment)));
 const projectLabel = computed(() => isCorrection.value ? correctionDetail.value?.project_name || correctionDetail.value?.project || "" : defaults.value.projects.find((project) => project.value === form.project)?.label || "");
-const sourceLabel = computed(() => sourceChoices.value?.find?.((source) => source.value === form.reimbursement_source)?.label || "Personal funds");
+const sourceLabel = computed(() => form.reimbursement_source === "MANAGER_ADVANCE"
+	? "Manager’s advance"
+	: sourceChoices.value.find((source) => source.value === form.reimbursement_source)?.label || "Personal funds");
 const loading = ref(true);
 const loadingAccounts = ref(false);
 const readingFiles = ref(false);
@@ -623,10 +620,10 @@ const selectedAdvance = computed(() =>
 		? defaults.value.own_advances.find((advance) => advance.name === form.employee_advance)
 		: null,
 );
-const managerFundingShortfall = computed(
-	() =>
-		form.reimbursement_source === "MANAGER_ADVANCE" &&
-		total.value > Number(defaults.value.manager_advance.maximum_available || 0),
+const managerAdvance = computed(() => defaults.value.manager_advance);
+const managerFundingShortfall = computed(() =>
+	form.reimbursement_source === "MANAGER_ADVANCE" && managerAdvance.value?.enabled &&
+	total.value > Number(managerAdvance.value.maximum_available || 0),
 );
 const sourceChoices = computed(() => [
 	{
@@ -643,14 +640,12 @@ const sourceChoices = computed(() => [
 			: "No paid unsettled advance is available",
 		disabled: !defaults.value.own_advances.length,
 	},
-	{
+	...(managerAdvance.value?.enabled ? [{
 		value: "MANAGER_ADVANCE",
 		label: "Against manager’s advance",
-		hint: defaults.value.manager_advance.available
-			? `Available from ${defaults.value.manager_advance.manager_name}`
-			: "No manager advance is available",
-		disabled: !defaults.value.manager_advance.available,
-	},
+		hint: managerAdvance.value.available ? "Use your manager’s paid advance" : "No eligible balance is available",
+		disabled: !managerAdvance.value.available,
+	}] : []),
 ]);
 
 onMounted(loadForm);
@@ -687,12 +682,6 @@ async function loadDefaults() {
 		) {
 			form.reimbursement_source = "OWN_ADVANCE";
 			form.employee_advance = String(route.query.employee_advance);
-		}
-		if (
-			route.query.reimbursement_source === "MANAGER_ADVANCE" &&
-			defaults.value.manager_advance.available
-		) {
-			form.reimbursement_source = "MANAGER_ADVANCE";
 		}
 		const requestedProject = String(route.query.project || "");
 		if (!isCorrection.value && defaults.value.projects.some((project) => project.value === requestedProject)) {

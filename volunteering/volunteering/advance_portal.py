@@ -238,7 +238,9 @@ def save_advance_request(payload, submit_request=0):
 	doc.advance_amount = amount
 	doc.purpose = purpose
 	doc.required_by_date = getdate(data.get("required_by_date") or nowdate())
-	doc.expected_settlement_date = getdate(data.get("expected_settlement_date") or doc.required_by_date)
+	# Older Android builds can still send this field. Preserve stored dates on edits.
+	if data.get("expected_settlement_date"):
+		doc.expected_settlement_date = getdate(data["expected_settlement_date"])
 	doc.advance_use = cstr(data.get("advance_use") or "My expenses").strip()
 	doc.advance_additional_note = note
 	if doc.is_new():
@@ -308,7 +310,7 @@ def _attach_supporting_document(advance_name, filename, encoded):
 	filename = PurePath(cstr(filename)).name
 	encoded = cstr(encoded)
 	if not filename or len(encoded) > 7_000_000:
-		frappe.throw(_("Attach a PDF, PNG or JPEG estimate/quotation no larger than 5 MB."))
+		frappe.throw(_("Attach a PDF, PNG or JPEG supporting document no larger than 5 MB."))
 	try:
 		content = base64.b64decode(encoded, validate=True)
 	except ValueError, binascii.Error:

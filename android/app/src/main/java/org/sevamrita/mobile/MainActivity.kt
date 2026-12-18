@@ -948,7 +948,6 @@ private fun AdvanceScreen(state: PortalState) {
             LabelValue("Still to settle", money(advance.optDouble("residual")))
             LabelValue("Project", advance.display("intended_project"))
             LabelValue("Needed by", advance.display("required_by_date"))
-            LabelValue("Expected settlement", advance.display("expected_settlement_date"))
             if (advance.text("advance_additional_note").isNotBlank()) LabelValue("Note", advance.text("advance_additional_note"))
         } }
     }

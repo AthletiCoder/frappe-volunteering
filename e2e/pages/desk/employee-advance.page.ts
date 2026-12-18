@@ -114,7 +114,6 @@ export class EmployeeAdvanceFormPage extends DeskForm {
             );
           await frm.set_value("intended_project", defaults.projects[0].value);
           await frm.set_value("required_by_date", defaults.today);
-          await frm.set_value("expected_settlement_date", defaults.today);
           await frm.set_value("advance_use", "My expenses");
         }
         await frm.set_value("purpose", text);

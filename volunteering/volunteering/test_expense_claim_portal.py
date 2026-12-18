@@ -23,6 +23,7 @@ from volunteering.volunteering.accounting_test_utils import (
 	get_or_create_user,
 	mute_accounting_test_emails,
 	save_test_project,
+	set_employee_grade,
 )
 from volunteering.volunteering.expense_claim_portal import (
 	_attach_own_advance,
@@ -147,6 +148,24 @@ class IntegrationTestExpenseClaimPortal(IntegrationTestCase):
 			self.assertNotIn("approved_amount", account)
 			self.assertNotIn("balance", account)
 
+	@patch("volunteering.volunteering.expense_claim_portal.get_manager_float_context")
+	@patch("volunteering.volunteering.expense_claim_portal.get_accounting_settings")
+	def test_manager_advance_payment_source_is_opt_in(self, settings, context):
+		frappe.set_user(self.user)
+		settings.return_value = {}
+		self.assertFalse(get_expense_claim_form()["manager_advance"]["enabled"])
+		context.assert_not_called()
+
+		settings.return_value = {"show_manager_advance_payment_source": 1}
+		context.return_value = {"can_request": True, "fundable_advances": [{"residual": 1800}, {"residual": 700}]}
+		advance = get_expense_claim_form()["manager_advance"]
+		self.assertTrue(advance["enabled"])
+		self.assertTrue(advance["available"])
+		self.assertEqual(advance["maximum_available"], 1800)
+
+		context.return_value["can_request"] = False
+		self.assertFalse(get_expense_claim_form()["manager_advance"]["available"])
+
 	def test_submission_creates_private_item_receipt_and_enters_review(self):
 		frappe.set_user(self.user)
 		result = submit_expense_claim(self._payload())
@@ -229,6 +248,63 @@ class IntegrationTestExpenseClaimPortal(IntegrationTestCase):
 		self.assertFalse(detail["approval_recorded"])
 		self.assertEqual(detail["expenses"][0]["invoice_number"], "PORTAL-001")
 		self.assertTrue(detail["expenses"][0]["receipt_attachment"].startswith("/private/files/"))
+
+	def test_possible_duplicate_receipts_follow_the_claim_through_verification(self):
+		from pypdf import PdfWriter
+
+		reviewer = get_or_create_user("duplicate-receipt-reviewer@example.com", ["Expense Receipt Reviewer"])
+		accounts_manager = get_or_create_user("duplicate-receipt-accounts@example.com", ["Accounts Manager"])
+		original_grade = frappe.db.get_value("Employee", self.employee, "grade")
+		set_employee_grade(self.employee, "Board of Directors")
+		tag = frappe.generate_hash(length=10)
+
+		def receipt(marker):
+			writer = PdfWriter()
+			writer.add_blank_page(width=72, height=72)
+			writer.add_metadata({"/Title": f"Duplicate receipt test {tag} {marker}"})
+			buffer = BytesIO()
+			writer.write(buffer)
+			return base64.b64encode(buffer.getvalue()).decode()
+
+		def submit(supplier, number, content, filename):
+			payload = self._payload()
+			payload["expenses"][0].update(
+				supplier_name=supplier, invoice_number=number, receipt_filename=filename, receipt_content=content,
+			)
+			result = submit_expense_claim(payload, request_key=frappe.generate_hash(length=24))
+			self.assertEqual(result["workflow_state"], "Pending Receipt Review")
+			return result["name"]
+
+		try:
+			frappe.set_user(self.user)
+			first_pdf, second_pdf = receipt("first"), receipt("second")
+			by_file = submit("Different supplier", "OTHER-1", first_pdf, "original.pdf")
+			by_invoice = submit(f"Supplier {tag}", "INV-123", second_pdf, "other-scan.pdf")
+			submit("Different supplier", "INV-123", second_pdf, "unrelated.pdf")
+			current = submit(f"SUPPLIER {tag.upper()}", "inv-123", first_pdf, "renamed.pdf")
+			self.assertNotIn("duplicate_receipts", get_my_expense_claim(current))
+
+			frappe.set_user(reviewer)
+			matches = get_expense_claim_work_item(current)["duplicate_receipts"]
+			self.assertEqual({row["name"]: row["reasons"] for row in matches}, {
+				by_file: ["Identical receipt file"], by_invoice: ["Same supplier and invoice number"],
+			})
+			self.assertTrue(all(row["review_project"] is None for row in matches))
+			review_receipts(current, "verify", "Checked the two matching claims.")
+
+			frappe.set_user(accounts_manager)
+			work_item = get_expense_claim_work_item(current)
+			self.assertTrue(work_item["access"]["classification"])
+			self.assertEqual(work_item["receipt_review_status"], "Verified")
+			self.assertEqual(work_item["receipt_review_notes"], "Checked the two matching claims.")
+			self.assertEqual({row["name"] for row in work_item["duplicate_receipts"]}, {by_file, by_invoice})
+			self.assertTrue(all(row["review_project"] == self.project for row in work_item["duplicate_receipts"]))
+			doc = frappe.get_doc("Expense Claim", current)
+			doc.onload()
+			self.assertEqual(doc.get_onload("duplicate_receipts"), work_item["duplicate_receipts"])
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.set_value("Employee", self.employee, "grade", original_grade)
 
 	def test_large_claim_submits_despite_saved_legacy_caps(self):
 		settings = "Volunteering Accounting Settings"
@@ -690,6 +766,40 @@ class IntegrationTestExpenseClaimPortal(IntegrationTestCase):
 		)
 		with self.assertRaises(frappe.PermissionError):
 			get_expense_claim_work_item(name)
+
+	def test_claim_history_filters_by_invoice_date_and_project(self):
+		base_project = frappe.get_doc("Project", self.project)
+		other_project = frappe.get_doc({
+			"doctype": "Project",
+			"project_name": f"Claim history project {frappe.generate_hash(length=8)}",
+			"company": self.company,
+			"cost_center": base_project.cost_center,
+			"project_purpose": "Separate project for the claim history filter regression",
+			"project_setup_version": 1,
+			"project_owner": self.user,
+			"project_participants": [{"user": self.user, "access_level": "Basic"}],
+			"operational_status": "Active",
+		})
+		save_test_project(other_project)
+		names = []
+		for project, day in ((self.project, "2026-04-02"), (self.project, "2026-05-15"), (other_project.name, "2026-05-15")):
+			claim = frappe.get_doc({
+				"doctype": "Expense Claim", "name": frappe.generate_hash(length=12), "employee": self.employee,
+				"company": self.company, "project": project, "posting_date": day, "workflow_state": "Draft",
+			})
+			claim.db_insert()
+			names.append(claim.name)
+
+		frappe.set_user(self.user)
+		self.assertEqual({row["name"] for row in get_my_expense_claims(to_date="2026-04-02")["claims"]}, {names[0]})
+		self.assertEqual({row["name"] for row in get_my_expense_claims(from_date="2026-05-15")["claims"]}, set(names[1:]))
+		filtered = get_my_expense_claims(project=self.project, from_date="2026-05-15", to_date="2026-05-15")
+		self.assertEqual([row["name"] for row in filtered["claims"]], [names[1]])
+		self.assertEqual(filtered["counts"]["All"], 1)
+		self.assertEqual({option["value"] for option in filtered["projects"]}, {self.project, other_project.name})
+		self.assertEqual(get_my_expense_claims(project="unknown-project")["claims"], [])
+		with self.assertRaises(frappe.ValidationError):
+			get_my_expense_claims(from_date="2026-05-15", to_date="2026-04-02")
 
 	def test_each_expense_requires_its_own_receipt(self):
 		frappe.set_user(self.user)

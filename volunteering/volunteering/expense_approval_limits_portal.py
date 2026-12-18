@@ -1,4 +1,4 @@
-"""Home UI service for Expense Claim approval limits."""
+"""Home UI service for Expense Claim and employee advance approval limits."""
 
 from __future__ import annotations
 
@@ -10,6 +10,9 @@ from frappe import _
 from frappe.utils import cstr, flt
 
 from volunteering.volunteering.authority import BOARD_OF_DIRECTORS
+from volunteering.volunteering.doctype.volunteering_accounting_settings.volunteering_accounting_settings import (
+	advance_approval_amount,
+)
 from volunteering.volunteering.supporting_documents import parse_proof_documents
 
 LIMITS_DOCTYPE = "Approval and Advance Limits"
@@ -25,7 +28,7 @@ def can_manage_expense_approval_limits(user=None):
 def _require_limits_manager():
 	if not can_manage_expense_approval_limits():
 		frappe.throw(
-			_("Only HR Managers, Accounts Managers and Administrator may configure Expense Claim approval limits."),
+			_("Only HR Managers, Accounts Managers and Administrator may configure these approval limits."),
 			frappe.PermissionError,
 		)
 
@@ -66,7 +69,7 @@ def _payload(doc):
 			{
 				"grade": row.designation,
 				"expense_claim_limit": flt(row.max_expense_claim_amount, 2),
-				"advance_approval_limit": flt(row.max_approve_amount, 2),
+				"advance_approval_limit": flt(advance_approval_amount(row), 2),
 				"allow_delegated_claim_approval": bool(row.get("allow_delegated_claim_approval")),
 				"unlimited": row.designation == BOARD_OF_DIRECTORS,
 			}
@@ -83,7 +86,7 @@ def get_expense_approval_limits():
 
 
 @frappe.whitelist(methods=["POST"])
-def save_expense_approval_limits(rows, attachments=None, expected_modified=None):
+def save_expense_approval_limits(rows, attachments=None, expected_modified=None, advance_limits=None):
 	_require_limits_manager()
 	if isinstance(rows, str):
 		try:
@@ -92,12 +95,21 @@ def save_expense_approval_limits(rows, attachments=None, expected_modified=None)
 			frappe.throw(_("The Expense Claim limits are invalid."))
 	if not isinstance(rows, list):
 		frappe.throw(_("The Expense Claim limits are invalid."))
+	if isinstance(advance_limits, str):
+		try:
+			advance_limits = json.loads(advance_limits)
+		except ValueError:
+			frappe.throw(_("The advance approval limits are invalid."))
+	if advance_limits is None:
+		advance_limits = {}
 	documents = parse_proof_documents(frappe.parse_json(attachments))
 
 	doc = frappe.get_doc(LIMITS_DOCTYPE, LIMITS_DOCTYPE, for_update=True)
 	if expected_modified is not None and cstr(expected_modified) != cstr(doc.modified):
 		frappe.throw(_("The approval limits changed while you were editing. Reload the page before saving."))
 	by_grade = {row.designation: row for row in doc.get("designation_limits") or []}
+	if not isinstance(advance_limits, dict) or set(advance_limits) - (by_grade.keys() - {BOARD_OF_DIRECTORS}):
+		frappe.throw(_("Choose a configured grade with a finite advance approval limit."))
 	seen = set()
 	changes = []
 	for item in rows:
@@ -118,11 +130,18 @@ def save_expense_approval_limits(rows, attachments=None, expected_modified=None)
 				change["delegated_approval"] = {"previous": was_allowed, "new": allow}
 				row.allow_delegated_claim_approval = int(allow)
 		if grade != BOARD_OF_DIRECTORS:
-			amount = _limit_amount(item.get("expense_claim_limit"), grade)
+			amount = _limit_amount(item.get("expense_claim_limit"), _("Expense Claim limit"), grade)
 			previous = flt(row.max_expense_claim_amount, 2)
 			if amount != previous:
 				change.update(previous=previous, new=amount)
 				row.max_expense_claim_amount = amount
+		if grade in advance_limits:
+			amount = _limit_amount(advance_limits[grade], _("advance approval limit"), grade)
+			previous = flt(advance_approval_amount(row), 2)
+			if amount != previous:
+				change["advance_approval"] = {"previous": previous, "new": amount}
+				row.use_advance_approval_limit = 1
+				row.max_advance_approval_amount = amount
 		if len(change) > 1:
 			changes.append(change)
 
@@ -153,8 +172,8 @@ def save_expense_approval_limits(rows, attachments=None, expected_modified=None)
 	return _payload(doc)
 
 
-def _limit_amount(raw, grade):
-	message = _("Enter a valid non-negative Expense Claim limit for {0}, with up to two decimal places.").format(grade)
+def _limit_amount(raw, label, grade):
+	message = _("Enter a valid non-negative {0} for {1}, with up to two decimal places.").format(label, grade)
 	try:
 		amount = Decimal(str(raw))
 	except InvalidOperation:

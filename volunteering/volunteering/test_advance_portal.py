@@ -34,12 +34,18 @@ from volunteering.volunteering.approval_routing import (
 	escalate_document,
 	get_approver_action_flags,
 	get_live_workflow_transitions,
+	user_can_approve_amount,
 )
 from volunteering.volunteering.employee_advance_controls import get_grade_advance_limit_for_employee
 from volunteering.volunteering.home_service import _accounts_queues, get_home_payload
 from volunteering.volunteering.employee_bank_accounts import (
 	review_bank_account_request,
 	submit_bank_account_request,
+)
+from volunteering.volunteering.expense_approval_limits_portal import (
+	LIMITS_DOCTYPE,
+	get_expense_approval_limits,
+	save_expense_approval_limits,
 )
 from volunteering.volunteering.team_portal import get_team_dashboard
 from volunteering.volunteering.test_employee_bank_accounts import details as bank_request_details
@@ -121,7 +127,6 @@ class IntegrationTestAdvanceHome(IntegrationTestCase):
 			"amount": 500,
 			"purpose": "Local project materials",
 			"required_by_date": add_days(nowdate(), 2),
-			"expected_settlement_date": add_days(nowdate(), 14),
 			"advance_use": "My expenses",
 			"additional_note": "Home portal test",
 			"support_filename": "",
@@ -164,8 +169,22 @@ class IntegrationTestAdvanceHome(IntegrationTestCase):
 		self.assertEqual(doc.employee, self.employee)
 		self.assertEqual(doc.intended_project, self.project)
 		self.assertEqual(doc.advance_use, "My expenses")
+		self.assertFalse(doc.expected_settlement_date)
+		self.assertTrue(doc.meta.get_field("expected_settlement_date").hidden)
 		self.assertFalse(doc.project)
 		self.assertEqual(doc.docstatus, 0)
+
+	@patch("volunteering.volunteering.employee_bank_accounts.get_approved_bank_details")
+	def test_legacy_draft_keeps_its_settlement_date_when_submitted_without_it(self, bank):
+		bank.return_value = self.bank()
+		frappe.set_user(self.employee_user)
+		settlement = add_days(nowdate(), 14)
+		name = save_advance_request({**self.payload(), "expected_settlement_date": settlement})["name"]
+		result = save_advance_request(
+			{**self.payload(), "name": name, "required_by_date": add_days(nowdate(), 15)}, 1
+		)
+		self.assertEqual(result["workflow_state"], "Pending Approval")
+		self.assertEqual(str(frappe.db.get_value("Employee Advance", name, "expected_settlement_date")), settlement)
 
 	@patch("volunteering.volunteering.employee_bank_accounts.get_approved_bank_details")
 	def test_legacy_advance_is_desk_only_for_employee_and_reviewer(self, bank):
@@ -582,6 +601,34 @@ class IntegrationTestAdvanceHome(IntegrationTestCase):
 		self.assertIsNone(get_grade_advance_limit_for_employee(self.employee)["limit"])
 
 	@patch("volunteering.volunteering.employee_bank_accounts.get_approved_bank_details")
+	def test_home_grade_limit_applies_to_pending_advances_and_preserves_purchase_authority(self, bank):
+		bank.return_value = self.bank()
+		frappe.db.savepoint("advance_limit_override")
+		try:
+			frappe.set_user(self.employee_user)
+			save_advance_request({**self.payload(), "amount": 1000}, 1)
+			request = save_advance_request({**self.payload(), "amount": 1500}, 1)
+			frappe.set_user(self.manager_user)
+			flags = get_approver_action_flags("Employee Advance", request["name"])
+			self.assertEqual(flags["approval_exposure"], 2500)
+			self.assertFalse(flags["can_approve"])
+			with self.assertRaises(frappe.ValidationError):
+				decide_advance(request["name"], "approve")
+
+			frappe.set_user(self.accounts_manager_user)
+			limits = get_expense_approval_limits()
+			save_expense_approval_limits(
+				limits["rows"], expected_modified=limits["modified"], advance_limits={"Manager": 2500},
+			)
+			frappe.set_user(self.manager_user)
+			self.assertFalse(user_can_approve_amount(self.manager_user, 2500, "Purchase Order"))
+			self.assertTrue(get_approver_action_flags("Employee Advance", request["name"])["can_approve"])
+			self.assertEqual(decide_advance(request["name"], "approve")["action"], "approved")
+		finally:
+			frappe.db.rollback(save_point="advance_limit_override")
+			frappe.clear_cache(doctype=LIMITS_DOCTYPE)
+
+	@patch("volunteering.volunteering.employee_bank_accounts.get_approved_bank_details")
 	def test_amount_authority_boundaries_visit_every_approver_in_order(self, bank):
 		bank.return_value = self.bank()
 		cases = (
@@ -738,7 +785,6 @@ class IntegrationTestAdvanceHome(IntegrationTestCase):
 		for overrides in (
 			{"intended_project": ""},
 			{"required_by_date": add_days(nowdate(), -1)},
-			{"expected_settlement_date": nowdate()},
 			{"amount": -100},
 			{"amount": "nan"},
 			{"employee": self.other},

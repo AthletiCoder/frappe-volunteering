@@ -190,23 +190,23 @@ test.describe('Manager float reimbursement @accounts @ui', () => {
 	test.describe('as employee', () => {
 		test.use({ storageState: personaStorage('employee') });
 
-		test('AC-MFL-004 @regression: Advance Portal shows manager float panel and out-of-pocket link', async ({
+		test('AC-MFL-004 @regression: New claims only offer personal funds and the employee’s own advances', async ({
 			page,
 			request,
 		}) => {
 			const cast = await getCast(request, 'employee');
-			// Panel is hidden when the employee has their own unsettled advance
-			// (serial suite may leave fixtures from AC-MFL-006).
 			await cleanupEmployeeAdvances(request, cast.employee.employee!);
 			await setupManagerPaidAdvance(request, 5000);
 
 			const advances = new AdvancesPage(page);
 			await advances.goto();
 			await advances.expectLoaded();
-			await expect(advances.managerFloatPanelHeading()).toBeVisible();
-			await expect(advances.outOfPocketClaimLink()).toBeVisible();
-			await expect(advances.managerFloatClaimLink()).toBeVisible();
-			await expect(page.getByText(/Available/i).first()).toBeVisible();
+			await expect(advances.managerFloatPanelHeading()).toHaveCount(0);
+			await expect(advances.managerFloatClaimLink()).toHaveCount(0);
+			await page.goto('/volunteering/expense-claim?reimbursement_source=MANAGER_ADVANCE');
+			await expect(page.getByRole('button', { name: /Paid personally/ })).toHaveAttribute('aria-pressed', 'true');
+			await expect(page.getByRole('button', { name: /Against my advance/ })).toBeVisible();
+			await expect(page.getByRole('button', { name: /Against manager/ })).toHaveCount(0);
 		});
 	});
 
