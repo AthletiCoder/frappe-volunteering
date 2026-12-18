@@ -68,3 +68,6 @@ blob-report/
 # Local artifacts, test reports and development scripts
 /output/
 /tmp/
+
+# Private working records and supporting documents
+/private-employee-records/
