@@ -316,6 +316,11 @@ def _hr_management_actions(roles, show_employees=True):
 		})
 	if show_employees and is_policy_manager(): actions.append({"id": "hr_policy", "label": _("HR policy and leave balances"), "hint": _("Publish dated rules and authorise reasoned adjustments."), "route": "/volunteering/time-leave?view=policy"})
 	if "HR Manager" in roles:
+		actions.append({
+			"id": "employee_bank_details", "label": _("Employee bank details"),
+			"hint": _("Enter an employee's reimbursement bank details with proof. They take effect at once."),
+			"route": "/volunteering/bank-account?enter=1",
+		})
 		actions.append(_expense_claim_limits_action())
 	return actions
 
@@ -446,8 +451,8 @@ def _accounts_actions(user):
 		},
 		{
 			"id": "bank_account",
-			"label": _("Review reimbursement bank accounts"),
-			"hint": _("Approve, return or reject employee bank details and private bank proof."),
+			"label": _("Employee bank accounts"),
+			"hint": _("See every employee's bank details and approve, return or reject new ones."),
 			"route": "/volunteering/bank-account?queue=1",
 		},
 		{

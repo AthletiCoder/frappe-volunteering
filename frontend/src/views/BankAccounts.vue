@@ -2,7 +2,7 @@
 	<div class="mx-auto max-w-6xl space-y-5">
 		<PageHeader
 			title="Reimbursement bank account"
-			subtitle="Submit your payment destination. It becomes usable only after Accounts Manager approval."
+			:subtitle="subtitle"
 			eyebrow="Expenses"
 		>
 			<template #actions>
@@ -108,8 +108,9 @@
 							<li v-for="request in workspace.requests" :key="request.name" class="py-3 text-sm first:pt-0 last:pb-0">
 								<div class="flex flex-wrap items-start justify-between gap-2"><strong class="min-w-0 break-words">{{ request.bank_name }} · {{ request.account_number_masked }}</strong><span class="status-pill" :class="statusTone(request.request_status)">{{ request.request_status }}</span></div>
 								<p class="mt-1 text-xs text-muted">{{ request.name }} · submitted {{ formatDate(request.creation) }}</p>
-								<p v-if="request.review_comments" class="mt-1 text-xs text-ink-2">Accounts Manager: {{ request.review_comments }}</p>
-								<a v-if="request.proof_url" :href="request.proof_url" target="_blank" rel="noopener" class="mt-1.5 inline-flex text-xs font-semibold text-navy-600 hover:text-navy-900">View private bank proof</a>
+								<p v-if="request.entered_by_hr" class="mt-1 text-xs text-ink-2">Entered by HR{{ request.entry_reason ? `: ${request.entry_reason}` : "" }}</p>
+								<p v-else-if="request.review_comments" class="mt-1 text-xs text-ink-2">Accounts Manager: {{ request.review_comments }}</p>
+								<a v-if="request.proof_url && !request.entered_by_hr" :href="request.proof_url" target="_blank" rel="noopener" class="mt-1.5 inline-flex text-xs font-semibold text-navy-600 hover:text-navy-900">View private bank proof</a>
 							</li>
 						</ul>
 					</section>
@@ -120,7 +121,49 @@
 				<ul class="divide-y divide-line"><li v-for="request in workspace.requests" :key="request.name" class="py-3 text-sm"><strong>{{ request.bank_name }} · {{ request.account_number_masked }}</strong> <span class="status-pill">{{ request.request_status }}</span></li></ul>
 			</section>
 
-			<section v-if="workspace.can_review" class="form-card">
+
+			<section v-if="workspace.can_enter_for_others" id="enter" class="kit-panel min-w-0 overflow-hidden scroll-mt-24">
+				<div class="border-b border-line px-5 py-4 sm:px-6">
+					<h2 class="text-lg font-semibold text-ink">Enter bank details for an employee</h2>
+					<p class="mt-1 text-sm text-muted">For current or former employees. The details replace the employee’s current account at once, without Accounts approval.</p>
+				</div>
+				<form class="grid gap-4 px-5 py-5 sm:px-6" @submit.prevent="enterForEmployee">
+					<div class="grid gap-4 lg:grid-cols-2">
+						<SearchSelect v-model="hrForm.employee" :options="hrPeople" label="Employee *" placeholder="Search by name or employee ID"
+							empty-text="No employees match your search." selection-error="Choose an employee from the suggestions."
+							:disabled="hrSaving" required />
+						<div class="min-w-0 rounded-xl bg-soft p-3 text-sm" aria-live="polite">
+							<p class="text-xs text-muted">Current account</p>
+							<p v-if="!hrSelected" class="mt-0.5 text-muted">Choose an employee.</p>
+							<p v-else-if="hrSelected.current" class="mt-0.5 font-medium text-ink">{{ hrSelected.current.bank_name }} · {{ hrSelected.current.account_number_masked }} · {{ hrSelected.current.ifsc }}</p>
+							<p v-else class="mt-0.5 font-medium text-ink">No bank details yet</p>
+						</div>
+					</div>
+					<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+						<label class="field-label">Account-holder name *<input v-model.trim="hrForm.account_holder_name" required maxlength="160" class="field-input" /></label>
+						<label class="field-label">Bank name *<input v-model.trim="hrForm.bank_name" required maxlength="100" class="field-input" /></label>
+						<label class="field-label">Branch<input v-model.trim="hrForm.branch" maxlength="140" class="field-input" /></label>
+						<label class="field-label">IFSC *<input v-model.trim="hrForm.ifsc" required minlength="11" maxlength="11" class="field-input font-mono uppercase tracking-wider" autocapitalize="characters" spellcheck="false" /></label>
+						<label class="field-label">Account number *<input v-model="hrForm.account_number" required maxlength="30" autocomplete="off" inputmode="numeric" class="field-input font-mono tracking-wider" /></label>
+						<label class="field-label">Re-enter account number *<input v-model="hrForm.account_number_confirmation" required maxlength="30" autocomplete="off" inputmode="numeric" class="field-input font-mono tracking-wider" /></label>
+						<label class="field-label">Account type *<select v-model="hrForm.account_type" required class="field-input"><option v-for="type in accountTypes" :key="type" :value="type">{{ type }}</option></select></label>
+						<label class="field-label">SWIFT, if applicable<input v-model.trim="hrForm.swift" maxlength="11" class="field-input font-mono uppercase tracking-wider" /></label>
+						<div class="min-w-0"><label class="field-label">Cancelled cheque or bank proof *<input ref="hrProofInput" type="file" required :disabled="hrReadingProof || hrSaving" accept=".pdf,.png,.jpg,.jpeg" class="mt-1.5" @change="chooseHrProof" /></label>
+							<span v-if="hrReadingProof" class="field-help">Reading the file…</span>
+							<span v-else-if="hrForm.proof_filename" class="field-ok"><Icon name="check" size="sm" />{{ hrForm.proof_filename }} is ready</span>
+							<span v-else class="field-help">PDF, PNG or JPEG, maximum 5 MB. Visible only to you and Accounts Managers.</span>
+						</div>
+					</div>
+					<label class="field-label">Reason *<textarea v-model.trim="hrForm.reason" required rows="2" maxlength="500" class="field-input" placeholder="For example: employee has left and final dues are pending"></textarea></label>
+					<label class="confirm-row"><input v-model="hrForm.ownership_confirmed" type="checkbox" required class="mt-0.5" /><span>I have checked the proof shows this employee’s account details.</span></label>
+					<div class="flex flex-wrap items-center justify-end gap-3">
+						<p v-if="hrSuccess" class="message-success mr-auto" role="status">{{ hrSuccess }}</p>
+						<button type="submit" class="btn-primary min-h-11" :disabled="hrSaving || hrReadingProof">{{ hrSaving ? "Saving…" : "Save and use these details" }}</button>
+					</div>
+				</form>
+			</section>
+
+			<section v-if="workspace.can_review" id="queue" class="form-card scroll-mt-24">
 				<div class="flex flex-wrap items-center justify-between gap-2 mb-3">
 					<div>
 						<h2 class="form-title mb-0">Accounts Manager review queue</h2>
@@ -226,15 +269,67 @@
 					</article>
 				</div>
 			</section>
+
+			<section v-if="workspace.can_view_all" id="all" class="form-card scroll-mt-24">
+				<div class="mb-3 flex flex-wrap items-end justify-between gap-3">
+					<div>
+						<h2 class="form-title mb-0">All employees’ bank details</h2>
+						<p class="form-hint mb-0">Current and former employees, with full account numbers and every earlier request.</p>
+					</div>
+					<label class="field-label w-full sm:w-72">Search<input v-model.trim="allSearch" type="search" class="field-input" placeholder="Name, employee ID, bank or IFSC" /></label>
+				</div>
+				<p v-if="allError" class="message-error" role="alert">{{ allError }}</p>
+				<p v-else-if="allLoading" class="text-sm text-muted">Loading everyone’s bank details…</p>
+				<template v-else>
+					<p class="mb-2 text-xs text-muted">{{ withDetails }} of {{ allEmployees.length }} employees have bank details.</p>
+					<ul class="divide-y divide-line">
+						<li v-for="person in filteredAll" :key="person.employee" class="py-3 text-sm">
+							<div class="flex flex-wrap items-start justify-between gap-2">
+								<div class="min-w-0">
+									<strong>{{ person.employee_name }}</strong>
+									<span class="ml-1 text-xs text-muted">{{ person.employee }}<template v-if="person.status !== 'Active'"> · {{ person.status }}</template></span>
+								</div>
+								<span v-if="person.pending" class="status-pill bg-warn-soft text-warn">Change awaiting approval</span>
+							</div>
+							<div v-if="person.current" class="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-2 lg:grid-cols-4">
+								<div><span class="field-caption">Account number</span><strong class="break-all font-mono">{{ person.current.account_number }}</strong></div>
+								<div><span class="field-caption">IFSC · type</span><strong>{{ person.current.ifsc }} · {{ person.current.account_type }}</strong></div>
+								<div class="min-w-0"><span class="field-caption">Bank and holder</span><strong class="break-words">{{ person.current.bank_name }}<template v-if="person.current.branch"> · {{ person.current.branch }}</template></strong><span class="block break-words text-xs text-muted">{{ person.current.account_holder_name }}</span></div>
+								<div><span class="field-caption">{{ person.current.entered_by_hr ? "Entered by HR" : "Approved" }}</span><strong>{{ formatDate(person.current.reviewed_on) }}</strong><span class="block text-xs text-muted break-all">{{ person.current.reviewed_by }}</span></div>
+							</div>
+							<p v-else class="mt-1 text-muted">No bank details.</p>
+							<p v-if="person.current && !person.current.in_use" class="mt-1 text-xs font-semibold text-bad">The linked ERPNext bank account no longer matches. Bank payments to this employee are blocked.</p>
+							<p v-if="person.current?.entry_reason" class="mt-1 text-xs text-ink-2">HR reason: {{ person.current.entry_reason }}</p>
+							<div class="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+								<a v-if="person.current?.proof_url" :href="person.current.proof_url" target="_blank" rel="noopener" class="font-semibold text-navy-600 hover:text-navy-900">View bank proof</a>
+								<details v-if="person.history.length" class="w-full">
+									<summary class="cursor-pointer font-semibold text-navy-600 hover:text-navy-900">Earlier and other requests ({{ person.history.length }})</summary>
+									<ul class="mt-2 space-y-1.5">
+										<li v-for="row in person.history" :key="row.name" class="flex flex-wrap gap-x-3 gap-y-0.5">
+											<span class="status-pill" :class="statusTone(row.request_status)">{{ row.request_status }}</span>
+											<span class="font-mono break-all">{{ row.account_number }}</span>
+											<span>{{ row.bank_name }} · {{ row.ifsc }}</span>
+											<span class="text-muted">{{ row.entered_by_hr ? "entered by HR" : "submitted" }} {{ formatDate(row.creation) }}</span>
+											<a v-if="row.proof_url" :href="row.proof_url" target="_blank" rel="noopener" class="font-semibold text-navy-600 hover:text-navy-900">Proof</a>
+										</li>
+									</ul>
+								</details>
+							</div>
+						</li>
+					</ul>
+					<p v-if="!filteredAll.length" class="text-sm text-muted">No employees match your search.</p>
+				</template>
+			</section>
 		</template>
 	</div>
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from "vue";
-import { RouterLink } from "vue-router";
+import { computed, nextTick, onMounted, reactive, ref } from "vue";
+import { RouterLink, useRoute } from "vue-router";
 import PageHeader from "../components/PageHeader.vue";
 import Icon from "../components/Icon.vue";
+import SearchSelect from "../components/SearchSelect.vue";
 import { call } from "../lib/frappe";
 
 const API = "volunteering.volunteering.employee_bank_accounts.";
@@ -250,6 +345,47 @@ const workspace = ref({
 	pending_requests: [],
 });
 const comments = reactive({});
+const route = useRoute();
+const subtitle = computed(() => {
+	if (workspace.value.can_submit) return "Submit your payment destination. It becomes usable only after Accounts Manager approval.";
+	if (workspace.value.can_view_all) return "Review new bank details and see every employee’s account.";
+	return "Enter verified bank details for employees.";
+});
+
+const hrForm = reactive(blankHrForm());
+const hrProofInput = ref(null);
+const hrReadingProof = ref(false);
+const hrSaving = ref(false);
+const hrSuccess = ref("");
+const hrEmployees = ref([]);
+const hrPeople = computed(() => hrEmployees.value.map((person) => ({
+	value: person.employee,
+	label: person.employee_name,
+	description: [person.employee, person.status !== "Active" ? person.status : "", person.current ? `${person.current.bank_name} ${person.current.account_number_masked}` : "No bank details"].filter(Boolean).join(" · "),
+})));
+const hrSelected = computed(() => hrEmployees.value.find((person) => person.employee === hrForm.employee) || null);
+
+const allEmployees = ref([]);
+const allLoading = ref(false);
+const allError = ref("");
+const allSearch = ref("");
+const withDetails = computed(() => allEmployees.value.filter((person) => person.current).length);
+const filteredAll = computed(() => {
+	const words = allSearch.value.toLowerCase().split(/\s+/).filter(Boolean);
+	if (!words.length) return allEmployees.value;
+	return allEmployees.value.filter((person) => {
+		const text = [person.employee_name, person.employee, person.status, person.current?.bank_name, person.current?.ifsc, person.current?.account_number, person.current?.account_holder_name].join(" ").toLowerCase();
+		return words.every((word) => text.includes(word));
+	});
+});
+
+function blankHrForm() {
+	return {
+		employee: "", reason: "", account_holder_name: "", bank_name: "", branch: "", account_type: "Savings",
+		account_number: "", account_number_confirmation: "", ifsc: "", swift: "",
+		proof_filename: "", proof_content: "", ownership_confirmed: false,
+	};
+}
 const proofInput = ref(null);
 const readingProof = ref(false);
 const form = reactive({
@@ -285,6 +421,10 @@ async function load() {
 	error.value = "";
 	try {
 		workspace.value = await call(API + "get_bank_account_workspace");
+		await Promise.all([
+			workspace.value.can_enter_for_others ? loadHrEmployees() : null,
+			workspace.value.can_view_all ? loadAll() : null,
+		]);
 	} catch (e) {
 		error.value = e.message || String(e);
 	} finally {
@@ -314,8 +454,49 @@ async function submitRequest() {
 	}
 }
 
-async function chooseProof(event) {
-	form.proof_filename = form.proof_content = "";
+async function loadHrEmployees() {
+	hrEmployees.value = (await call(API + "get_bank_entry_employees")).employees;
+}
+
+async function loadAll() {
+	allLoading.value = true;
+	allError.value = "";
+	try {
+		allEmployees.value = (await call(API + "get_all_employee_bank_details")).employees;
+	} catch (e) {
+		allError.value = e.message || String(e);
+	} finally {
+		allLoading.value = false;
+	}
+}
+
+async function enterForEmployee() {
+	hrSaving.value = true;
+	error.value = "";
+	hrSuccess.value = "";
+	try {
+		if (!hrSelected.value) throw new Error("Choose an employee from the suggestions.");
+		if (hrReadingProof.value || !hrForm.proof_content)
+			throw new Error("Choose a bank proof and wait for it to finish loading.");
+		const { employee, reason, ...details } = hrForm;
+		const saved = await call(API + "enter_bank_details_for_employee", { employee, reason, details });
+		hrSuccess.value = `Saved. ${saved.employee_name || saved.employee} will now be paid to ${saved.bank_name} ${saved.account_number_masked}.`;
+		Object.assign(hrForm, blankHrForm());
+		if (hrProofInput.value) hrProofInput.value.value = "";
+		await Promise.all([loadHrEmployees(), workspace.value.can_view_all ? loadAll() : null]);
+	} catch (e) {
+		error.value = e.message || String(e);
+	} finally {
+		hrSaving.value = false;
+	}
+}
+
+function chooseHrProof(event) {
+	return chooseProof(event, hrForm, hrReadingProof);
+}
+
+async function chooseProof(event, target = form, reading = readingProof) {
+	target.proof_filename = target.proof_content = "";
 	error.value = "";
 	const file = event.target.files?.[0];
 	if (!file) return;
@@ -324,7 +505,7 @@ async function chooseProof(event) {
 		event.target.value = "";
 		return;
 	}
-	readingProof.value = true;
+	reading.value = true;
 	try {
 		const encoded = await new Promise((resolve, reject) => {
 			const reader = new FileReader();
@@ -333,12 +514,12 @@ async function chooseProof(event) {
 				reject(new Error("Could not read the bank proof. Please choose it again."));
 			reader.readAsDataURL(file);
 		});
-		form.proof_filename = file.name;
-		form.proof_content = encoded;
+		target.proof_filename = file.name;
+		target.proof_content = encoded;
 	} catch (e) {
 		error.value = e.message || String(e);
 	} finally {
-		readingProof.value = false;
+		reading.value = false;
 	}
 }
 
@@ -368,7 +549,14 @@ function formatDate(value) {
 	);
 }
 
-onMounted(load);
+onMounted(async () => {
+	await load();
+	const target = route.query.enter ? "enter" : route.query.queue ? "queue" : route.query.all ? "all" : "";
+	if (target) {
+		await nextTick();
+		document.getElementById(target)?.scrollIntoView({ block: "start" });
+	}
+});
 </script>
 
 <style scoped>

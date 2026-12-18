@@ -1,4 +1,9 @@
-"""Employee-submitted reimbursement bank accounts with Accounts Manager approval."""
+"""Employee reimbursement bank accounts.
+
+Employees submit their own details for Accounts Manager approval. An HR Manager may
+enter details with proof for any other employee; those take effect at once. Accounts
+Managers can see every employee's details, past and present.
+"""
 
 from __future__ import annotations
 
@@ -16,6 +21,7 @@ from volunteering.volunteering.authority import get_employee_for_user
 
 REQUEST_DOCTYPE = "Employee Bank Account Request"
 ACCOUNTS_MANAGER_ROLE = "Accounts Manager"
+HR_MANAGER_ROLE = "HR Manager"
 PENDING = "Pending Approval"
 APPROVED = "Approved"
 IFSC_PATTERN = re.compile(r"^[A-Z]{4}0[A-Z0-9]{6}$")
@@ -72,6 +78,10 @@ def _is_accounts_manager(user=None):
 	return ACCOUNTS_MANAGER_ROLE in frappe.get_roles(user or frappe.session.user)
 
 
+def _is_hr_manager(user=None):
+	return HR_MANAGER_ROLE in frappe.get_roles(user or frappe.session.user)
+
+
 def _require_accounts_manager():
 	_logged_in()
 	if not _is_accounts_manager():
@@ -100,13 +110,14 @@ def _clean(value, label, length, required=False):
 	return value
 
 
-def _normalise_details(details):
+def _normalise_details(details, confirmation=None):
 	details = frappe.parse_json(details)
 	if not isinstance(details, dict):
 		frappe.throw(_("Bank details must be a valid object."))
 	if details.get("ownership_confirmed") not in (True, 1, "1"):
 		frappe.throw(
-			_("Confirm that this account belongs to you and the proof contains the correct details.")
+			confirmation
+			or _("Confirm that this account belongs to you and the proof contains the correct details.")
 		)
 	account_number = re.sub(r"[\s-]+", "", cstr(details.get("account_number"))).upper()
 	confirmation = re.sub(r"[\s-]+", "", cstr(details.get("account_number_confirmation"))).upper()
@@ -229,6 +240,8 @@ def _serialize(doc, reveal=False):
 		"bank_account": doc.bank_account,
 		"creation": str(doc.creation),
 		"proof_url": doc.proof_file,
+		"entered_by_hr": bool(cint(doc.get("entered_by_hr"))),
+		"entry_reason": doc.get("entry_reason") or "",
 	}
 	if reveal:
 		row["account_number"] = _account_number(doc)
@@ -251,8 +264,11 @@ def get_bank_account_workspace():
 	"""Return own masked history and, for Accounts Managers, the review queue."""
 	employee = _employee_for_current_user(required=False)
 	manager = _is_accounts_manager()
-	if not employee and not manager:
-		frappe.throw(_("Employee or Accounts Manager access is required."), frappe.PermissionError)
+	hr = _is_hr_manager()
+	if not employee and not manager and not hr:
+		frappe.throw(
+			_("Employee, HR Manager or Accounts Manager access is required."), frappe.PermissionError
+		)
 	approved = None
 	own_requests = []
 	if employee:
@@ -262,6 +278,8 @@ def get_bank_account_workspace():
 		"employee": employee,
 		"can_submit": bool(employee),
 		"can_review": manager,
+		"can_enter_for_others": hr,
+		"can_view_all": manager,
 		"approved": approved,
 		"requests": own_requests,
 		"pending_requests": _requests({"request_status": PENDING}, reveal=True) if manager else [],
@@ -499,3 +517,125 @@ def validate_employee_payment_bank(doc, method=None):
 	if doc.party_bank_account and doc.party_bank_account != request.bank_account:
 		frappe.throw(_("Select the employee's currently approved reimbursement bank account."))
 	doc.party_bank_account = request.bank_account
+
+
+def _employees():
+	return frappe.get_all(
+		"Employee",
+		fields=["name", "employee_name", "status", "user_id"],
+		order_by="employee_name asc, name asc",
+	)
+
+
+def _current_by_employee(reveal):
+	"""The latest approved request per employee, whether or not it can still be paid to."""
+	current = {}
+	for row in _requests({"request_status": APPROVED}, reveal=reveal, limit=0):
+		current.setdefault(row["employee"], row)
+	return current
+
+
+@frappe.whitelist(methods=["POST"])
+def get_bank_entry_employees():
+	"""HR Manager's employee picker: everyone, including former staff, with masked details."""
+	_logged_in()
+	if not _is_hr_manager():
+		frappe.throw(_("Only an HR Manager may enter bank details for an employee."), frappe.PermissionError)
+	own = get_employee_for_user(frappe.session.user)
+	current = _current_by_employee(reveal=False)
+	rows = []
+	for employee in _employees():
+		if employee.name == own:
+			continue
+		account = current.get(employee.name)
+		rows.append({
+			"employee": employee.name,
+			"employee_name": employee.employee_name or employee.name,
+			"status": employee.status,
+			"current": {
+				"bank_name": account["bank_name"],
+				"account_number_masked": account["account_number_masked"],
+				"ifsc": account["ifsc"],
+			} if account else None,
+		})
+	return {"employees": rows}
+
+
+@frappe.whitelist(methods=["POST"])
+def enter_bank_details_for_employee(employee, details, reason):
+	"""HR Manager records verified details with proof; they replace the current account at once."""
+	_logged_in()
+	if not _is_hr_manager():
+		frappe.throw(_("Only an HR Manager may enter bank details for an employee."), frappe.PermissionError)
+	employee = cstr(employee).strip()
+	if not employee or not frappe.db.exists("Employee", employee):
+		frappe.throw(_("Choose an employee."))
+	if employee == get_employee_for_user(frappe.session.user):
+		frappe.throw(
+			_("Submit your own bank details from My reimbursement bank account. An Accounts Manager approves them."),
+			frappe.PermissionError,
+		)
+	reason = _clean(reason, _("Reason"), 500, required=True)
+	frappe.db.sql("SELECT name FROM `tabEmployee` WHERE name=%s FOR UPDATE", employee)
+	values = _normalise_details(
+		details,
+		confirmation=_("Confirm that you have checked the proof shows this employee's account details."),
+	)
+	if values["account_number"] in reason:
+		frappe.throw(_("Do not include the full account number in the reason."))
+	proof, extension = _proof(frappe.parse_json(details))
+	doc = frappe.new_doc(REQUEST_DOCTYPE)
+	doc.update(
+		{
+			"employee": employee,
+			"submitted_by": frappe.session.user,
+			"request_status": PENDING,
+			"ownership_confirmed": 1,
+			"entered_by_hr": 1,
+			"entry_reason": reason,
+			**values,
+		}
+	)
+	with request_mutation():
+		doc.insert(ignore_permissions=True)
+		from frappe.utils.file_manager import save_file
+
+		file = save_file(f"bank-proof-{doc.name}.{extension}", proof, REQUEST_DOCTYPE, doc.name, is_private=1)
+		doc.proof_file = file.file_url
+		doc.bank_account = _publish_approved_account(doc)
+		doc.request_status = APPROVED
+		doc.reviewed_by = frappe.session.user
+		doc.reviewed_on = now_datetime()
+		doc.review_comments = _("Entered by HR Manager.")
+		doc.save(ignore_permissions=True)
+	return _serialize(doc)
+
+
+@frappe.whitelist(methods=["POST"])
+def get_all_employee_bank_details():
+	"""Accounts Manager's full view: every employee, current details in full and all history."""
+	_require_accounts_manager_view()
+	history = {}
+	for row in _requests({}, reveal=True, limit=0):
+		history.setdefault(row["employee"], []).append(row)
+	rows = []
+	for employee in _employees():
+		requests = history.get(employee.name, [])
+		current = next((row for row in requests if row["request_status"] == APPROVED), None)
+		if current:
+			current["in_use"] = _matches_approved_account(frappe.get_doc(REQUEST_DOCTYPE, current["name"]))
+		rows.append({
+			"employee": employee.name,
+			"employee_name": employee.employee_name or employee.name,
+			"status": employee.status,
+			"current": current,
+			"pending": next((row for row in requests if row["request_status"] == PENDING), None),
+			"history": [row for row in requests if row is not current],
+		})
+	return {"employees": rows}
+
+
+def _require_accounts_manager_view():
+	_logged_in()
+	if not _is_accounts_manager():
+		frappe.throw(_("Only an Accounts Manager can see every employee's bank details."), frappe.PermissionError)

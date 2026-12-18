@@ -125,12 +125,14 @@ class IntegrationTestEmployeeBankAccounts(IntegrationTestCase):
 		cls.operator = get_or_create_user("bank-operator@example.com", ["Employee", "Accounts User"])
 		cls.projects = get_or_create_user("bank-projects@example.com", ["Employee", "Projects Manager"])
 		cls.system = get_or_create_user("bank-system@example.com", ["Employee", "System Manager"])
+		cls.hr = get_or_create_user("bank-hr@example.com", ["Employee", "HR Manager"])
 		department = get_or_create_department("Bank Workflow Test")
 		with patch("volunteering.volunteering.leave_setup.assign_leave_policy_to_employee"):
 			cls.employee = get_or_create_employee(cls.employee_user, department)
 			cls.other_employee = get_or_create_employee(cls.other_user, department)
 			for user in (cls.manager, cls.operator, cls.projects, cls.system):
 				get_or_create_employee(user, department)
+			cls.hr_employee = get_or_create_employee(cls.hr, department)
 
 	@classmethod
 	def tearDownClass(cls):
@@ -491,6 +493,109 @@ class IntegrationTestEmployeeBankAccounts(IntegrationTestCase):
 		frappe.db.set_value("Bank Account", approved["bank_account"], "bank_account_no", "999999999999")
 		with self.assertRaises(frappe.ValidationError):
 			banking.get_approved_bank_details(self.employee)
+
+	def enter(self, employee=None, number="555566667777", reason="Employee has left; final dues pending", **overrides):
+		frappe.set_user(self.hr)
+		return banking.enter_bank_details_for_employee(
+			employee or self.other_employee, {**details(number), **overrides}, reason
+		)
+
+	def test_hr_entry_takes_effect_at_once_and_replaces_the_current_account(self):
+		first = self.enter()
+		self.assertEqual(first["request_status"], banking.APPROVED)
+		self.assertTrue(first["entered_by_hr"])
+		self.assertEqual(first["submitted_by"], self.hr)
+		self.assertEqual(first["reviewed_by"], self.hr)
+		self.assertEqual(first["entry_reason"], "Employee has left; final dues pending")
+		self.assertNotIn("account_number", first)
+		self.assertEqual(banking.get_approved_bank_details(self.other_employee)["account_number"], "555566667777")
+		bank = frappe.get_doc("Bank Account", first["bank_account"])
+		self.assertEqual((bank.party_type, bank.party, bank.disabled), ("Employee", self.other_employee, 0))
+
+		second = self.enter(number="111122223333")
+		self.assertEqual(frappe.db.get_value(banking.REQUEST_DOCTYPE, first["name"], "request_status"), "Superseded")
+		self.assertTrue(frappe.db.get_value("Bank Account", first["bank_account"], "disabled"))
+		self.assertEqual(banking.get_approved_bank_details(self.other_employee)["account_number"], "111122223333")
+		self.assertNotEqual(second["bank_account"], first["bank_account"])
+
+	def test_hr_entry_covers_former_staff_but_not_hr_themselves(self):
+		frappe.db.set_value("Employee", self.other_employee, "status", "Left")
+		self.assertEqual(self.enter()["request_status"], banking.APPROVED)
+		with self.assertRaises(frappe.PermissionError):
+			self.enter(self.hr_employee)
+		for kwargs in (
+			{"reason": ""},
+			{"reason": "Typed 999988887777 by mistake"},
+			{"ownership_confirmed": False},
+			{"account_number_confirmation": "999999"},
+			{"proof_filename": "proof.html"},
+		):
+			with self.assertRaises(frappe.ValidationError):
+				self.enter(number="999988887777", **kwargs)
+		with self.assertRaises(frappe.ValidationError):
+			self.enter("NO-SUCH-EMPLOYEE")
+
+	def test_only_hr_manager_can_enter_details_for_others(self):
+		for user in (self.employee_user, self.manager, self.operator, self.system):
+			frappe.set_user(user)
+			with self.assertRaises(frappe.PermissionError):
+				banking.enter_bank_details_for_employee(self.other_employee, details(), "Urgent payment")
+			with self.assertRaises(frappe.PermissionError):
+				banking.get_bank_entry_employees()
+
+	def test_hr_picker_lists_former_staff_masked_and_leaves_out_hr(self):
+		self.enter()
+		frappe.db.set_value("Employee", self.other_employee, "status", "Left")
+		frappe.set_user(self.hr)
+		people = {row["employee"]: row for row in banking.get_bank_entry_employees()["employees"]}
+		self.assertNotIn(self.hr_employee, people)
+		self.assertEqual(people[self.other_employee]["status"], "Left")
+		self.assertEqual(people[self.other_employee]["current"]["account_number_masked"], "••••••7777")
+		self.assertNotIn("account_number", people[self.other_employee]["current"])
+		self.assertIsNone(people[self.employee]["current"])
+		workspace = banking.get_bank_account_workspace()
+		self.assertTrue(workspace["can_enter_for_others"])
+		self.assertFalse(workspace["can_view_all"])
+
+	def test_accounts_manager_sees_everyone_in_full_including_former_staff(self):
+		self.approve()
+		self.enter()
+		self.enter(number="111122223333")
+		frappe.db.set_value("Employee", self.other_employee, "status", "Left")
+		frappe.set_user(self.manager)
+		self.assertTrue(banking.get_bank_account_workspace()["can_view_all"])
+		people = {row["employee"]: row for row in banking.get_all_employee_bank_details()["employees"]}
+		mine = people[self.employee]["current"]
+		self.assertEqual((mine["account_number"], mine["in_use"], mine["entered_by_hr"]), (details()["account_number"], True, False))
+		former = people[self.other_employee]
+		self.assertEqual(former["status"], "Left")
+		self.assertEqual(former["current"]["account_number"], "111122223333")
+		self.assertTrue(former["current"]["entered_by_hr"])
+		self.assertEqual([(row["request_status"], row["account_number"]) for row in former["history"]], [("Superseded", "555566667777")])
+		self.assertIsNone(people[self.hr_employee]["current"])
+
+		frappe.db.set_value("Bank Account", former["current"]["bank_account"], "disabled", 1)
+		people = {row["employee"]: row for row in banking.get_all_employee_bank_details()["employees"]}
+		self.assertEqual(people[self.other_employee]["current"]["account_number"], "111122223333")
+		self.assertFalse(people[self.other_employee]["current"]["in_use"])
+
+		for user in (self.hr, self.employee_user, self.operator, self.system):
+			frappe.set_user(user)
+			with self.assertRaises(frappe.PermissionError):
+				banking.get_all_employee_bank_details()
+
+	def test_hr_entry_proof_is_private_to_hr_and_accounts(self):
+		saved = self.enter()
+		file = frappe.get_doc("File", {"file_url": saved["proof_url"], "attached_to_name": saved["name"]})
+		self.assertTrue(file.is_private)
+		for user, allowed in ((self.hr, True), (self.manager, True), (self.other_user, False), (self.employee_user, False), (self.operator, False)):
+			frappe.set_user(user)
+			self.assertEqual(file.is_downloadable(), allowed, user)
+		frappe.set_user(self.other_user)
+		own = banking.get_bank_account_workspace()["approved"]
+		self.assertTrue(own["entered_by_hr"])
+		self.assertEqual(own["account_number_masked"], "••••••7777")
+		self.assertNotIn("account_number", own)
 
 	def test_guest_and_inactive_employee_cannot_submit(self):
 		frappe.set_user("Guest")

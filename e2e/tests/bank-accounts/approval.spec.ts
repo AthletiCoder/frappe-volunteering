@@ -187,7 +187,7 @@ test.describe.serial("Employee bank approval @bank-accounts @ui", () => {
     await signIn(page, manager);
     const accountsMenu = page.getByRole("navigation", { name: "Sections" }).locator("details").filter({ has: page.locator("summary").filter({ hasText: /^Accounts$/ }) });
     await accountsMenu.locator("summary").click();
-    await accountsMenu.getByRole("link", { name: "Review reimbursement bank accounts", exact: true }).click();
+    await accountsMenu.getByRole("link", { name: "Employee bank accounts", exact: true }).click();
     const card = page.locator("article").filter({ hasText: request.name });
     await expect(card).toContainText(number);
     expect((await page.request.get(request.proof_url)).status()).toBe(200);

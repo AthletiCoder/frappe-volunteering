@@ -22,6 +22,8 @@
   "ownership_confirmed",
   "proof_file",
   "review_section",
+  "entered_by_hr",
+  "entry_reason",
   "review_comments",
   "reviewed_by",
   "reviewed_on",
@@ -145,6 +147,19 @@
    "label": "Review"
   },
   {
+   "default": "0",
+   "fieldname": "entered_by_hr",
+   "fieldtype": "Check",
+   "label": "Entered by HR Manager",
+   "read_only": 1
+  },
+  {
+   "fieldname": "entry_reason",
+   "fieldtype": "Small Text",
+   "label": "Reason HR entered these details",
+   "read_only": 1
+  },
+  {
    "fieldname": "review_comments",
    "fieldtype": "Small Text",
    "label": "Review Comments",
@@ -173,7 +188,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-09-16 00:00:00.000000",
+ "modified": "2026-12-18 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Volunteering",
  "name": "Employee Bank Account Request",
