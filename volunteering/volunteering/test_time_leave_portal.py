@@ -11,6 +11,7 @@ from volunteering.volunteering import hr_policy as policy, hr_leave_balances as 
 from volunteering.volunteering.accounting_test_utils import get_or_create_department, get_or_create_employee, get_or_create_user
 from volunteering.volunteering.employee_calendars import holiday_on
 from volunteering.volunteering.home_service import get_home_payload
+from volunteering.volunteering.leave_taken_report import get_leave_taken, get_leave_taken_workspace
 
 
 class IntegrationTestTimeLeave(IntegrationTestCase):
@@ -61,9 +62,64 @@ class IntegrationTestTimeLeave(IntegrationTestCase):
         frappe.set_user(self.staff)
         return portal.submit_time_request(raw, uuid.uuid4().hex)
 
+    def next_working_date(self, day):
+        while holiday_on(self.emp, day):
+            day += timedelta(days=1)
+        return str(day)
+
     def approve(self, row, user=None, **updates):
         frappe.set_user(user or self.manager)
         return portal.decide_time_request(row['doctype'], row['name'], 'approve', row['modified'], **updates)
+
+    def test_leave_taken_report_sums_submitted_leave_days_and_clips_legacy_entries(self):
+        frappe.db.savepoint("leave_taken_fixture")
+        self.addCleanup(frappe.db.rollback, save_point="leave_taken_fixture")
+        start = self.today - timedelta(days=6)
+        legacy_start = start - timedelta(days=2)
+        legacy_end = start + timedelta(days=1)
+        maternity = "Maternity Leave"
+        application = frappe.get_doc({
+            "doctype": "Leave Application", "name": uuid.uuid4().hex,
+            "employee": self.emp, "from_date": legacy_start, "to_date": legacy_end,
+            "leave_type": maternity, "status": "Approved", "docstatus": 1,
+            "half_day": 1, "half_day_date": start, "total_leave_days": 3.5,
+        })
+        application.db_insert()
+        for leave_type, days, from_date, to_date, transaction_type, docstatus, employee in (
+            (maternity, -3.5, legacy_start, legacy_end, "Leave Application", 1, self.emp),
+            (balances.PAID, -0.5, self.today, self.today, "Leave Application", 1, self.emp),
+            (balances.PAID, -2, self.today, self.today, "Leave Encashment", 1, self.emp),
+            (balances.PAID, -1, self.today, self.today, "Leave Application", 2, self.emp),
+            (balances.PAID, -1, self.today, self.today, "Leave Application", 0, self.emp),
+            (balances.PAID, -1, self.today, self.today, "Leave Application", 1, self.manager_emp),
+        ):
+            frappe.get_doc({
+                "doctype": "Leave Ledger Entry", "name": uuid.uuid4().hex, "employee": employee,
+                "leave_type": leave_type, "leaves": days, "from_date": from_date, "to_date": to_date,
+                "transaction_type": transaction_type, "transaction_name": application.name, "docstatus": docstatus,
+            }).db_insert()
+
+        frappe.db.set_value("Employee", self.emp, "status", "Inactive")
+        frappe.set_user(self.hr)
+        people = get_leave_taken_workspace()["employees"]
+        self.assertEqual(next(row.status for row in people if row.name == self.emp), "Inactive")
+        report = get_leave_taken(self.emp, str(start), str(self.today))
+        self.assertEqual(report["total_days"], 2)
+        self.assertEqual({row["leave_type"]: row["days"] for row in report["leave_types"]}, {maternity: 1.5, balances.PAID: 0.5})
+        self.assertEqual(get_leave_taken(self.emp, str(self.today), str(self.today))["total_days"], 0.5)
+        self.assertEqual(get_leave_taken(self.emp, str(start - timedelta(days=3)), str(start - timedelta(days=3)))["total_days"], 0)
+        with self.assertRaises(frappe.ValidationError):
+            get_leave_taken(self.emp, str(self.today), str(self.today + timedelta(days=1)))
+        with self.assertRaises(frappe.ValidationError):
+            get_leave_taken(self.emp, str(self.today), str(start))
+
+    def test_leave_taken_report_requires_hr_access(self):
+        for user in (self.staff, self.manager, self.hr_user):
+            frappe.set_user(user)
+            with self.assertRaises(frappe.PermissionError):
+                get_leave_taken_workspace()
+            with self.assertRaises(frappe.PermissionError):
+                get_leave_taken(self.emp, str(self.today), str(self.today))
 
     def test_defaults_and_calendar_year(self):
         self.assertEqual(policy.leave_year(self.today), (date(self.today.year, 1, 1), date(self.today.year, 12, 31)))
@@ -78,7 +134,8 @@ class IntegrationTestTimeLeave(IntegrationTestCase):
 
         frappe.db.savepoint("leave_not_applicable")
         self.addCleanup(frappe.db.rollback, save_point="leave_not_applicable")
-        existing = self.request(type=balances.LWP)
+        working_date = self.next_working_date(self.today + timedelta(days=2))
+        existing = self.request(type=balances.LWP, from_date=working_date)
         self.assertTrue(portal.get_time_workspace()["leave_applicable"])
 
         frappe.set_user(self.hr)
@@ -123,7 +180,8 @@ class IntegrationTestTimeLeave(IntegrationTestCase):
         self.assertTrue(frappe.db.exists("Leave Allocation", {"employee": self.emp}))
         frappe.set_user(self.staff)
         self.assertTrue(portal.get_time_workspace()["leave_applicable"])
-        self.assertEqual(self.request(type=balances.LWP)["status"], "Open")
+        working_date = self.next_working_date(self.today + timedelta(days=2))
+        self.assertEqual(self.request(type=balances.LWP, from_date=working_date)["status"], "Open")
 
     def test_go_live_keeps_unpaid_staff_without_leave_and_maps_old_values(self):
         from volunteering.patches import seed_employee_leave_applicability as seed
@@ -243,6 +301,21 @@ class IntegrationTestTimeLeave(IntegrationTestCase):
         result = self.approve(row)
         self.assertEqual(result['status'], 'Approved')
         self.assertEqual(self.approve(row)['name'], row['name'])
+
+    def test_hr_can_decide_leave_without_it_appearing_in_waiting(self):
+        working_date = self.next_working_date(self.today + timedelta(days=7))
+        row = self.request(balances.PAID, from_date=working_date)
+        waiting_id = f"Leave Application::{row['name']}"
+
+        frappe.set_user(self.manager)
+        self.assertIn(waiting_id, {item['id'] for item in get_home_payload()['waiting']})
+
+        frappe.set_user(self.hr)
+        self.assertNotIn(waiting_id, {item['id'] for item in get_home_payload()['waiting']})
+        workspace = portal.get_time_workspace(view='team', employee=self.emp)
+        request = next(item for item in workspace['requests'] if item['name'] == row['name'])
+        self.assertTrue(request['can_decide'])
+        self.assertEqual(self.approve(request, self.hr)['status'], 'Approved')
 
     def test_ordinary_manager_cannot_change_policy_or_backfill_another_employee(self):
         frappe.set_user(self.manager)

@@ -8,7 +8,7 @@ const ACTION_ICONS = {
 	log_work: "clock", wfh: "home", leave: "calendar-away", fix_attendance: "calendar-check",
 	my_team: "people", donations: "coins", chart_of_accounts: "chart", opening_balances: "bank",
 	project_account_mapping: "folder", manage_employees: "user-plus", manage_users: "user-shield",
-	payroll: "wallet", employee_settings: "clipboard-check", hr_attendance: "calendar-check",
+	payroll: "wallet", employee_settings: "clipboard-check", leave_taken: "calendar-away", hr_attendance: "calendar-check",
 	fiscal_years: "calendar-check",
 	vendor_purchases: "invoice",
 	my_purchase_requests: "invoice", purchase_approvals: "clipboard-check", approved_purchases: "wallet",

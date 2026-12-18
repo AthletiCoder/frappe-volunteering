@@ -24,6 +24,7 @@ const HRManagement = () => import("./views/HRManagement.vue");
 const HrAttendance = () => import("./views/HrAttendance.vue");
 const EmployeeSettings = () => import("./views/EmployeeSettings.vue");
 const Payroll = () => import("./views/Payroll.vue");
+const LeaveTaken = () => import("./views/LeaveTaken.vue");
 const SystemManagement = () => import("./views/SystemManagement.vue");
 const ChartOfAccounts = () => import("./views/ChartOfAccounts.vue");
 const ExpenseApprovalLimits = () => import("./views/ExpenseApprovalLimits.vue");
@@ -56,6 +57,7 @@ const router = createRouter({
 		{ path: "/work-logs", component: WorkLogs, name: "WorkLogs" },
 		{ path: "/time-leave", component: TimeLeave, name: "TimeLeave" },
 		{ path: "/hr-management/payroll", component: Payroll, name: "Payroll" },
+		{ path: "/hr-management/leave-taken", component: LeaveTaken, name: "LeaveTaken" },
 		{ path: "/profile", component: Profile, name: "Profile" },
 		{ path: "/todos", component: Todos, name: "Todos" },
 		{ path: "/records", component: Records, name: "Records" },

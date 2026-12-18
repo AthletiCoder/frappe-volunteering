@@ -2,6 +2,7 @@
   <div class="max-w-6xl mx-auto space-y-5">
     <PageHeader title="Time and leave" subtitle="Your leave, weekly offs and attendance requests." eyebrow="People">
       <template #actions>
+        <RouterLink v-if="workspace.can_override && tab === 'team'" to="/hr-management/leave-taken" class="btn-secondary">Leave taken</RouterLink>
         <button v-if="(workspace.eligible || workspace.can_override) && tab !== 'policy'" class="btn-primary" @click="newRequest()">New request</button>
       </template>
     </PageHeader>

@@ -309,6 +309,11 @@ def _hr_management_actions(roles, show_employees=True):
 			"hint": _("See employees’ attendance and work logs and correct attendance from the calendar."),
 			"route": "/volunteering/hr-management/attendance",
 		})
+		actions.append({
+			"id": "leave_taken", "label": _("Leave taken"),
+			"hint": _("See how many days of leave an employee took in a date range."),
+			"route": "/volunteering/hr-management/leave-taken",
+		})
 	if show_employees and is_policy_manager(): actions.append({"id": "hr_policy", "label": _("HR policy and leave balances"), "hint": _("Publish dated rules and authorise reasoned adjustments."), "route": "/volunteering/time-leave?view=policy"})
 	if "HR Manager" in roles:
 		actions.append(_expense_claim_limits_action())
@@ -318,8 +323,8 @@ def _hr_management_actions(roles, show_employees=True):
 def _expense_claim_limits_action():
 	return {
 		"id": "expense_approval_limits",
-		"label": _("Expense Claim approval limits"),
-		"hint": _("Set expense approval limits by grade and review past changes."),
+		"label": _("Expense Claim and advance approval limits"),
+		"hint": _("Set limits by grade and review past changes and supporting documents."),
 		"route": "/volunteering/expense-approval-limits",
 	}
 
@@ -865,8 +870,6 @@ def _leave_inbox(user, employee):
 		"status": "Open",
 		"docstatus": 0,
 	}
-	from volunteering.volunteering.hr_policy import is_policy_manager
-	if is_policy_manager(user): filters.pop("leave_approver")
 	if employee:
 		filters["employee"] = ["!=", employee]
 	rows = frappe.get_all(
