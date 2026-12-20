@@ -91,7 +91,7 @@ class UnitTestEmployeeBankDetails(UnitTestCase):
 
 	def test_only_accounts_manager_gets_home_review_action(self):
 		for roles, expected in (
-			(["Accounts User"], ["advance_disbursement", "advance_returns", "chart_of_accounts"]),
+			(["Accounts User"], ["advance_disbursement", "advance_returns", "chart_of_accounts", "payment_setup"]),
 			(["System Manager"], []),
 			(
 				["Accounts Manager"],
@@ -99,6 +99,7 @@ class UnitTestEmployeeBankDetails(UnitTestCase):
 					"advance_disbursement",
 					"advance_returns",
 					"chart_of_accounts",
+					"payment_setup",
 					"donations",
 					"expense_approval_limits",
 					"opening_balances",

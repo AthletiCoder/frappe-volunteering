@@ -16,6 +16,7 @@ const ExpenseClaimWorkflow = () => import("./views/ExpenseClaimWorkflow.vue");
 const Projects = () => import("./views/Projects.vue");
 const ProjectProposalReviews = () => import("./views/ProjectProposalReviews.vue");
 const BankAccounts = () => import("./views/BankAccounts.vue");
+const PaymentSetup = () => import("./views/PaymentSetup.vue");
 const OfficeAddresses = () => import("./views/OfficeAddresses.vue");
 const Profile = () => import("./views/Profile.vue");
 const ProjectAccountMapping = () => import("./views/ProjectAccountMapping.vue");
@@ -99,6 +100,7 @@ const router = createRouter({
 			name: "ExpenseClaimWorkflow",
 		},
 		{ path: "/bank-account", component: BankAccounts, name: "BankAccounts" },
+		{ path: "/payment-setup", component: PaymentSetup, name: "PaymentSetup" },
 		{ path: "/office-addresses", component: OfficeAddresses, name: "OfficeAddresses" },
 		{ path: "/projects", component: Projects, name: "Projects" },
 		{

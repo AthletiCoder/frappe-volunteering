@@ -431,6 +431,12 @@ def _accounts_actions(user):
 			"hint": _("View each account's dated ledger; Accounts Managers can also manage the chart."),
 			"route": "/volunteering/chart-of-accounts",
 		},
+		{
+			"id": "payment_setup",
+			"label": _("Payment modes and bank accounts"),
+			"hint": _("Payment modes, the cash limit and the organisation's own bank accounts."),
+			"route": "/volunteering/payment-setup",
+		},
 	]
 	if not is_manager:
 		return links
