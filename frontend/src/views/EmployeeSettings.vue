@@ -1,6 +1,6 @@
 <template>
 	<div class="mx-auto max-w-5xl space-y-5 pb-6">
-		<PageHeader title="Employee settings" eyebrow="HR management" subtitle="Manage the options shown on employee records.">
+		<PageHeader title="Departments, grades and designations" eyebrow="HR management" subtitle="Manage the options shown on employee records.">
 			<template #actions><RouterLink to="/hr-management" class="btn-back">Back to employees</RouterLink></template>
 		</PageHeader>
 
@@ -9,7 +9,7 @@
 		<p v-if="success" class="message-success" role="status">{{ success }}</p>
 
 		<template v-if="lists">
-			<nav aria-label="Employee settings lists" class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+			<nav aria-label="Departments, grades and designations" class="grid grid-cols-2 gap-2 sm:grid-cols-4">
 				<button
 					v-for="(option, key) in categories" :key="key" type="button"
 					class="flex min-h-11 items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-sm font-semibold"

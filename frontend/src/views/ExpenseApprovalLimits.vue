@@ -1,7 +1,7 @@
 <template>
 	<div class="max-w-5xl mx-auto space-y-5">
 		<PageHeader
-			title="Expense Claim and advance approval limits"
+			title="Expense and advance limits"
 			subtitle="Set approval authority by employee grade."
 		>
 			<template #actions>

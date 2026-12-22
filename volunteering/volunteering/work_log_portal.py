@@ -112,6 +112,33 @@ def _calendar_employee(access, employee):
 	return person
 
 
+def in_employment(person, day):
+	return (not person.date_of_joining or day >= getdate(person.date_of_joining)) and (not person.relieving_date or day <= getdate(person.relieving_date))
+
+
+def leave_on(leaves, day):
+	"""The approved leave covering day, and whether it is only for half of it."""
+	leave = next((leave for leave in leaves if getdate(leave.from_date) <= day <= getdate(leave.to_date)), None)
+	return leave, bool(leave and leave.half_day and getdate(leave.half_day_date or leave.from_date) == day)
+
+
+def day_status(person, day, log, leaves, disabled, today):
+	"""What HR and the employee see for one day. "Not filled" means a log was required and is missing."""
+	from volunteering.volunteering.attendance_service import get_holiday_info
+	if day > today:
+		return "Future"
+	if log and log.docstatus < 2:
+		return log.status
+	if not in_employment(person, day):
+		return "Outside employment"
+	if get_holiday_info(person.name, day):
+		return "Holiday"
+	leave, half = leave_on(leaves, day)
+	if leave and not half:
+		return "On leave"
+	return "Work logging off" if disabled else "Not filled"
+
+
 @frappe.whitelist(methods=["POST"])
 def get_work_log_calendar(month="", employee=""):
 	access = _access()
@@ -137,23 +164,13 @@ def get_work_log_calendar(month="", employee=""):
 		disabled = work_logs_disabled(person.name, day, requirements)
 		row = by_date.get(day)
 		active = bool(row and row.docstatus < 2)
-		in_employment = (not person.date_of_joining or day >= getdate(person.date_of_joining)) and (not person.relieving_date or day <= getdate(person.relieving_date))
-		status = row.status if active else "Not filled"
-		if day > today:
-			status = "Future"
-		elif not in_employment and not active:
-			status = "Outside employment"
+		status = day_status(person, day, row, leaves, disabled, today)
 		hours = row.total_hours if active else None
 		from volunteering.volunteering.attendance_service import get_holiday_info
 		holiday = get_holiday_info(person.name, day)
-		leave = next((leave for leave in leaves if getdate(leave.from_date) <= day <= getdate(leave.to_date)), None)
-		half = bool(leave and leave.half_day and getdate(leave.half_day_date or leave.from_date) == day)
-		if not active and status == "Not filled":
-			if holiday: status = "Holiday"
-			elif leave and not half: status = "On leave"
-			elif disabled: status = "Work logging off"
+		leave, half = leave_on(leaves, day)
 		# Own days stay clickable so the app can explain logging is off.
-		opens_new = in_employment and (not disabled or own) and ((own and day >= earliest) or options["can_override"])
+		opens_new = in_employment(person, day) and (not disabled or own) and ((own and day >= earliest) or options["can_override"])
 		if status in summary:
 			summary[status] += 1
 			summary["total_hours"] += hours or 0

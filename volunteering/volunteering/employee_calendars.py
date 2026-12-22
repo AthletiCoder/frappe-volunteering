@@ -37,9 +37,12 @@ def calendar_days(employee, year):
 	swaps = frappe.get_all("Staff Time Request", filters={"employee": employee, "request_type": "Weekly Off Swap", "status": "Approved",
 		"from_date": ["between", [date(year-1, 12, 25), date(year+1, 1, 7)]]}, fields=["from_date", "to_date"]) if frappe.db.exists("DocType", "Staff Time Request") else []
 	working = {getdate(row.from_date) for row in swaps}; off = {getdate(row.to_date) for row in swaps}
-	rows = {}; day = date(year, 1, 1)
+	rows = {}; day = date(year, 1, 1); policy = policy_on(day)
+	# Looking the policy up for all 365 days is slow; it only changes when a revision takes effect.
+	changes = {getdate(row.effective_from) for row in getattr(frappe.local, "sf_hr_policies", None) or ()}
 	while day.year == year:
-		policy = policy_on(day); original = base.get(day)
+		if day in changes: policy = policy_on(day)
+		original = base.get(day)
 		# The charter's twelve fixed holidays replace inherited non-weekly
 		# holidays. Otherwise old calendars could silently turn optional days
 		# (for example Christmas) into an extra fixed holiday for everybody.

@@ -1,13 +1,13 @@
 <template>
 	<div class="mx-auto max-w-6xl space-y-5">
 		<PageHeader
-			title="HR Management"
+			title="Employees"
 			subtitle="Create employee records and maintain employment and reporting details."
-			eyebrow="People"
+			eyebrow="HR management"
 		>
 			<template #actions>
 				<RouterLink v-if="!editing && workspace.can_manage_employee_settings" to="/hr-management/employee-settings" class="btn-secondary">
-					Employee settings
+					Departments and grades
 				</RouterLink>
 				<button v-if="!editing" type="button" class="btn-primary" @click="beginNew">
 					Add employee

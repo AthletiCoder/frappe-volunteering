@@ -319,7 +319,7 @@ test("HR and System Management workspaces", async ({ page }, testInfo) => {
       page,
       PERSONAS.hr,
       "/volunteering/hr-management",
-      "HR Management",
+      "Employees",
     );
     await auditMobileLayout(page, testInfo, "hr-management");
     await page.getByRole("button", { name: "Add employee" }).click();

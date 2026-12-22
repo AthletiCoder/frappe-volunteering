@@ -18,15 +18,15 @@ test.describe("Accounting settings @accounts @ui", () => {
     }) => {
       await page.goto("/volunteering/home");
       const accountsMenu = page.locator('nav[aria-label="Sections"] details').filter({
-        hasText: "Expense Claim and advance approval limits",
+        hasText: "Expense and advance limits",
       });
       await accountsMenu.locator("summary").click();
       await expect(
-        accountsMenu.getByRole("link", { name: "Expense Claim and advance approval limits" }),
+        accountsMenu.getByRole("link", { name: "Expense and advance limits" }),
       ).toBeVisible();
-      await accountsMenu.getByRole("link", { name: "Expense Claim and advance approval limits" }).click();
+      await accountsMenu.getByRole("link", { name: "Expense and advance limits" }).click();
       await expect(
-        page.getByRole("heading", { name: "Expense Claim and advance approval limits" }),
+        page.getByRole("heading", { name: "Expense and advance limits" }),
       ).toBeVisible();
       const managerLimit = page.getByLabel("Manager Expense Claim limit");
       await expect(managerLimit).toBeVisible();

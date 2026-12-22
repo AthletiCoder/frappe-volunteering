@@ -294,7 +294,7 @@ def _hr_management_actions(roles, show_employees=True):
 	if can_manage_employee_settings():
 		actions.append({
 			"id": "employee_settings",
-			"label": _("Employee settings"),
+			"label": _("Departments, grades and designations"),
 			"hint": _("Manage departments, designations, grades and employment types."),
 			"route": "/volunteering/hr-management/employee-settings",
 		})
@@ -329,7 +329,7 @@ def _hr_management_actions(roles, show_employees=True):
 def _expense_claim_limits_action():
 	return {
 		"id": "expense_approval_limits",
-		"label": _("Expense Claim and advance approval limits"),
+		"label": _("Expense and advance limits"),
 		"hint": _("Set limits by grade and review past changes and supporting documents."),
 		"route": "/volunteering/expense-approval-limits",
 	}
@@ -376,13 +376,13 @@ def _team_actions(include_team=True):
 	from volunteering.volunteering.hr_policy import is_policy_manager
 	if include_team or is_policy_manager():
 		actions.append({
-			"id": "time_leave_review", "label": _("Time and leave requests"),
+			"id": "time_leave_review", "label": _("Leave and attendance requests"),
 			"hint": _("Review leave, weekly-off swaps, compensatory credit and attendance requests."),
 			"route": "/volunteering/time-leave?view=team",
 		})
 	actions.append({
 		"id": "work_log_review",
-		"label": _("Review work logs"),
+		"label": _("Work log review"),
 		"hint": _("Review daily work from your team."),
 		"route": "/volunteering/work-logs?view=team",
 	})
@@ -1145,17 +1145,17 @@ def _people_links():
 	return [
 		{
 			"id": "missing_logs",
-			"label": _("Missing daily logs"),
-			"route": "/desk/query-report/Missing%20Daily%20Logs%20Report",
+			"label": _("Missing work logs"),
+			"route": "/volunteering/hr-management/missing-work-logs",
 		},
 		{
 			"id": "regularization",
-			"label": _("Attendance fixes"),
+			"label": _("Older attendance fixes"),
 			"route": "/desk/attendance-regularization-request",
 		},
 		{
 			"id": "attendance",
-			"label": _("Attendance records (Desk)"),
+			"label": _("Attendance records"),
 			"route": "/desk/attendance",
 		},
 		{

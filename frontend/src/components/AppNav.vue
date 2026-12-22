@@ -13,10 +13,13 @@
 					<Icon name="chevron-down" size="sm" class="ml-auto text-muted/70 transition-transform duration-200 ease-out group-open:rotate-180" />
 				</summary>
 				<div class="relative mb-1 ml-[1.35rem] mt-0.5 space-y-0.5 border-l border-line pl-2.5">
-					<a v-for="child in item.children" :key="child.href" :href="child.href" :title="child.label" :aria-current="isActiveHref(child.href) ? 'page' : undefined" :class="cn('relative flex min-h-[2.125rem] items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-colors duration-150', isActiveHref(child.href) ? 'nav-child-active bg-navy-50 font-semibold text-navy-900' : 'text-ink-2 hover:bg-soft hover:text-ink')" @click="emit('navigate')">
-						<span class="min-w-0 flex-1 leading-snug">{{ child.label }}</span>
-						<span v-if="child.badge" class="shrink-0 rounded-full bg-marigold-soft px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-todo">{{ child.badge > 9 ? '9+' : child.badge }}</span>
-					</a>
+					<template v-for="(child, index) in item.children" :key="child.href">
+						<p v-if="child.section && child.section !== item.children[index - 1]?.section" class="px-2.5 pb-0.5 pt-3 text-[11px] font-semibold text-muted first:pt-1">{{ child.section }}</p>
+						<a :href="child.href" :title="child.label" :aria-current="child.href === activeChild(item.children) ? 'page' : undefined" :class="cn('relative flex min-h-[2.125rem] items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-colors duration-150', child.href === activeChild(item.children) ? 'nav-child-active bg-navy-50 font-semibold text-navy-900' : 'text-ink-2 hover:bg-soft hover:text-ink')" @click="emit('navigate')">
+							<span class="min-w-0 flex-1 leading-snug">{{ child.label }}</span>
+							<span v-if="child.badge" class="shrink-0 rounded-full bg-marigold-soft px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-todo">{{ child.badge > 9 ? '9+' : child.badge }}</span>
+						</a>
+					</template>
 				</div>
 			</details>
 			<button
@@ -91,6 +94,12 @@ function isActiveHref(href) {
 	const path = url.pathname.slice("/volunteering".length);
 	if (route.path !== path && !route.path.startsWith(`${path}/`)) return false;
 	return [...url.searchParams].every(([key, value]) => String(route.query[key] ?? "") === value);
+}
+
+// The closest match only: Payroll sits under the Employees address, but opening
+// it should not highlight both.
+function activeChild(children) {
+	return children.map((child) => child.href).filter(isActiveHref).sort((a, b) => b.length - a.length)[0];
 }
 
 function linkClass(item, active) {

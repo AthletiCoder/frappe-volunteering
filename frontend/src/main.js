@@ -25,14 +25,15 @@ const HRManagement = () => import("./views/HRManagement.vue");
 const HrAttendance = () => import("./views/HrAttendance.vue");
 const EmployeeSettings = () => import("./views/EmployeeSettings.vue");
 const Payroll = () => import("./views/Payroll.vue");
+const MissingWorkLogs = () => import("./views/MissingWorkLogs.vue");
 const LeaveTaken = () => import("./views/LeaveTaken.vue");
 const SystemManagement = () => import("./views/SystemManagement.vue");
 const ChartOfAccounts = () => import("./views/ChartOfAccounts.vue");
 const ExpenseApprovalLimits = () => import("./views/ExpenseApprovalLimits.vue");
 const Donations = () => import("./views/Donations.vue");
 const OpeningBalances = () => import("./views/OpeningBalances.vue");
-const FiscalYears = () => import("./views/FiscalYears.vue");
 const LegacyTransactions = () => import("./views/LegacyTransactions.vue");
+const FiscalYears = () => import("./views/FiscalYears.vue");
 const WorkLogs = () => import("./views/WorkLogs.vue");
 const TimeLeave = () => import("./views/TimeLeave.vue");
 const VendorPurchases = () => import("./views/VendorPurchases.vue");
@@ -55,11 +56,12 @@ const router = createRouter({
 		{ path: "/approved-requests/:kind(expenses|advances|purchases)", component: ApprovalHistory, name: "ApprovalHistory" },
 		{ path: "/donations", component: Donations, name: "Donations" },
 		{ path: "/opening-balances", component: OpeningBalances, name: "OpeningBalances" },
-		{ path: "/fiscal-years", component: FiscalYears, name: "FiscalYears" },
 		{ path: "/legacy-transactions", component: LegacyTransactions, name: "LegacyTransactions" },
+		{ path: "/fiscal-years", component: FiscalYears, name: "FiscalYears" },
 		{ path: "/work-logs", component: WorkLogs, name: "WorkLogs" },
 		{ path: "/time-leave", component: TimeLeave, name: "TimeLeave" },
 		{ path: "/hr-management/payroll", component: Payroll, name: "Payroll" },
+		{ path: "/hr-management/missing-work-logs", component: MissingWorkLogs, name: "MissingWorkLogs" },
 		{ path: "/hr-management/leave-taken", component: LeaveTaken, name: "LeaveTaken" },
 		{ path: "/profile", component: Profile, name: "Profile" },
 		{ path: "/todos", component: Todos, name: "Todos" },

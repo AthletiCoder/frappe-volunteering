@@ -11,9 +11,33 @@ const ACTION_ICONS = {
 	project_account_mapping: "folder", manage_employees: "user-plus", manage_users: "user-shield",
 	payroll: "wallet", employee_settings: "clipboard-check", leave_taken: "calendar-away", hr_attendance: "calendar-check",
 	fiscal_years: "calendar-check", payment_setup: "wallet",
+	employee_bank_details: "bank", hr_policy: "clipboard-check", time_leave_review: "calendar-away", work_log_review: "clock",
+	missing_logs: "clock", attendance: "people", hr_accountability: "people", regularization: "people",
 	vendor_purchases: "invoice",
 	my_purchase_requests: "invoice", purchase_approvals: "clipboard-check", approved_purchases: "wallet",
 };
+
+// HR's menu in the order the work comes up: people first, setup last. Anything
+// not listed here still appears, under "More".
+const HR_SECTIONS = [
+	["People", ["manage_employees", "employee_bank_details"]],
+	["Leave and attendance", ["time_leave_review", "work_log_review", "hr_attendance", "leave_taken", "missing_logs"]],
+	["Pay", ["payroll"]],
+	["Setup", ["employee_settings", "hr_policy", "expense_approval_limits"]],
+	["More", null],
+	["Older Desk pages", ["attendance", "hr_accountability", "regularization"]],
+];
+const HR_REVIEWS = ["time_leave_review", "work_log_review"];
+
+function hrLinks(actions) {
+	const placed = new Set(HR_SECTIONS.flatMap(([, ids]) => ids || []));
+	const sections = HR_SECTIONS.map(([section, ids]) => [
+		section,
+		ids ? ids.flatMap((id) => actions.filter((action) => action.id === id)) : actions.filter((action) => !placed.has(action.id)),
+	]).filter(([, rows]) => rows.length);
+	// A single section needs no heading.
+	return sections.flatMap(([section, rows]) => actionLinks(rows).map((link) => (sections.length > 1 ? { ...link, section } : link)));
+}
 
 function actionLinks(actions, ids) {
 	const selected = ids ? actions.filter((action) => ids.includes(action.id)) : actions;
@@ -59,7 +83,12 @@ export function buildSidebarItems(payload) {
 	if (buildRecordKinds(payload).length) items.push({ to: "/records", label: "Records", icon: "document-history" });
 
 	const workspaces = [];
-	const team = actionLinks(actions.team || []);
+	const hr = actions.hr_management || [];
+	// HR reviews everyone's leave and work logs, so those links sit with HR.
+	// "My team" is then only for HR staff who also have direct reports.
+	const isHr = hr.some((action) => ["manage_employees", "hr_attendance"].includes(action.id));
+	const reviews = isHr ? pick(actions.team || [], HR_REVIEWS) : [];
+	const team = actionLinks((actions.team || []).filter((action) => nav.team || !reviews.includes(action)));
 	if (nav.team && !team.length) team.push({ href: "/volunteering/team", label: "My team", icon: "people" });
 	addGroup(workspaces, "team", "My team", "people", team);
 	const accounts = actionLinks(actions.accounts || []);
@@ -71,10 +100,7 @@ export function buildSidebarItems(payload) {
 	if (nav.budget_health) accounts.push({ href: "/volunteering/budget-health", label: "Budget health", icon: "chart" });
 	for (const link of payload?.admin || []) accounts.push({ href: link.route, label: link.label, icon: "chart" });
 	addGroup(workspaces, "accounts", "Accounts", "bank", accounts);
-	addGroup(workspaces, "hr", "HR management", "user-plus", [
-		...actionLinks(actions.hr_management || []),
-		...(payload?.people || []).map((link) => ({ href: link.route, label: link.label, icon: "people" })),
-	]);
+	addGroup(workspaces, "hr", "HR management", "user-plus", hrLinks([...hr, ...reviews, ...(payload?.people || [])]));
 	addGroup(workspaces, "system", "System management", "user-shield", actionLinks(actions.system_management || []));
 	if (workspaces.length) items.push({ section: "Workspaces" }, ...workspaces);
 
