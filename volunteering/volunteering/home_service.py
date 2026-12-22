@@ -19,6 +19,7 @@ from volunteering.volunteering.expense_claim_portal import can_file_expense_clai
 from volunteering.volunteering.employee_requirements import LEAVE_OFF_MESSAGE, leave_applies
 from volunteering.volunteering.home_access import classify_home_access
 from volunteering.volunteering.home_cutover import home_project_filter, is_home_advance, is_home_project
+from volunteering.volunteering.legacy_transactions import ROUTE as LEGACY_TRANSACTIONS_ROUTE, can_access as can_open_legacy
 from volunteering.volunteering.workspace_setup import get_latest_ngo_event
 
 HOME_URL = "/volunteering/home"
@@ -440,7 +441,7 @@ def _accounts_actions(user):
 	]
 	if not is_manager:
 		return links
-	return [
+	manager_links = [
 		*links,
 		{
 			"id": "donations",
@@ -468,6 +469,14 @@ def _accounts_actions(user):
 			"route": "/volunteering/project-account-mapping",
 		},
 	]
+	if can_open_legacy(user):
+		manager_links.append({
+			"id": "legacy_transactions",
+			"label": _("Historical transactions"),
+			"hint": _("Record past expenditures and their bills."),
+			"route": LEGACY_TRANSACTIONS_ROUTE,
+		})
+	return manager_links
 
 
 def _project_actions(flags):

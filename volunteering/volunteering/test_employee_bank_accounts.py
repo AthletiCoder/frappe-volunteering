@@ -105,6 +105,7 @@ class UnitTestEmployeeBankDetails(UnitTestCase):
 					"opening_balances",
 					"bank_account",
 					"project_account_mapping",
+					"legacy_transactions",
 				],
 			),
 		):

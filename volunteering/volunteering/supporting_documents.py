@@ -14,11 +14,13 @@ MAX_PROOF_BYTES = 5 * 1024 * 1024
 PROOF_EXTENSIONS = {"pdf", "png", "jpg", "jpeg", "docx", "xlsx", "csv"}
 
 
-def parse_proof_documents(raw):
+def parse_proof_documents(raw, *, max_files=MAX_PROOF_FILES):
 	if raw is None:
 		return []
-	if not isinstance(raw, list) or len(raw) > MAX_PROOF_FILES:
-		frappe.throw(_("Attach no more than three proof documents."))
+	if not isinstance(raw, list):
+		frappe.throw(_("Invalid proof documents."))
+	if max_files is not None and len(raw) > max_files:
+		frappe.throw(_("Attach no more than three proof documents.") if max_files == MAX_PROOF_FILES else _("Attach no more than {0} documents.").format(max_files))
 	documents = []
 	for item in raw:
 		if not isinstance(item, dict) or set(item) != {"file_name", "content"}:

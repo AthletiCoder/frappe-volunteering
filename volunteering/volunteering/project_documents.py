@@ -10,7 +10,7 @@ from frappe.core.doctype.file.utils import get_safe_file_name
 from frappe.utils import cint
 
 from volunteering.volunteering import project_workspace as workspace
-from volunteering.volunteering import purchase_followups
+from volunteering.volunteering import legacy_transactions, purchase_followups
 from volunteering.volunteering.expense_approval_limits_portal import REVISION_DOCTYPE, can_manage_expense_approval_limits
 from volunteering.volunteering.hr_resources import PAYROLL_REVISION_DOCTYPE, is_payroll_manager
 
@@ -50,6 +50,10 @@ def supplier_bill_proof(file):
 	return file.attached_to_doctype == purchase_followups.DOCTYPE and bool(file.attached_to_name)
 
 
+def historical_bill(file):
+	return file.attached_to_doctype == legacy_transactions.DOCTYPE and bool(file.attached_to_name)
+
+
 def can_read(file, user=None):
 	from volunteering.volunteering.collaboration import file_scoped, can_read_file
 	if file_scoped(file):
@@ -65,6 +69,8 @@ def can_read(file, user=None):
 		return can_manage_expense_approval_limits(user)
 	if payroll_profile_proof(file):
 		return bool(cint(file.is_private) and is_payroll_manager(user))
+	if historical_bill(file):
+		return bool(cint(file.is_private) and legacy_transactions.can_access(user))
 	if supplier_bill_proof(file):
 		request = frappe.db.get_value(purchase_followups.DOCTYPE, file.attached_to_name, ["owner", "approver", "approved_by"], as_dict=True)
 		return bool(request and purchase_followups.has_permission(request, user, ptype="read"))
@@ -97,7 +103,7 @@ def has_permission(doc, user=None, ptype=None, **kwargs):
 
 	if scoped_file(doc):
 		return ptype in ("read", "select") and can_read(doc, user)
-	if opening_proof(doc) or approval_limit_proof(doc) or payroll_profile_proof(doc) or supplier_bill_proof(doc):
+	if opening_proof(doc) or approval_limit_proof(doc) or payroll_profile_proof(doc) or supplier_bill_proof(doc) or historical_bill(doc):
 		return ptype in ("read", "select", "print") and can_read(doc, user)
 	if scoped(doc):
 		return ptype in ("read", "select", "print") and can_read(doc, user)
@@ -138,8 +144,7 @@ def validate_change(doc, method=None):
 
 class ProjectAwareFile(File):
 	def is_downloadable(self):
-		if payroll_profile_proof(self):
-			# Payroll revisions are read through Home, with no Desk read permission.
+		if payroll_profile_proof(self) or historical_bill(self):
 			return can_read(self)
 		return can_read(self) and super().is_downloadable()
 
@@ -154,22 +159,40 @@ class ProjectAwareFile(File):
 		}):
 			frappe.throw(_("Payroll supporting documents can only be opened from payroll history."), frappe.PermissionError)
 
+	def _validate_historical_bill(self):
+		previous = self.get_doc_before_save()
+		if historical_bill(self) or (previous and historical_bill(previous)):
+			if not (self.is_new() and self.flags.historical_transaction_attachment and cint(self.is_private)
+				and legacy_transactions.can_access()):
+				frappe.throw(_("Bills are retained with their historical transaction."), frappe.PermissionError)
+		elif self.file_url and self.file_url.startswith("/private/files/") and frappe.db.exists("File", {
+			"file_url": self.file_url, "attached_to_doctype": legacy_transactions.DOCTYPE,
+		}):
+			frappe.throw(_("Historical bills can only be opened from their transaction."), frappe.PermissionError)
+
 	def before_insert(self):
 		self._validate_payroll_proof()
+		self._validate_historical_bill()
 		return super().before_insert()
 
 	def validate(self):
 		self._validate_payroll_proof()
+		self._validate_historical_bill()
 		return super().validate()
 
 	def save_file(self, content=None, decode=False, ignore_existing_file_check=False, overwrite=False):
-		if not payroll_profile_proof(self):
+		if not (payroll_profile_proof(self) or historical_bill(self)):
 			return super().save_file(content, decode, ignore_existing_file_check, overwrite)
-		self._validate_payroll_proof()
+		if historical_bill(self):
+			self._validate_historical_bill()
+			prefix = "historical-" + frappe.generate_hash(length=16)
+		else:
+			self._validate_payroll_proof()
+			prefix = f"payroll-{self.attached_to_name}"
 		file_name = self.file_name
 		# Prevent global content deduplication from sharing this private file with other documents.
 		self.flags.ignore_duplicate_entry_error = True
-		self.file_name = get_safe_file_name(f"payroll-{self.attached_to_name}-{file_name}")
+		self.file_name = get_safe_file_name(f"{prefix}-{file_name}")
 		try:
 			result = super().save_file(content, decode, ignore_existing_file_check=True)
 			self.content_hash = None
@@ -178,20 +201,22 @@ class ProjectAwareFile(File):
 			self.file_name = file_name
 
 	def _delete_file_on_disk(self):
-		if payroll_profile_proof(self):
+		if payroll_profile_proof(self) or historical_bill(self):
 			return self.delete_file_data_content()
 		return super()._delete_file_on_disk()
 
 	def on_trash(self):
 		if payroll_profile_proof(self):
 			frappe.throw(_("Supporting documents are retained with their payroll change."), frappe.PermissionError)
+		if historical_bill(self) and not (self.flags.historical_transaction_attachment and legacy_transactions.can_access()):
+			frappe.throw(_("Remove bills by editing their historical transaction."), frappe.PermissionError)
 		return super().on_trash()
 
 	def get_content(self, encodings=None):
 		from volunteering.volunteering.employee_bank_accounts import scoped_file
 
 		from volunteering.volunteering.collaboration import file_scoped
-		if payroll_profile_proof(self) and not can_read(self):
+		if (payroll_profile_proof(self) or historical_bill(self)) and not can_read(self):
 			frappe.throw(_("You cannot download this private document."), frappe.PermissionError)
 		if (scoped(self) or scoped_file(self) or opening_proof(self) or approval_limit_proof(self) or supplier_bill_proof(self) or file_scoped(self)) and not _writing.get() and not can_read(self):
 			frappe.throw(_("You cannot download this private document."), frappe.PermissionError)
@@ -253,7 +278,10 @@ def file_query(user=None):
 	payroll_scope = "1=1" if is_payroll_manager(user) else (
 		f"(`tabFile`.attached_to_doctype IS NULL OR `tabFile`.attached_to_doctype != {frappe.db.escape(PAYROLL_REVISION_DOCTYPE)})"
 	)
-	bank_scope = f"({bank_scope}) AND {chat_scope} AND {supplier_scope or '1=1'} AND {payroll_scope}"
+	historical_scope = "1=1" if legacy_transactions.can_access(user) else (
+		f"(`tabFile`.attached_to_doctype IS NULL OR `tabFile`.attached_to_doctype != {frappe.db.escape(legacy_transactions.DOCTYPE)})"
+	)
+	bank_scope = f"({bank_scope}) AND {chat_scope} AND {supplier_scope or '1=1'} AND {payroll_scope} AND {historical_scope}"
 	if workspace.is_project_manager(user):
 		return f"{bank_scope} AND {opening_scope}"
 	escaped = frappe.db.escape(user)

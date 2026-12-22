@@ -32,6 +32,7 @@ const ExpenseApprovalLimits = () => import("./views/ExpenseApprovalLimits.vue");
 const Donations = () => import("./views/Donations.vue");
 const OpeningBalances = () => import("./views/OpeningBalances.vue");
 const FiscalYears = () => import("./views/FiscalYears.vue");
+const LegacyTransactions = () => import("./views/LegacyTransactions.vue");
 const WorkLogs = () => import("./views/WorkLogs.vue");
 const TimeLeave = () => import("./views/TimeLeave.vue");
 const VendorPurchases = () => import("./views/VendorPurchases.vue");
@@ -55,6 +56,7 @@ const router = createRouter({
 		{ path: "/donations", component: Donations, name: "Donations" },
 		{ path: "/opening-balances", component: OpeningBalances, name: "OpeningBalances" },
 		{ path: "/fiscal-years", component: FiscalYears, name: "FiscalYears" },
+		{ path: "/legacy-transactions", component: LegacyTransactions, name: "LegacyTransactions" },
 		{ path: "/work-logs", component: WorkLogs, name: "WorkLogs" },
 		{ path: "/time-leave", component: TimeLeave, name: "TimeLeave" },
 		{ path: "/hr-management/payroll", component: Payroll, name: "Payroll" },

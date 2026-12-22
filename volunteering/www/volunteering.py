@@ -6,6 +6,7 @@ import os
 import frappe
 
 from volunteering.volunteering.home_access import require_logged_in_or_redirect
+from volunteering.volunteering.legacy_transactions import ROUTE as LEGACY_TRANSACTIONS_ROUTE, require_access as require_legacy_access
 
 no_cache = 1
 
@@ -18,8 +19,11 @@ def get_context(context):
 	require_logged_in_or_redirect()
 	# Home and Profile are safe for any authenticated account. Preserve the
 	# existing page-level role gate for every other workflow route.
-	if not is_open_home_route(frappe.local.request.path):
-		if frappe.local.request.path.rstrip("/") == "/volunteering/collaboration":
+	path = frappe.local.request.path.rstrip("/")
+	if path == LEGACY_TRANSACTIONS_ROUTE:
+		require_legacy_access()
+	elif not is_open_home_route(path):
+		if path == "/volunteering/collaboration":
 			from volunteering.volunteering.collaboration import _require
 			_require()
 		else:

@@ -1,0 +1,18 @@
+{
+ "doctype": "DocType",
+ "name": "Historical Transaction",
+ "module": "Volunteering",
+ "autoname": "hash",
+ "engine": "InnoDB",
+ "field_order": ["company", "transaction_reference", "transaction_date", "amount", "currency", "fingerprint"],
+ "fields": [
+  {"fieldname": "company", "fieldtype": "Link", "options": "Company", "label": "Company", "reqd": 1, "read_only": 1},
+  {"fieldname": "transaction_reference", "fieldtype": "Data", "label": "Transaction reference", "reqd": 1, "in_list_view": 1},
+  {"fieldname": "transaction_date", "fieldtype": "Date", "label": "Transaction date", "reqd": 1, "in_list_view": 1},
+  {"fieldname": "amount", "fieldtype": "Currency", "options": "currency", "label": "Amount", "reqd": 1, "non_negative": 1, "precision": "2", "in_list_view": 1},
+  {"fieldname": "currency", "fieldtype": "Link", "options": "Currency", "label": "Currency", "reqd": 1, "read_only": 1},
+  {"fieldname": "fingerprint", "fieldtype": "Data", "label": "Submission fingerprint", "hidden": 1, "read_only": 1}
+ ],
+ "permissions": [{"role": "Accounts Manager", "read": 1}],
+ "track_changes": 1
+}
