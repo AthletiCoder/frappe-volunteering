@@ -68,4 +68,5 @@ export async function expectNoDesk(page: Page) {
 // The sidebar opens one screen for each of these groups; the server still sends every link for the Android app.
 const TEAM_TIME_ROUTES = ["/volunteering/time-leave?view=team", "/volunteering/work-logs?view=team", "/volunteering/hr-management/attendance"];
 const MY_TIME_ROUTES = ["/volunteering/work-logs", "/volunteering/time-leave", "/volunteering/time-leave?type=WFH", "/volunteering/time-leave?type=Privilege%20Leave", "/volunteering/time-leave?type=Attendance%20Correction"];
-export const sidebarRoute = (route: string) => TEAM_TIME_ROUTES.includes(route) ? "/volunteering/team-time" : MY_TIME_ROUTES.includes(route) ? "/volunteering/my-time" : route;
+const PEOPLE_ROUTES = ["/volunteering/hr-management", "/volunteering/hr-management/leave-taken", "/volunteering/bank-account?enter=1", "/volunteering/team"];
+export const sidebarRoute = (route: string) => PEOPLE_ROUTES.includes(route) ? "/volunteering/people" : TEAM_TIME_ROUTES.includes(route) ? "/volunteering/team-time" : MY_TIME_ROUTES.includes(route) ? "/volunteering/my-time" : route;

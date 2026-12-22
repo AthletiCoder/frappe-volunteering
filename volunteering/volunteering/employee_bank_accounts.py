@@ -618,21 +618,44 @@ def get_all_employee_bank_details():
 	history = {}
 	for row in _requests({}, reveal=True, limit=0):
 		history.setdefault(row["employee"], []).append(row)
-	rows = []
-	for employee in _employees():
-		requests = history.get(employee.name, [])
-		current = next((row for row in requests if row["request_status"] == APPROVED), None)
-		if current:
-			current["in_use"] = _matches_approved_account(frappe.get_doc(REQUEST_DOCTYPE, current["name"]))
-		rows.append({
-			"employee": employee.name,
-			"employee_name": employee.employee_name or employee.name,
-			"status": employee.status,
-			"current": current,
-			"pending": next((row for row in requests if row["request_status"] == PENDING), None),
-			"history": [row for row in requests if row is not current],
-		})
-	return {"employees": rows}
+	return {"employees": [_full_details(employee, history.get(employee.name, [])) for employee in _employees()]}
+
+
+def _full_details(employee, requests):
+	"""One employee's current account in full, any pending change and every other request."""
+	current = next((row for row in requests if row["request_status"] == APPROVED), None)
+	if current:
+		current["in_use"] = _matches_approved_account(frappe.get_doc(REQUEST_DOCTYPE, current["name"]))
+	return {
+		"employee": employee.name,
+		"employee_name": employee.employee_name or employee.name,
+		"status": employee.status,
+		"current": current,
+		"pending": next((row for row in requests if row["request_status"] == PENDING), None),
+		"history": [row for row in requests if row is not current],
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def get_employee_bank_details(employee):
+	"""One employee for People: full details for Accounts Managers, the masked current account for HR."""
+	_logged_in()
+	accounts, hr = _is_accounts_manager(), _is_hr_manager()
+	if not accounts and not hr:
+		frappe.throw(_("Only an HR Manager or Accounts Manager can see an employee's bank details."), frappe.PermissionError)
+	person = frappe.db.get_value("Employee", cstr(employee).strip(), ["name", "employee_name", "status"], as_dict=True)
+	if not person:
+		frappe.throw(_("Choose an employee."))
+	is_own = person.name == get_employee_for_user(frappe.session.user)
+	result = {"can_view_all": accounts, "can_enter": hr and not is_own, "is_own": is_own}
+	if accounts:
+		return {**result, **_full_details(person, _requests({"employee": person.name}, reveal=True, limit=0))}
+	# HR's own account is managed from their own bank screen, as in the entry list.
+	rows = [] if is_own else _requests({"employee": person.name, "request_status": APPROVED}, limit=1)
+	return {
+		**result, "employee": person.name, "employee_name": person.employee_name or person.name, "status": person.status,
+		"current": {key: rows[0][key] for key in ("bank_name", "account_number_masked", "ifsc")} if rows else None,
+	}
 
 
 def _require_accounts_manager_view():

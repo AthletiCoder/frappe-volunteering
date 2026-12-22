@@ -35,6 +35,14 @@ Or open the Wiki app UI: `/wiki` → space **Sevamrita Wiki**.
 
 ## Team charter effective 1 December 2026
 
+**People** (`/volunteering/people`) has one page per employee. Its tabs follow the
+person's role: **Record** (HR Manager, HR User), **Bank details** (HR Manager sees
+the masked account and can enter a new one; Accounts Manager sees it in full),
+**Leave** taken and balances (HR Manager, System Manager), **Salary setup** (HR,
+System and Accounts Managers) and **Overview** (the employee's direct manager).
+It replaces Employees, Employee bank details, Leave taken and My team; their old
+links still open the matching part. The Android apps keep their own screens.
+
 **My time** (`/volunteering/my-time`) and **Team time** (`/volunteering/team-time`)
 in the Home website and the native SF Tasks **Time and leave** screen share the
 same request and review APIs. In Home,
@@ -81,15 +89,16 @@ statutory eligibility from an employee name or designation.
    expectations. The employee reporting form updates actual Employee records,
    checks reporting cycles and requires an audit reason. Editing a name in the
    published guide does not silently change an Employee record.
-3. **HR management → HR policy and leave balances** lets HR publish effective-dated leave and work-log rules and make
-   reasoned balance/attendance exceptions. Existing April–March leave allocations
+3. **HR management → HR policy** lets HR publish effective-dated leave and work-log rules. Leave balances are
+   adjusted, with a reason, in the **Leave** tab of the employee in People. Existing April–March leave allocations
    require explicit HR adoption into the calendar-year policy; the portal does
    not silently replace their balances.
-4. **HR management → Payroll** lets HR and Accounts Managers explicitly enrol employees for PF and/or Professional Tax,
+4. **People → Salary setup** lets HR and Accounts Managers explicitly enrol employees for PF and/or Professional Tax,
    select the Basic salary component, enter monthly Basic pay and record
    exemptions. Home uses Basic as gross for new profile revisions and shows estimated
    take-home after selected deductions. Configure PF and PT liability ledgers before submitting salaries.
-   HR and System Managers can publish dated changes to payroll rules from the same page.
+   HR and System Managers publish dated changes to payroll rules under **HR management → Payroll**, which
+   also has salary slips and ledger mappings.
    Company-wide switches can pause automatic PF and Professional Tax independently.
    Pausing PF covers both employee deductions and employer contributions. Individual
    payroll profiles retain their settings when either company switch is off.

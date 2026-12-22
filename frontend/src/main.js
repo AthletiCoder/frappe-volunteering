@@ -2,6 +2,7 @@ import "./index.css";
 import { createApp } from "vue";
 import { createRouter, createWebHistory } from "vue-router";
 import { initTheme } from "./lib/theme";
+import { movedPeopleRoute } from "./lib/people.js";
 import { movedTimeRoute } from "./lib/timeRoutes.js";
 import App from "./App.vue";
 import Home from "./views/Home.vue";
@@ -21,12 +22,10 @@ const PaymentSetup = () => import("./views/PaymentSetup.vue");
 const OfficeAddresses = () => import("./views/OfficeAddresses.vue");
 const Profile = () => import("./views/Profile.vue");
 const ProjectAccountMapping = () => import("./views/ProjectAccountMapping.vue");
-const Team = () => import("./views/Team.vue");
-const HRManagement = () => import("./views/HRManagement.vue");
+const People = () => import("./views/People.vue");
 const EmployeeSettings = () => import("./views/EmployeeSettings.vue");
 const Payroll = () => import("./views/Payroll.vue");
 const TeamTime = () => import("./views/TeamTime.vue");
-const LeaveTaken = () => import("./views/LeaveTaken.vue");
 const SystemManagement = () => import("./views/SystemManagement.vue");
 const ChartOfAccounts = () => import("./views/ChartOfAccounts.vue");
 const ExpenseApprovalLimits = () => import("./views/ExpenseApprovalLimits.vue");
@@ -65,7 +64,6 @@ const router = createRouter({
 		{ path: "/team-time", component: TeamTime, name: "TeamTime" },
 		{ path: "/hr-management/payroll", component: Payroll, name: "Payroll" },
 		{ path: "/hr-management/missing-work-logs", redirect: { path: "/team-time", query: { view: "month", missing: "1" } } },
-		{ path: "/hr-management/leave-taken", component: LeaveTaken, name: "LeaveTaken" },
 		{ path: "/profile", component: Profile, name: "Profile" },
 		{ path: "/todos", component: Todos, name: "Todos" },
 		{ path: "/records", component: Records, name: "Records" },
@@ -73,8 +71,11 @@ const router = createRouter({
 		{ path: "/advances", component: Advances, name: "Advances" },
 		{ path: "/advances/:name", component: Advances, name: "AdvanceDetail" },
 		{ path: "/advance-workflow", component: AdvanceWorkflow, name: "AdvanceWorkflow" },
-		{ path: "/team", component: Team, name: "Team" },
-		{ path: "/hr-management", component: HRManagement, name: "HRManagement" },
+		{ path: "/people/:employee?", component: People, name: "People" },
+		// Older addresses open the matching part of People.
+		{ path: "/team", redirect: movedPeopleRoute },
+		{ path: "/hr-management", redirect: movedPeopleRoute },
+		{ path: "/hr-management/leave-taken", redirect: movedPeopleRoute },
 		{ path: "/hr-management/attendance", redirect: to => ({ path: "/team-time", query: { ...to.query, view: "month" } }) },
 		{ path: "/hr-management/employee-settings", component: EmployeeSettings, name: "EmployeeSettings" },
 		{
@@ -123,7 +124,7 @@ const router = createRouter({
 	],
 });
 
-router.beforeEach(movedTimeRoute);
+router.beforeEach((to) => movedTimeRoute(to) || movedPeopleRoute(to));
 
 const root = document.querySelector("#app");
 

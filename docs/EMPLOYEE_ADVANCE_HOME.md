@@ -30,7 +30,7 @@ Legacy self-advance values are retained for old database compatibility but hidde
 
 ## Supervisor dashboard and freeze
 
-Any active Employee with active direct reports gets My team in Home and navigation at `/volunteering/team`; no new broad HR or Accounts role is required.
+Any active Employee with active direct reports gets their team under People in Home (`/volunteering/people`; `/volunteering/team` still opens it); no new broad HR or Accounts role is required.
 
 The dashboard is restricted to current direct reports. It shows work details, project memberships, attendance today/month, request counts and recent advances. It does not expose salaries, bank details, receipt files or ledger balances. Manager advance approval still uses the existing Desk workflow.
 

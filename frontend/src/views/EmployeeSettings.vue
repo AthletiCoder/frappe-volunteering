@@ -1,7 +1,7 @@
 <template>
 	<div class="mx-auto max-w-5xl space-y-5 pb-6">
 		<PageHeader title="Departments, grades and designations" eyebrow="HR management" subtitle="Manage the options shown on employee records.">
-			<template #actions><RouterLink to="/hr-management" class="btn-back">Back to employees</RouterLink></template>
+			<template #actions><RouterLink to="/people" class="btn-back">People</RouterLink></template>
 		</PageHeader>
 
 		<p v-if="loading" class="text-muted" role="status">Loading employee settings…</p>

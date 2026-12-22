@@ -33,7 +33,7 @@ test('System creates a login; HR links and edits its employee; System can reset 
 	expect(user.roles).toContain('Expense Approver');
 
 	await signIn(page, 'hr', '/volunteering/hr-management');
-	await page.getByRole('button', { name: 'Add employee', exact: true }).click();
+	await page.getByRole('link', { name: 'Add employee', exact: true }).click();
 	await page.getByLabel('First name *', { exact: true }).fill('Arjun');
 	await page.getByLabel('Last name', { exact: true }).fill(`QA${suffix}`);
 	await page.getByRole('combobox', { name: 'Gender *', exact: true }).selectOption('Male');
@@ -50,7 +50,7 @@ test('System creates a login; HR links and edits its employee; System can reset 
 	await page.getByRole('textbox', { name: 'Mobile', exact: true }).fill('9876543210');
 	await page.getByRole('button', { name: 'Save employee', exact: true }).click();
 	await expect(page.getByRole('status')).toContainText('was saved');
-	await page.reload();
+	await page.goto('/volunteering/people');
 	await page.getByLabel('Find an employee').fill(employee.name);
 	await page.locator('.directory-card').filter({ hasText: employee.name }).click();
 	await expect(page.getByRole('textbox', { name: 'Mobile', exact: true })).toHaveValue('9876543210');

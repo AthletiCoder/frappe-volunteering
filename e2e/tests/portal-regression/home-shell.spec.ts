@@ -47,7 +47,7 @@ test('HR and Accounts Managers reach Payroll through HR management with role-spe
 		const sidebar = page.getByRole('navigation', { name: 'Sections', exact: true });
 		await sidebar.locator('summary').filter({ hasText: 'HR management' }).click();
 		await sidebar.getByRole('link', { name: 'Payroll', exact: true }).click();
-		await expect(page.getByRole('heading', { name: 'Employee payroll setup' })).toBeVisible();
+		await expect(page.getByRole('link', { name: 'Set up an employee’s salary', exact: true })).toBeVisible();
 		if (actor === 'hr') {
 			await page.getByRole('button', { name: 'Payroll rules' }).click();
 			await expect(page.getByRole('checkbox', { name: 'Enable automatic Provident Fund', exact: true })).toBeVisible();
@@ -67,9 +67,9 @@ test('HR and Accounts Managers reach Payroll through HR management with role-spe
 
 test('HR employee directory groups paid and unpaid active employees and filters other statuses', async ({ page }) => {
 	await loginViaAPI(page.request, PERSONAS.hr.email, PERSONAS.hr.password);
-	const workspace = page.waitForResponse(response => response.url().endsWith('.get_hr_management_workspace'));
+	const workspace = page.waitForResponse(response => response.url().endsWith('.get_people'));
 	await page.goto('/volunteering/hr-management');
-	const { employees }: { employees: { status: string; is_unpaid: boolean }[] } = (await (await workspace).json()).message;
+	const { people: employees }: { people: { status: string; is_unpaid: boolean }[] } = (await (await workspace).json()).message;
 	const active = employees.filter(employee => employee.status === 'Active');
 	const filter = page.getByRole('combobox', { name: 'Employee view', exact: true });
 	await expect(filter).toHaveValue('Active');

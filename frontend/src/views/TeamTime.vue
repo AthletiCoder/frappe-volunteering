@@ -2,7 +2,7 @@
 	<div class="mx-auto max-w-7xl space-y-5 pb-6">
 		<PageHeader title="Team time" eyebrow="People" subtitle="Leave, attendance and work logs for the people you look after.">
 			<template #actions>
-				<RouterLink v-if="canOverride" to="/hr-management/leave-taken" class="btn-secondary">Leave taken</RouterLink>
+				<RouterLink v-if="canOverride" :to="{ path: employee ? `/people/${encodeURIComponent(employee)}` : '/people', query: { tab: 'leave' } }" class="btn-secondary">Leave taken and balances</RouterLink>
 				<button v-if="canOverride" type="button" class="btn-secondary" :disabled="busy" @click="setQuery({ view: 'review', new: '1', date: undefined, of: undefined })">Request for an employee</button>
 			</template>
 		</PageHeader>

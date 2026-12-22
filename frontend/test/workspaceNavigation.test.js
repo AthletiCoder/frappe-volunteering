@@ -71,7 +71,7 @@ test("combined management roles keep every permitted link but Home shows selecte
 		programs: { workspace_route: "/desk/volunteering", report_route: "/desk/event-report" },
 	};
 	const menuLinks = buildSidebarItems(payload).flatMap((item) => item.children || []).map((child) => child.href);
-	for (const group of Object.values(payload.actions)) for (const row of group) assert.ok(menuLinks.includes(row.route), `${row.id} is missing`);
+	for (const group of Object.values(payload.actions)) for (const row of group) assert.ok(menuLinks.includes(["manage_employees", "my_team"].includes(row.id) ? "/volunteering/people" : row.route), `${row.id} is missing`);
 	for (const route of ["/volunteering/budget-health", "/desk/hr-report", "/desk/accounting-settings", "/desk/volunteering", "/desk/event-report"]) assert.ok(menuLinks.includes(route));
 	assert.ok(menuLinks.includes("/volunteering/expense-claim-workflow?view=classification"));
 	assert.ok(menuLinks.includes("/volunteering/expense-claim-workflow?view=reimbursement"));
@@ -150,30 +150,29 @@ const hrPayload = (nav = {}) => ({
 	people: ["regularization", "hr_accountability"].map((id) => ({ id, label: id, route: `/desk/${id}` })),
 });
 
-test("HR menu is grouped by task and opens one Team time screen", () => {
+test("HR menu is grouped by task and opens one People and one Team time screen", () => {
 	const items = buildSidebarItems(hrPayload());
 	const sections = {};
 	for (const link of items.find((item) => item.id === "hr").children) (sections[link.section] ||= []).push(link.label);
 	assert.deepEqual(sections, {
-		People: ["manage_employees", "employee_bank_details"],
-		"Leave and attendance": ["Team time", "leave_taken"],
-		Pay: ["payroll"],
-		Setup: ["employee_settings", "hr_policy", "expense_approval_limits"],
+		"People and pay": ["People", "Team time", "payroll"],
+		Setup: ["employee_settings", "HR policy", "expense_approval_limits"],
 		More: ["future_hr_action"],
 		"Older Desk pages": ["hr_accountability", "regularization"],
 	});
 	assert.equal(items.some((item) => item.id === "team"), false);
 });
 
-test("My team stays for HR staff with direct reports and for team leads", () => {
+test("People is listed once: with HR for HR staff, under My team for team leads", () => {
 	const both = buildSidebarItems(hrPayload({ team: true }));
-	assert.deepEqual(both.find((item) => item.id === "team").children.map((link) => link.label), ["my_team"]);
+	assert.equal(both.some((item) => item.id === "team"), false);
+	assert.equal(both.find((item) => item.id === "hr").children.filter((link) => link.href === "/volunteering/people").length, 1);
 	assert.equal(both.find((item) => item.id === "hr").children.filter((link) => link.href === "/volunteering/team-time").length, 1);
 	const lead = hrPayload({ team: true });
 	lead.actions.hr_management = [];
 	lead.people = [];
 	const items = buildSidebarItems(lead);
-	assert.deepEqual(items.find((item) => item.id === "team").children.map((link) => link.label), ["my_team", "Team time"]);
+	assert.deepEqual(items.find((item) => item.id === "team").children.map((link) => link.label), ["People", "Team time"]);
 	assert.equal(items.some((item) => item.id === "hr"), false);
 });
 
@@ -183,7 +182,7 @@ test("a payroll-only menu has no headings and does not gain HR reviews", () => {
 		team: [{ id: "work_log_review", label: "Work log review", route: "/volunteering/work-logs?view=team" }],
 	} };
 	const items = buildSidebarItems(payload);
-	assert.deepEqual(items.find((item) => item.id === "hr").children.map((link) => [link.label, link.section]), [["Payroll", undefined]]);
+	assert.deepEqual(items.find((item) => item.id === "hr").children.map((link) => [link.label, link.section]), [["People", undefined], ["Payroll", undefined]]);
 	assert.equal(items.find((item) => item.id === "team").children.length, 1);
 });
 

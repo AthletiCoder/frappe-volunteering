@@ -189,7 +189,7 @@ test("advance list, request form and Team dashboard", async ({
     await auditMobileLayout(page, testInfo, "advance-request");
   });
   await test.step("team", async () => {
-    await openRoute(page, PERSONAS.manager, "/volunteering/team", "My team");
+    await openRoute(page, PERSONAS.manager, "/volunteering/team", /^(People|My team)$/);
     await auditMobileLayout(page, testInfo, "team");
   });
 });
@@ -319,10 +319,10 @@ test("HR and System Management workspaces", async ({ page }, testInfo) => {
       page,
       PERSONAS.hr,
       "/volunteering/hr-management",
-      "Employees",
+      "People",
     );
     await auditMobileLayout(page, testInfo, "hr-management");
-    await page.getByRole("button", { name: "Add employee" }).click();
+    await page.getByRole("link", { name: "Add employee" }).click();
     await expect(
       page.getByRole("heading", { name: "Add employee" }),
     ).toBeVisible();

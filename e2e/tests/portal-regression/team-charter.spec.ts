@@ -37,8 +37,7 @@ for(const width of [1440,390])test.describe(`${width}px revised team charter`,()
   await page.getByRole('button',{name:'Save holiday',exact:true}).click();
   await expect(page.getByRole('status')).toContainText('Holiday calendar updated');
   await expect(page.getByText(name,{exact:true})).toBeVisible();
-  await page.goto('/volunteering/hr-management/payroll');
-  await page.getByLabel('Payroll employee',{exact:true}).selectOption(fixture.employees.employee);
+  await page.goto(`/volunteering/people/${fixture.employees.employee}?tab=salary`);
   await page.getByLabel('Monthly basic (INR)',{exact:true}).fill('31000');
   await expect(page.getByText('Calculated monthly gross',{exact:true}).locator('..')).toContainText('₹31,000.00');
   await expect(page.getByLabel('Monthly gross (INR)',{exact:true})).toHaveCount(0);
@@ -57,7 +56,6 @@ for(const width of [1440,390])test.describe(`${width}px revised team charter`,()
   expect(savedPay.gross_after_absence).toBe(31000);
   await expect(takeHome).toContainText(money(savedPay.net_before_other_deductions));
   await page.reload();
-  await page.getByLabel('Payroll employee',{exact:true}).selectOption(fixture.employees.employee);
   await expect(takeHome).toContainText(money(savedPay.net_before_other_deductions));
   await page.getByLabel('Payroll month',{exact:true}).fill('2026-12');
   await page.getByLabel('Unpaid equivalent days',{exact:true}).fill('1');
@@ -66,11 +64,9 @@ for(const width of [1440,390])test.describe(`${width}px revised team charter`,()
   const adjustedPay = (await (await unpaidPreview).json()).message;
   await expect(page.getByText('Salary reduction',{exact:true}).locator('..')).toContainText('₹1,000.00');
   await expect(takeHome).toContainText(money(adjustedPay.net_before_other_deductions));
-  await page.getByRole('button',{name:'Payroll rules',exact:true}).click();
-  await expect(page.getByRole('heading',{name:'Payroll rules',exact:true})).toBeVisible();
-  const refreshedPreview = page.waitForResponse(response => response.url().endsWith('.preview_payroll'));
-  await page.getByRole('button',{name:'Employee setup',exact:true}).click();
-  expect((await refreshedPreview).ok()).toBeTruthy();
+  await page.getByRole('tab',{name:'Record',exact:true}).click();
+  await expect(page.getByLabel('First name *',{exact:true})).toBeVisible();
+  await page.getByRole('tab',{name:'Salary setup',exact:true}).click();
   await expect(takeHome).toContainText(money(adjustedPay.net_before_other_deductions));
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
   await page.screenshot({path:`output/team-charter-20261125/payroll-${width}.png`,fullPage:true});

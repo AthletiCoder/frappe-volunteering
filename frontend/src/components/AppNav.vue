@@ -96,8 +96,8 @@ function isActiveHref(href) {
 	return [...url.searchParams].every(([key, value]) => String(route.query[key] ?? "") === value);
 }
 
-// The closest match only: Payroll sits under the Employees address, but opening
-// it should not highlight both.
+// The closest match only: one address can sit under another, and opening
+// the inner one should not highlight both.
 function activeChild(children) {
 	return children.map((child) => child.href).filter(isActiveHref).sort((a, b) => b.length - a.length)[0];
 }
