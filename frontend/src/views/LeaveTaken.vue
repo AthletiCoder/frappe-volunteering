@@ -1,7 +1,7 @@
 <template>
 	<div class="mx-auto max-w-5xl space-y-5 pb-6">
 		<PageHeader title="Leave taken" eyebrow="HR management" subtitle="See approved leave days for an employee over a date range.">
-			<template #actions><RouterLink to="/time-leave?view=team" class="btn-back">Team review</RouterLink></template>
+			<template #actions><RouterLink to="/team-time" class="btn-back">Team time</RouterLink></template>
 		</PageHeader>
 
 		<p v-if="loading" class="text-muted" role="status">Loading employees…</p>

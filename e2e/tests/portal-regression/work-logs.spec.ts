@@ -58,11 +58,11 @@ test("HR opens attendance and work logs for the same employee and date", async (
   await page.context().clearCookies();
   await loginViaAPI(page.request, PERSONAS.hr.email, PERSONAS.hr.password);
   await page.goto("/volunteering/hr-management");
-  await page.getByRole("link", { name: "Attendance calendar", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Attendance calendar", exact: true })).toBeVisible();
-  const employee = page.getByRole("combobox", { name: "Employee", exact: true });
-  await employee.fill(logs.calendar_employee.name);
-  const calendar = page.getByRole("region", { name: "Employee attendance calendar" });
+  await page.getByRole("link", { name: "Team time", exact: true }).click();
+  await page.getByRole("tab", { name: "Month", exact: true }).click();
+  await expect(page.locator(".team-grid")).toBeVisible();
+  await page.getByLabel("Employee", { exact: true }).selectOption(logs.calendar_employee.name);
+  const calendar = page.locator(".person-grid");
   await expect(calendar).toBeVisible();
   const entry = logs.days.find((day: any) => day.name && day.status === "Draft") ||
     logs.days.find((day: any) => day.can_open && !day.name && !day.logging_off);
@@ -73,11 +73,11 @@ test("HR opens attendance and work logs for the same employee and date", async (
   await page.getByRole("link", { name: entry.name ? "Open work log" : "Add work log", exact: true }).click();
   await expect(page.getByLabel("Work date")).toHaveValue(entry.date);
   await expect(page.getByLabel("HR exception reason")).toBeVisible();
-  await page.getByRole("link", { name: "Attendance calendar", exact: true }).filter({ visible: true }).last().click();
+  await page.locator(".btn-back").click();
   await expect(calendar.locator(`[data-date="${entry.date}"]`)).toHaveAttribute("aria-pressed", "true");
   await page.setViewportSize({ width: 390, height: 844 });
   await calendar.locator(`[data-date="${entry.date}"]`).click();
-  await expect(page.locator('section[aria-labelledby="attendance-day-heading"]')).toBeFocused();
+  await expect(page.locator('section[aria-labelledby="team-day"]')).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -130,9 +130,10 @@ test("employee draft and submission, manager review, and private notes", async (
 
   await page.context().clearCookies();
   await loginViaAPI(page.request, PERSONAS.manager.email, PERSONAS.manager.password);
-  await page.goto("/volunteering/work-logs?view=team");
-  await page.locator(".person-card").filter({ hasText: before.calendar_employee.employee_name }).click();
-  await page.locator(`[data-date="${date}"]`).click();
+  await page.goto(`/volunteering/team-time?view=month&month=${date.slice(0, 7)}`);
+  await page.locator(".team-grid").getByRole("button", { name: before.calendar_employee.employee_name, exact: true }).click();
+  await page.locator(`.person-day[data-date="${date}"]`).click();
+  await page.getByRole("link", { name: "Review work log", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Manager review", exact: true })).toBeVisible();
   await page.getByLabel("Private review notes", { exact: true }).fill("Private manager-only regression note.");
   await page.getByRole("button", { name: "Mark as reviewed", exact: true }).click();
@@ -148,31 +149,27 @@ test("employee draft and submission, manager review, and private notes", async (
 });
 
 
-test("reviewer sees people first and calendar navigation stays scoped to the selected employee", async ({ page }) => {
+test("a manager's own logs and their team's time are separate screens", async ({ page }) => {
   await loginViaAPI(page.request, PERSONAS.manager.email, PERSONAS.manager.password);
   await page.goto("/volunteering/work-logs");
-  await expect(page.getByRole("navigation", { name: "Work log views" })).toBeVisible();
-  await page.getByRole("button", { name: "Team review", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Team work log", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Your team", exact: true })).toBeVisible();
-  const reviewTab = page.getByRole("button", { name: "Team review", exact: true });
-  const box = await reviewTab.boundingBox();
-  expect(box).not.toBeNull();
-  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.textContent?.trim(), { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 })).toBe("Team review");
-  const person = page.locator(".person-card").first();
-  await expect(person).toBeVisible();
-  await person.click();
+  await expect(page.getByRole("heading", { name: "My work log", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Work log calendar" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Team review", exact: true })).toHaveCount(0);
+
+  // Older links to the team list open Team time.
+  await page.goto("/volunteering/work-logs?view=team");
+  await expect(page).toHaveURL(/\/team-time\?view=month/);
+  await expect(page.getByRole("heading", { name: "Team time", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Show", { exact: true })).toHaveCount(0);
+  await page.locator(".team-grid .name-cell button").first().click();
+  await expect(page.locator(".person-day").first()).toBeVisible();
   const selected = new URL(page.url()).searchParams.get("employee");
   expect(selected).toBeTruthy();
-  await expect(page.getByRole("region", { name: "Work log calendar" })).toBeVisible();
   await page.getByRole("button", { name: "Previous month", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Work log calendar" })).toBeVisible();
+  await expect(page).toHaveURL(/month=\d{4}-\d{2}/);
+  await expect(page.locator(".person-day").first()).toBeVisible();
   expect(new URL(page.url()).searchParams.get("employee")).toBe(selected);
-  await page.getByRole("button", { name: "Back to team", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Team work log", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Your team", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "My logs", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Work log calendar" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "My work log", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Show all people", exact: true }).click();
+  await expect(page.locator(".team-grid")).toBeVisible();
   expect(new URL(page.url()).searchParams.has("employee")).toBe(false);
 });

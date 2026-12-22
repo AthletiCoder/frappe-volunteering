@@ -2,7 +2,6 @@
   <div class="max-w-6xl mx-auto space-y-5">
     <PageHeader title="Time and leave" subtitle="Your leave, weekly offs and attendance requests." eyebrow="People">
       <template #actions>
-        <RouterLink v-if="workspace.can_override && tab === 'team'" to="/hr-management/leave-taken" class="btn-secondary">Leave taken</RouterLink>
         <button v-if="(workspace.eligible || workspace.can_override) && tab !== 'policy'" class="btn-primary" @click="newRequest()">New request</button>
       </template>
     </PageHeader>
@@ -23,7 +22,7 @@
         <div v-else-if="tab === 'mine'" class="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
           <section class="form-card !p-4 sm:!p-5"><p class="text-[13px] text-muted">Paid leave remaining</p><p class="mt-1.5 font-display text-2xl font-semibold tabular-nums text-ink sm:text-3xl">{{ number(workspace.paid_balance) }} <span class="text-sm font-normal">days</span></p></section>
           <section class="form-card !p-4 sm:!p-5"><p class="text-[13px] text-muted">Compensatory leave remaining</p><p class="mt-1.5 font-display text-2xl font-semibold tabular-nums text-navy-900 sm:text-3xl">{{ number(workspace.comp_balance) }} <span class="text-sm font-normal">days</span></p></section>
-          <section class="form-card col-span-2 !p-4 sm:col-span-1 sm:!p-5"><p class="text-[13px] text-muted">Leave year</p><p class="mt-1.5 font-semibold text-ink">{{ date(workspace.leave_year?.[0]) }} – {{ date(workspace.leave_year?.[1]) }}</p><p class="text-xs text-muted mt-2">{{ workspace.policy?.monthly_leave }} days earned each month</p></section>
+          <section class="form-card col-span-2 !p-4 sm:col-span-1 sm:!p-5"><p class="text-[13px] text-muted">Leave year</p><p class="mt-1.5 font-semibold text-ink">{{ timeDate(workspace.leave_year?.[0]) }} – {{ timeDate(workspace.leave_year?.[1]) }}</p><p class="text-xs text-muted mt-2">{{ workspace.policy?.monthly_leave }} days earned each month</p></section>
         </div>
         <p v-if="workspace.legacy_allocation && tab === 'mine'" class="form-card text-sm">Your existing allocation keeps its original year and accrual schedule. HR can verify its balance and adopt the calendar-year policy without granting it twice.</p>
         <section v-if="editing" class="form-card request-card space-y-4">
@@ -53,24 +52,8 @@
           </form>
         </section>
         <div :class="{ 'leave-triage': selected }">
-        <section v-if="selected" class="kit-panel request-detail leave-triage__detail space-y-4">
-          <div class="flex items-start justify-between gap-3"><div class="flex min-w-0 gap-3"><span class="request-detail__icon" aria-hidden="true"><Icon :name="requestIcon(selected)" size="sm" /></span><div class="min-w-0"><h2 class="font-display text-lg font-semibold text-ink">{{ selected.type }}</h2><p class="text-sm text-muted">{{ selected.employee_name }} · {{ selected.name }}</p></div></div><button class="btn-secondary shrink-0" :disabled="busy" @click="selected = null">Close</button></div>
-          <ProgressTracker class="border-y border-line py-4" :steps="timeRequestSteps(selected.status)" label="Request progress" />
-          <p class="font-medium">{{ requestDates(selected) }} · {{ selected.status }}</p><p class="whitespace-pre-wrap">{{ selected.reason }}</p>
-          <p v-if="selected.hr_exception_reason" class="text-sm rounded-lg bg-amber-50 p-3">HR exception: {{ selected.hr_exception_reason }}</p>
-          <p v-if="selected.decision_reason" class="text-sm text-muted">Decision: {{ selected.decision_reason }}</p>
-          <div v-if="selected.certificate_url" class="text-sm"><a :href="selected.certificate_url" target="_blank" class="text-accent underline">Open private supporting certificate</a></div>
-          <p v-if="selected.childbirth_date" class="text-sm">Childbirth date: {{date(selected.childbirth_date)}} · {{selected.parental_case}}</p>
-          <p v-if="selected.eligibility_verified_by" class="text-sm rounded-lg bg-soft p-3">Eligibility verified by {{selected.eligibility_verified_by}}: {{selected.eligibility_reason}}</p>
-          <label v-if="selected.can_attach_certificate" class="field-label">Attach supporting certificate<input type="file" accept=".pdf,.png,.jpg,.jpeg" class="field-input" :disabled="busy" @change="selectCertificate($event,true)" /></label>
-          <div v-if="selected.can_verify_eligibility" class="space-y-3 rounded-xl border border-line p-4"><p class="text-sm">Verify the applicable parental entitlement and eligibility. For maternity, check the qualifying service/work record and birth, adoption or commissioning circumstances.</p><label class="field-label">HR eligibility verification notes<textarea v-model.trim="eligibilityReason" minlength="10" rows="2" class="field-input"></textarea></label><button class="btn-secondary" :disabled="busy || eligibilityReason.length < 10" @click="verifyEligibility">Verify parental eligibility</button></div>
-          <template v-if="selected.can_decide || selected.can_cancel || selected.can_reverse">
-            <div v-if="selected.type === 'Compensatory Credit' && workspace.can_override" class="form-grid"><label class="field-label">Credit days<select v-model.number="decision.credit_days" class="field-input"><option :value="0">Choose after review</option><option :value="0.5">Half day</option><option :value="1">One day</option></select></label><label class="field-label">Valid until<input v-model="decision.valid_until" type="date" class="field-input" /></label></div>
-            <label class="field-label">Decision / cancellation reason<textarea v-model.trim="decision.reason" rows="2" class="field-input" maxlength="2000"></textarea></label>
-            <label v-if="workspace.can_override" class="field-label">HR exception reason <span class="font-normal text-muted">Required to waive policy or change credit</span><textarea v-model.trim="decision.override" rows="2" class="field-input" maxlength="2000"></textarea></label>
-            <div class="flex flex-wrap gap-3 justify-end"><button v-if="selected.can_cancel" class="btn-secondary" :disabled="busy || decision.reason.length < 10" @click="decide('cancel')">Cancel request</button><button v-if="selected.can_reverse" class="btn-secondary" :disabled="busy || decision.reason.length < 10" @click="decide('reverse')">Reverse approval</button><button v-if="selected.can_decide" class="btn-secondary" :disabled="busy || decision.reason.length < 10" @click="decide('reject')">Reject</button><button v-if="selected.can_decide" class="btn-primary" :disabled="busy" @click="decide('approve')">Approve</button></div>
-          </template>
-        </section>
+        <TimeRequestDetail v-if="selected" :key="selected.name" v-model:busy="busy" :request="selected" :can-override="workspace.can_override"
+          @close="selected = null" @updated="requestUpdated" @decided="requestDecided" @error="error = $event" />
         <div class="list-board leave-triage__list">
           <aside class="min-w-0 space-y-3">
             <div class="filter-rail kit-panel" role="group" aria-label="Filter requests by status">
@@ -78,19 +61,17 @@
                 <span class="filter-btn__dot" :class="option.tone"></span><span class="min-w-0 flex-1 truncate text-left">{{ option.label }}</span><span class="filter-btn__count">{{ option.count }}</span>
               </button>
             </div>
-            <label v-if="tab === 'team'" class="field-label kit-panel block p-3">Employee<select v-model="employeeFilter" aria-label="Filter by employee" class="field-input" @change="load"><option value="">All team members</option><option v-for="person in workspace.people" :key="person.name" :value="person.name">{{ person.employee_name }}</option></select></label>
           </aside>
           <section class="min-w-0" aria-label="Requests">
             <div v-if="filteredRequests.length" class="kit-panel overflow-hidden">
               <button v-for="request in filteredRequests" :key="request.doctype + request.name" type="button" class="leave-row group" :class="{ 'leave-row--open': request.status === 'Open', 'leave-row--active': selected && selected.name === request.name && selected.doctype === request.doctype }" :aria-current="selected && selected.name === request.name && selected.doctype === request.doctype ? 'true' : undefined" @click="openRequest(request)">
-                <Avatar v-if="tab === 'team'" :name="request.employee_name" />
-                <span v-else class="leave-row__icon"><Icon :name="requestIcon(request)" size="sm" /></span>
+                <span class="leave-row__icon"><Icon :name="timeRequestIcon(request)" size="sm" /></span>
                 <span class="min-w-0 flex-1">
-                  <span class="flex flex-wrap items-center gap-x-2 gap-y-0.5"><span class="text-sm font-semibold text-ink">{{ tab === 'team' ? request.employee_name : request.type }}</span><span v-if="tab === 'team'" class="kind-tag">{{ request.type }}</span><span class="text-xs text-muted">{{ requestDates(request) }}</span></span>
+                  <span class="flex flex-wrap items-center gap-x-2 gap-y-0.5"><span class="text-sm font-semibold text-ink">{{ request.type }}</span><span class="text-xs text-muted">{{ timeRequestDates(request) }}</span></span>
                   <span class="mt-0.5 block truncate text-[13px] text-ink-2">{{ request.reason }}</span>
                   <span v-if="request.requires_hr && request.status === 'Open'" class="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-warn"><Icon name="user-shield" size="sm" />HR decision required</span>
                 </span>
-                <span class="leave-status" :class="statusTone(request.status)"><span class="h-1.5 w-1.5 rounded-full bg-current"></span>{{ request.status }}</span>
+                <span class="leave-status" :class="timeStatusTone(request.status)"><span class="h-1.5 w-1.5 rounded-full bg-current"></span>{{ request.status }}</span>
                 <Icon name="arrow-right" size="sm" class="hidden shrink-0 text-muted transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-navy-900 sm:block" />
               </button>
             </div>
@@ -98,12 +79,12 @@
           </section>
         </div>
         </div>
-        <section v-if="tab === 'mine' && workspace.credits?.length" class="form-card"><h2 class="form-title">Compensatory credits</h2><div v-for="credit in workspace.credits" :key="credit.name" class="py-3 border-t border-line flex flex-wrap justify-between gap-2 text-sm"><span>Worked {{ date(credit.from_date) }} · {{ number(credit.credit_days) }} day(s)</span><span>{{ number(credit.available) }} available · valid through {{ date(credit.valid_until) }}</span></div></section>
+        <section v-if="tab === 'mine' && workspace.credits?.length" class="form-card"><h2 class="form-title">Compensatory credits</h2><div v-for="credit in workspace.credits" :key="credit.name" class="py-3 border-t border-line flex flex-wrap justify-between gap-2 text-sm"><span>Worked {{ timeDate(credit.from_date) }} · {{ number(credit.credit_days) }} day(s)</span><span>{{ number(credit.available) }} available · valid through {{ timeDate(credit.valid_until) }}</span></div></section>
       </template>
       <template v-else-if="workspace.can_override">
         <HrPolicyEditor section="time_leave" />
         <section class="form-card space-y-4"><h2 class="form-title">Employee balance and leave-year adoption</h2><label class="field-label">Employee<select aria-label="Employee" v-model="balanceEmployee" class="field-input" @change="balancePreview = null"><option value="">Choose employee</option><option v-for="person in workspace.people" :key="person.name" :value="person.name">{{ person.employee_name }}</option></select></label><button class="btn-secondary" :disabled="!balanceEmployee || busy" @click="previewBalance">Preview current balance</button>
-          <template v-if="balancePreview"><div class="rounded-xl bg-slate-50 p-4 space-y-1 text-sm"><p>Current balance: <strong>{{ number(balancePreview.balance) }} days</strong></p><p>Current allocation: {{ date(balancePreview.allocation?.from_date) }} – {{ date(balancePreview.allocation?.to_date) }}</p><p v-if="balancePreview.has_future_leave" class="text-amber-700">Resolve open or future approved leave before adopting a different year.</p></div><label class="field-label">Reason<textarea v-model.trim="balanceReason" rows="2" minlength="10" maxlength="2000" class="field-input"></textarea></label><div class="form-grid"><label class="field-label">Adjust by days <span class="font-normal">Use a negative number to reduce</span><input v-model.number="balanceAdjustment" type="number" step="0.25" class="field-input" /></label><div class="flex items-end"><button class="btn-primary" :disabled="busy || balanceReason.length < 10 || !balanceAdjustment" @click="adjustBalance">Post balance adjustment</button></div></div><div v-if="balancePreview.needs_adoption" class="border-t border-line pt-5 space-y-3"><p class="text-sm">Adoption closes the old allocation as of yesterday, retains its past entries, and starts a new allocation today through the end of the configured leave year. Verify the opening amount before continuing.</p><label class="field-label">Verified opening balance<input v-model.number="openingBalance" type="number" step="0.25" class="field-input" /></label><label class="flex gap-2 text-sm items-start"><input v-model="confirmAdoption" type="checkbox" class="mt-1" /> I checked the opening balance and understand this changes the allocation period.</label><button class="btn-secondary" :disabled="busy || !confirmAdoption || balanceReason.length < 10 || balancePreview.has_future_leave" @click="adoptYear">Adopt leave year with this opening balance</button></div></template>
+          <template v-if="balancePreview"><div class="rounded-xl bg-slate-50 p-4 space-y-1 text-sm"><p>Current balance: <strong>{{ number(balancePreview.balance) }} days</strong></p><p>Current allocation: {{ timeDate(balancePreview.allocation?.from_date) }} – {{ timeDate(balancePreview.allocation?.to_date) }}</p><p v-if="balancePreview.has_future_leave" class="text-amber-700">Resolve open or future approved leave before adopting a different year.</p></div><label class="field-label">Reason<textarea v-model.trim="balanceReason" rows="2" minlength="10" maxlength="2000" class="field-input"></textarea></label><div class="form-grid"><label class="field-label">Adjust by days <span class="font-normal">Use a negative number to reduce</span><input v-model.number="balanceAdjustment" type="number" step="0.25" class="field-input" /></label><div class="flex items-end"><button class="btn-primary" :disabled="busy || balanceReason.length < 10 || !balanceAdjustment" @click="adjustBalance">Post balance adjustment</button></div></div><div v-if="balancePreview.needs_adoption" class="border-t border-line pt-5 space-y-3"><p class="text-sm">Adoption closes the old allocation as of yesterday, retains its past entries, and starts a new allocation today through the end of the configured leave year. Verify the opening amount before continuing.</p><label class="field-label">Verified opening balance<input v-model.number="openingBalance" type="number" step="0.25" class="field-input" /></label><label class="flex gap-2 text-sm items-start"><input v-model="confirmAdoption" type="checkbox" class="mt-1" /> I checked the opening balance and understand this changes the allocation period.</label><button class="btn-secondary" :disabled="busy || !confirmAdoption || balanceReason.length < 10 || balancePreview.has_future_leave" @click="adoptYear">Adopt leave year with this opening balance</button></div></template>
         </section>
       </template>
     </template>
@@ -117,16 +98,14 @@ import PeopleCentre from './PeopleCentre.vue';
 import HrPolicyEditor from '../components/HrPolicyEditor.vue';
 import {timeLeaveHasCategory, timeLeaveCategory} from "../lib/timeLeaveForm.js";
 import PageHeader from '../components/PageHeader.vue';
-import Avatar from '../components/Avatar.vue';
 import Icon from '../components/Icon.vue';
-import ProgressTracker from '../components/ProgressTracker.vue';
-import { timeRequestSteps } from '../lib/requestProgress.js';
+import TimeRequestDetail from '../components/TimeRequestDetail.vue';
+import { timeDate, timeRequestDates, timeRequestIcon, timeStatusTone, uploadCertificate } from '../lib/timeRequests.js';
 import { call } from '../lib/frappe';
 const API = 'volunteering.volunteering.time_leave_portal.', BALANCE = 'volunteering.volunteering.hr_leave_balances.';
-const route = useRoute(), workspace = ref({}), tab = ref(route.query.view === 'team' ? 'team' : route.query.view === 'policy' ? 'policy' : 'mine');
-const loading = ref(true), busy = ref(false), error = ref(''), notice = ref(''), editing = ref(false), selected = ref(null), status = ref(''), employeeFilter = ref('');
-const eligibilityReason=ref('');
-const form = reactive({}), decision = reactive({reason:'', override:'', credit_days:1, valid_until:''});
+const route = useRoute(), workspace = ref({}), tab = ref(route.query.view === 'policy' ? 'policy' : 'mine');
+const loading = ref(true), busy = ref(false), error = ref(''), notice = ref(''), editing = ref(false), selected = ref(null), status = ref('');
+const form = reactive({});
 const LEAVE_OFF_MESSAGE = 'The leave system is not enabled for you. Contact HR if this is a mistake.';
 const leaveOffDialog = ref(null);
 const leaveOffMessage = computed(() => workspace.value.leave_off_message || LEAVE_OFF_MESSAGE);
@@ -142,20 +121,16 @@ const types = ['Privilege Leave','Compensatory Leave','Leave Without Pay','Weekl
 const attendanceStatuses = ['Present','Half Day','Absent','Holiday','Work From Home'];
 const balanceEmployee = ref(''), balancePreview = ref(null), balanceAdjustment = ref(0), openingBalance = ref(0), balanceReason = ref(''), confirmAdoption = ref(false);
 let balanceKey = newKey(), adoptionKey = newKey();
-const tabs = computed(() => [{id:'mine',label:'My requests'}, {id:'resources',label:'People centre'}, ...(workspace.value.can_review ? [{id:'team',label:'Team review'}] : []), ...(workspace.value.can_override ? [{id:'policy',label:'HR policy & balances'}] : [])]);
+const tabs = computed(() => [{id:'mine',label:'My requests'}, {id:'resources',label:'People centre'}, ...(workspace.value.can_override ? [{id:'policy',label:'HR policy & balances'}] : [])]);
 const STATUS_TONES = { Open: 'text-warn', Approved: 'text-ok', Rejected: 'text-bad', Cancelled: 'text-muted' };
 const statusOptions = computed(() => { const rows = workspace.value.requests || []; return [{ value: '', label: 'All requests', tone: 'text-navy-600', count: rows.length }, ...['Open', 'Approved', 'Rejected', 'Cancelled'].map(value => ({ value, label: value, tone: STATUS_TONES[value], count: rows.filter(row => row.status === value).length }))]; });
-function statusTone(value) { return { Open: 'bg-warn-soft text-warn', Approved: 'bg-ok-soft text-ok', Rejected: 'bg-bad-soft text-bad' }[value] || 'bg-soft text-muted'; }
-function requestIcon(row) { const type = String(row.type || '').toLowerCase(); return type.includes('wfh') || type.includes('home') ? 'home' : type.includes('attendance') ? 'calendar-check' : type.includes('off') ? 'sun' : 'calendar-away'; }
 const filteredRequests = computed(() => (workspace.value.requests || []).filter(x => !status.value || x.status === status.value));
 const requestTypes = computed(()=>workspace.value.request_types || types);
 const isLeave = computed(() => ['Privilege Leave','Compensatory Leave','Leave Without Pay','Maternity Leave','Paternity Leave','Optional Holiday'].includes(form.type));
 function requestHoliday(day){if(leaveBlocked('Optional Holiday', workspace.value.employee?.name)){showLeaveOff();return;}tab.value='mine';newRequest('Optional Holiday');if(!editing.value)return;form.from_date=day;form.to_date=day;}
 const number = value => Number(value || 0).toLocaleString('en-IN',{maximumFractionDigits:3});
-const date = value => value ? new Intl.DateTimeFormat('en-IN',{dateStyle:'medium'}).format(new Date(value)) : '—';
-const requestDates = row => row.type === 'Weekly Off Swap' ? 'Work: ' + date(row.from_date) + ' · Off: ' + date(row.to_date) : date(row.from_date) + (row.from_date !== row.to_date ? ' – ' + date(row.to_date) : '');
-onMounted(async()=>{await load();if(route.query.type && (workspace.value.eligible || workspace.value.can_override || leaveBlocked(route.query.type, workspace.value.employee?.name)))newRequest();});
-async function load(){loading.value = true; error.value = '';try {workspace.value = await call(API+'get_time_workspace',{view:tab.value === 'team' ? 'team' : 'mine',employee:employeeFilter.value});if(tab.value === 'policy' && !workspace.value.can_override)tab.value='mine';}catch(e){error.value=e.message;}finally{loading.value=false;}}
+onMounted(async()=>{await load();if(route.query.type && (workspace.value.eligible || workspace.value.can_override || leaveBlocked(route.query.type, workspace.value.employee?.name)))newRequest();else if(route.query.new && workspace.value.can_override)newRequest();});
+async function load(){loading.value = true; error.value = '';try {workspace.value = await call(API+'get_time_workspace',{view:'mine'});if(tab.value === 'policy' && !workspace.value.can_override)tab.value='mine';}catch(e){error.value=e.message;}finally{loading.value=false;}}
 async function changeTab(value){if(busy.value)return;tab.value=value;editing.value=false;selected.value=null;await load();}
 function newRequest(wanted=''){
   form.employee=workspace.value.employee?.name;
@@ -168,10 +143,10 @@ function newRequest(wanted=''){
 function typeChanged(){if(leaveBlocked(form.type)){form.type=lastType;showLeaveOff();return;}lastType=form.type;form.category=timeLeaveCategory(form.type,form.category);if(!timeLeaveHasCategory(form.type))form.half_day=false;if(['Compensatory Credit','Attendance Correction'].includes(form.type))form.to_date=form.from_date;}
 async function operation(fn){if(busy.value)return;busy.value=true;error.value='';notice.value='';try{await fn();}catch(e){error.value=e.message;}finally{busy.value=false;}}
 async function submit(){await operation(async()=>{const payload={...form};if(['Compensatory Credit','Attendance Correction'].includes(payload.type))payload.to_date=payload.from_date;const row=await call(API+'submit_time_request',{details:payload,request_key:requestKey});editing.value=false;await load();openRequest(row);notice.value='Request saved and sent for review.';});}
-function openRequest(row){eligibilityReason.value='';selected.value=row;Object.assign(decision,{reason:'',override:'',credit_days:Number(row.days || 0),valid_until:row.valid_until || ''});}
-async function decide(action){await operation(async()=>{await call(API+'decide_time_request',{doctype:selected.value.doctype,name:selected.value.name,action,expected_modified:selected.value.modified,...decision});selected.value=null;await load();notice.value='Decision recorded.';});}
-async function selectCertificate(event,existing){const file=event.target.files?.[0];if(!file)return;await operation(async()=>{if(file.size>5*1024*1024)throw new Error('Choose a certificate up to 5 MB.');const content=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file);});const result=await call('volunteering.volunteering.hr_special_leave.upload_certificate',{filename:file.name,content});if(existing){selected.value=await call('volunteering.volunteering.hr_special_leave.attach_certificate',{name:selected.value.name,file_url:result.file_url,expected_modified:selected.value.modified});notice.value='Private certificate attached.';}else form.certificate_url=result.file_url;});event.target.value='';}
-async function verifyEligibility(){await operation(async()=>{selected.value=await call('volunteering.volunteering.hr_special_leave.verify_parental_eligibility',{name:selected.value.name,expected_modified:selected.value.modified,reason:eligibilityReason.value});eligibilityReason.value='';notice.value='Eligibility verified. The reporting manager can now decide the request.';});}
+function openRequest(row){selected.value=row;}
+function requestUpdated(row,message){selected.value=row;notice.value=message;}
+async function requestDecided(){selected.value=null;await load();notice.value='Decision recorded.';}
+async function selectCertificate(event){const file=event.target.files?.[0];if(!file)return;await operation(async()=>{form.certificate_url=(await uploadCertificate(file)).file_url;});event.target.value='';}
 async function previewBalance(){await operation(async()=>{balancePreview.value=await call(BALANCE+'preview_leave_adoption',{employee:balanceEmployee.value});openingBalance.value=balancePreview.value.balance;confirmAdoption.value=false;});}
 async function adjustBalance(){await operation(async()=>{await call(BALANCE+'adjust_leave_balance',{employee:balanceEmployee.value,days:balanceAdjustment.value,reason:balanceReason.value,request_key:balanceKey});balanceKey=newKey();balancePreview.value=await call(BALANCE+'preview_leave_adoption',{employee:balanceEmployee.value});balanceAdjustment.value=0;notice.value='Reasoned leave adjustment posted.';});}
 async function adoptYear(){await operation(async()=>{balancePreview.value=await call(BALANCE+'adopt_leave_year',{employee:balanceEmployee.value,opening_balance:openingBalance.value,reason:balanceReason.value,expected_allocation:balancePreview.value.allocation?.name,request_key:adoptionKey});adoptionKey=newKey();confirmAdoption.value=false;notice.value='Leave year adopted with the verified opening balance.';});}
@@ -180,27 +155,6 @@ async function adoptYear(){await operation(async()=>{balancePreview.value=await 
 <style scoped>
 .leave-off-dialog { @apply w-[min(26rem,calc(100vw-2rem))] rounded-2xl border border-line bg-surface p-5 shadow-soft; }
 .leave-off-dialog::backdrop { background: rgb(15 23 42 / 0.4); }
-.request-detail { padding: 1.25rem; }
-.leave-triage { display: grid; gap: 1.25rem; }
-.leave-row--active, .leave-row--active:hover { background: var(--navy-50); box-shadow: inset 3px 0 0 var(--navy-900); }
-@media (min-width: 1280px) {
-  .leave-triage { grid-template-columns: minmax(0, 1fr) 26rem; grid-template-areas: "list detail"; align-items: start; gap: 1.5rem; }
-  .leave-triage__list { grid-area: list; }
-  .leave-triage__detail { grid-area: detail; position: sticky; top: 5.5rem; max-height: calc(100vh - 7rem); overflow-y: auto; }
-  .leave-triage .list-board { grid-template-columns: minmax(0, 1fr); }
-  .leave-triage .list-board > aside { position: static; }
-  .leave-triage .filter-rail { flex-direction: row; flex-wrap: wrap; }
-  .leave-triage .filter-btn { width: auto; flex: 1 1 auto; }
-}
-@media (min-width: 640px) { .request-detail { padding: 1.5rem; } }
-.request-detail__icon { display: inline-flex; width: 2.5rem; height: 2.5rem; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 12px; background: var(--navy-50); color: var(--navy-900); }
-.leave-row { display: flex; width: 100%; align-items: center; gap: 0.875rem; padding: 0.875rem 1rem; text-align: left; transition: background-color var(--dur-fast) ease; }
-@media (min-width: 640px) { .leave-row { padding: 0.875rem 1.25rem; } }
-.leave-row + .leave-row { border-top: 1px solid var(--line); }
-.leave-row:hover { background: color-mix(in srgb, var(--navy-50) 70%, transparent); }
-.leave-row--open { box-shadow: inset 3px 0 0 var(--marigold); }
-.leave-row__icon { display: inline-flex; width: 2.25rem; height: 2.25rem; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 10px; background: var(--navy-50); color: var(--navy-900); }
-.leave-status { display: inline-flex; flex-shrink: 0; align-items: center; gap: 0.375rem; border-radius: 999px; padding: 0.1875rem 0.625rem; font-size: 0.75rem; font-weight: 600; }
 .text-ink-2 { color: var(--ink-2); }
 
 .form-card { display: block; min-width: 0; padding: 1.5rem; border: 1px solid var(--line); border-radius: 1.15rem; background: var(--surface); box-shadow: var(--shadow-soft); }

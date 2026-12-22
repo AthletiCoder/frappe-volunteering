@@ -32,10 +32,12 @@ for (const viewport of [{width:1440,height:1000},{width:390,height:844}]) {
    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
    await page.screenshot({path:`output/hr-policy-20261124/employee-${viewport.width}.png`,fullPage:true});
    await login('manager');await page.goto('/volunteering/time-leave?view=team');
-   await expect(page.getByRole('tab',{name:'Team review'})).toHaveAttribute('aria-selected','true');
+   await expect(page.getByRole('tab',{name:/^To review/})).toHaveAttribute('aria-selected','true');
    await page.getByRole('button').filter({hasText:reason}).click();
    await page.getByRole('button',{name:'Approve',exact:true}).click();
    await expect(page.getByRole('status')).toContainText('Decision recorded');
+   await expect(page.getByRole('button').filter({hasText:reason})).toHaveCount(0);
+   await page.getByRole('button',{name:/^Past decisions/}).click();
    await expect(page.getByRole('button').filter({hasText:reason})).toContainText('Approved');
   });
   test('HR can inspect policy history and make a reasoned balance adjustment',async({page})=>{

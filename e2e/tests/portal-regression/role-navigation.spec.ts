@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { loginViaAPI } from "../../helpers/auth";
 import { PERSONAS } from "../../helpers/personas";
+import { sidebarRoute } from "../../helpers/portal-regression";
 
 const actors = [
   { name: "employee", email: PERSONAS.employee.email, password: PERSONAS.employee.password },
@@ -33,7 +34,7 @@ for (const actor of actors) {
       (anchors) => anchors.map((anchor) => new URL((anchor as HTMLAnchorElement).href).pathname + new URL((anchor as HTMLAnchorElement).href).search),
     );
     for (const route of routes) {
-      expect(sidebarRoutes, `${actor.name} is missing ${route} from the sidebar`).toContain(route);
+      expect(sidebarRoutes, `${actor.name} is missing ${route} from the sidebar`).toContain(sidebarRoute(route));
     }
     await expect(page.getByRole("link", { name: "Profile", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Logout", exact: true })).toBeVisible();

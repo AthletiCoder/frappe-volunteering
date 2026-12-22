@@ -1144,19 +1144,9 @@ def _programs_block():
 def _people_links():
 	return [
 		{
-			"id": "missing_logs",
-			"label": _("Missing work logs"),
-			"route": "/volunteering/hr-management/missing-work-logs",
-		},
-		{
 			"id": "regularization",
 			"label": _("Older attendance fixes"),
 			"route": "/desk/attendance-regularization-request",
-		},
-		{
-			"id": "attendance",
-			"label": _("Attendance records"),
-			"route": "/desk/attendance",
 		},
 		{
 			"id": "hr_accountability",

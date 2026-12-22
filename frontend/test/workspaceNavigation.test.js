@@ -147,33 +147,33 @@ const hrPayload = (nav = {}) => ({
 		hr_management: ["manage_employees", "employee_settings", "payroll", "hr_attendance", "leave_taken", "hr_policy", "employee_bank_details", "expense_approval_limits", "future_hr_action"].map((id) => ({ id, label: id, route: `/volunteering/hr/${id}` })),
 		team: [...(nav.team ? ["my_team"] : []), "time_leave_review", "work_log_review"].map((id) => ({ id, label: id, route: `/volunteering/team/${id}` })),
 	},
-	people: ["missing_logs", "regularization", "attendance", "hr_accountability"].map((id) => ({ id, label: id, route: `/desk/${id}` })),
+	people: ["regularization", "hr_accountability"].map((id) => ({ id, label: id, route: `/desk/${id}` })),
 });
 
-test("HR menu is grouped by task and keeps every permitted link", () => {
+test("HR menu is grouped by task and opens one Team time screen", () => {
 	const items = buildSidebarItems(hrPayload());
 	const sections = {};
 	for (const link of items.find((item) => item.id === "hr").children) (sections[link.section] ||= []).push(link.label);
 	assert.deepEqual(sections, {
 		People: ["manage_employees", "employee_bank_details"],
-		"Leave and attendance": ["time_leave_review", "work_log_review", "hr_attendance", "leave_taken", "missing_logs"],
+		"Leave and attendance": ["Team time", "leave_taken"],
 		Pay: ["payroll"],
 		Setup: ["employee_settings", "hr_policy", "expense_approval_limits"],
 		More: ["future_hr_action"],
-		"Older Desk pages": ["attendance", "hr_accountability", "regularization"],
+		"Older Desk pages": ["hr_accountability", "regularization"],
 	});
 	assert.equal(items.some((item) => item.id === "team"), false);
 });
 
 test("My team stays for HR staff with direct reports and for team leads", () => {
 	const both = buildSidebarItems(hrPayload({ team: true }));
-	assert.deepEqual(both.find((item) => item.id === "team").children.map((link) => link.label), ["my_team", "time_leave_review", "work_log_review"]);
-	assert.ok(both.find((item) => item.id === "hr").children.some((link) => link.label === "time_leave_review"));
+	assert.deepEqual(both.find((item) => item.id === "team").children.map((link) => link.label), ["my_team"]);
+	assert.equal(both.find((item) => item.id === "hr").children.filter((link) => link.href === "/volunteering/team-time").length, 1);
 	const lead = hrPayload({ team: true });
 	lead.actions.hr_management = [];
 	lead.people = [];
 	const items = buildSidebarItems(lead);
-	assert.equal(items.find((item) => item.id === "team").children.length, 3);
+	assert.deepEqual(items.find((item) => item.id === "team").children.map((link) => link.label), ["my_team", "Team time"]);
 	assert.equal(items.some((item) => item.id === "hr"), false);
 });
 

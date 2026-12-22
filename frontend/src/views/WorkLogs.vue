@@ -1,7 +1,7 @@
 <template>
 	<div class="work-log-page mx-auto max-w-5xl space-y-4 pb-4">
         <PageHeader :title="pageTitle" eyebrow="Time & leave">
-            <template v-if="editing" #actions><RouterLink :to="backToCalendar" class="btn-back">{{ fromHrAttendance ? "Attendance calendar" : "Calendar" }}</RouterLink></template>
+            <template v-if="editing" #actions><RouterLink :to="backToCalendar" class="btn-back">{{ listView === "team" ? "Team time" : "Calendar" }}</RouterLink></template>
         </PageHeader>
 		<p v-if="error" role="alert" class="message-error">{{ error }}</p>
 		<p v-if="message" role="status" class="message-success">{{ message }}</p>
@@ -12,31 +12,8 @@
 		</dialog>
 		<p v-if="loading" role="status" class="text-muted">Loading work logs…</p>
 		<template v-else-if="workspace">
-        <nav v-if="!editing && workspace.can_review_team" class="view-tabs" aria-label="Work log views">
-            <button v-if="workspace.can_create" :class="{ selected: listView === 'mine' }" :aria-current="listView === 'mine' ? 'page' : undefined" :disabled="busy" @click="changeView('mine')">My logs</button>
-            <button :class="{ selected: listView === 'team' }" :aria-current="listView === 'team' ? 'page' : undefined" :disabled="busy" @click="changeView('team')">Team review</button>
-        </nav>
 			<template v-if="!editing">
-                <template v-if="listView === 'team' && !route.query.employee">
-                    <section class="kit-panel overflow-hidden">
-                        <div class="flex flex-wrap items-end justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
-                            <div><h2 class="text-base font-semibold text-ink">Your team</h2><p class="mt-1 text-sm text-muted">Select a person to view their monthly calendar and review their work.<template v-if="workspace.month"> · <span class="font-medium text-ink">{{ monthLabel(workspace.month) }}</span></template></p></div>
-                            <form class="flex w-full gap-2 sm:w-auto" @submit.prevent="searchPeople"><input v-model="peopleQuery" type="search" class="field-input !mt-0 min-w-0 sm:w-64" aria-label="Search team" placeholder="Search by name" /><button class="btn-secondary" :disabled="busy">Search</button></form>
-                        </div>
-                        <p v-if="!workspace.people?.length" class="px-5 py-10 text-center text-sm text-muted">No employees match this view.</p>
-                        <button v-for="person in workspace.people" :key="person.name" class="person-card group" :disabled="busy" @click="openPerson(person)">
-                            <Avatar :name="person.employee_name" />
-                            <span class="min-w-0 flex-1 text-left"><strong class="block truncate text-sm text-ink">{{ person.employee_name }}</strong><span class="block truncate text-xs text-muted">{{ person.designation || person.name }}</span></span>
-                            <span class="hidden w-40 shrink-0 sm:block"><span class="flex justify-between text-[11px] text-muted"><span>{{ hoursLabel(person.total_hours) }} h recorded</span></span><span class="mt-1 block h-1.5 overflow-hidden rounded-full bg-soft"><span class="block h-full rounded-full bg-navy-600" :style="{ width: Math.min(100, (Number(person.total_hours || 0) / 176) * 100) + '%' }"></span></span></span>
-                            <span v-if="person.submitted" class="chip shrink-0 bg-marigold-soft text-[#7a4a00]">{{ person.submitted }} awaiting review</span>
-                            <span v-else class="chip shrink-0 bg-ok-soft text-ok">Up to date</span>
-                            <Icon name="arrow-right" size="sm" class="hidden shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-navy-900 sm:block" />
-                        </button>
-                    </section>
-                    <div v-if="workspace.page > 1 || workspace.has_more" class="flex items-center justify-between"><button class="btn-secondary" :disabled="busy || workspace.page === 1" @click="peoplePage(workspace.page - 1)">Previous</button><span>Page {{ workspace.page }}</span><button class="btn-secondary" :disabled="busy || !workspace.has_more" @click="peoplePage(workspace.page + 1)">Next</button></div>
-                </template>
-                <template v-else-if="workspace.days">
-                    <div v-if="listView === 'team'" class="flex flex-wrap items-center justify-between gap-3"><h2 class="text-xl font-semibold text-ink">{{ workspace.calendar_employee.employee_name }}</h2><button class="btn-secondary" @click="changeView('team')">Back to team</button></div>
+                <template v-if="workspace.days">
                     <div class="calendar-layout">
                     <section class="calendar-panel kit-panel space-y-4 p-4 sm:p-5" aria-label="Work log calendar">
                         <div class="flex items-center justify-between gap-2">
@@ -44,7 +21,7 @@
                             <div class="flex items-center gap-3"><label class="sr-only" for="log-month">Month</label><input id="log-month" type="month" :value="workspace.month" :max="workspace.today.slice(0, 7)" class="month-input" :disabled="busy" @change="changeMonth($event.target.value)" /><button class="text-xs text-accent" :disabled="busy" @click="changeMonth(workspace.today.slice(0, 7))">This month</button></div>
                             <button class="month-arrow" aria-label="Next month" :disabled="busy || workspace.month >= workspace.today.slice(0, 7)" @click="changeMonth(offsetMonth(workspace.month, 1))">›</button>
                         </div>
-                        <p v-if="listView === 'mine' && !workspace.work_logs_disabled" class="text-sm text-muted">Select a date to log work or view an entry.</p>
+                        <p v-if="!workspace.work_logs_disabled" class="text-sm text-muted">Select a date to log work or view an entry.</p>
                         <div class="calendar-grid">
                             <span v-for="day in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']" :key="day" class="weekday">{{ day }}</span>
                             <template v-for="(date, index) in dates" :key="date || 'empty-' + index">
@@ -61,7 +38,7 @@
                             <div><span>Awaiting review</span><strong>{{ workspace.summary.awaiting_review ?? workspace.summary.Submitted }}</strong></div>
                             <div><span>Reviewed</span><strong>{{ workspace.summary.Reviewed }}</strong></div>
                         </section>
-                        <div v-if="missingDays && listView !== 'team'" class="kit-panel flex items-start gap-3 p-4 text-sm"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-bad-soft text-bad"><Icon name="clock" size="sm" /></span><span><strong class="block text-ink">{{ missingDays }} {{ missingDays === 1 ? "day" : "days" }} you can still log</strong><span class="text-xs text-muted">Older unfilled days are past the logging window.</span></span></div>
+                        <div v-if="missingDays" class="kit-panel flex items-start gap-3 p-4 text-sm"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-bad-soft text-bad"><Icon name="clock" size="sm" /></span><span><strong class="block text-ink">{{ missingDays }} {{ missingDays === 1 ? "day" : "days" }} you can still log</strong><span class="text-xs text-muted">Older unfilled days are past the logging window.</span></span></div>
                     </aside>
                     </div>
 
@@ -137,7 +114,6 @@ import { uid } from "../lib/uid";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
 import PageHeader from "../components/PageHeader.vue";
-import Avatar from "../components/Avatar.vue";
 import Icon from "../components/Icon.vue";
 import { call } from "../lib/frappe";
 import { monthDates, offsetMonth, hoursLabel, durationMinutes, durationHours, durationLabel, workLogDetails } from "../lib/workLogCalendar";
@@ -146,7 +122,6 @@ const API = "volunteering.volunteering.work_log_portal.";
 const route = useRoute(), router = useRouter();
 const workspace = ref(null), access = ref(null), loading = ref(true), busy = ref(false), error = ref(""), message = ref("");
 const form = reactive({ date: "", notes: "", items: [] });
-const peopleQuery = ref("");
 const logForm = ref(null), showNotes = ref(false);
 const remarks = ref(""), original = ref("");
 const editing = computed(() => Boolean(route.query.log || route.query.new));
@@ -154,12 +129,13 @@ const log = computed(() => workspace.value?.log);
 const pageTitle = computed(() => (editing.value ? !log.value?.is_own && !!log.value : listView.value === "team") ? "Team work log" : "My work log");
 const listView = computed(() => route.query.view === "team" ? "team" : "mine");
 const calendarQuery = computed(() => ({ view: listView.value, month: route.query.month || workspace.value?.month || form.date.slice(0, 7) || undefined, employee: listView.value === "team" ? route.query.employee : undefined }));
-const fromHrAttendance = computed(() => route.query.from === "hr-attendance" && access.value?.can_override);
-const canChangeDate = computed(() => log.value?.can_edit && !log.value.name && !busy.value && !fromHrAttendance.value);
-const backToCalendar = computed(() => fromHrAttendance.value ? {
-    path: "/hr-management/attendance",
-    query: { employee: route.query.employee, month: route.query.month, date: route.query.date },
-} : { path: "/work-logs", query: calendarQuery.value });
+const canChangeDate = computed(() => log.value?.can_edit && !log.value.name && !busy.value && listView.value === "mine");
+// Someone else's log was opened from Team time, so that is where Back goes.
+const backToCalendar = computed(() => {
+    if (listView.value === "mine") return { path: "/work-logs", query: calendarQuery.value };
+    const from = String(route.query.return || "");
+    return /^\/team-time(\?|$)/.test(from) ? from : { path: "/team-time", query: { view: "month", month: route.query.month, employee: route.query.employee } };
+});
 const dates = computed(() => monthDates(workspace.value?.month || ""));
 const dayMap = computed(() => Object.fromEntries((workspace.value?.days || []).map(day => [day.date, day])));
 const missingDays = computed(() => (workspace.value?.days || []).filter(day => day.status === "Not filled" && day.can_open && day.date < workspace.value.today).length);
@@ -192,8 +168,8 @@ async function load() {
     try {
         if (!access.value) access.value = await call(API + "get_work_log_access");
         if (current !== revision) return;
-        if (!editing.value && !access.value.can_create && listView.value === "mine") {
-            await router.replace({ path: "/work-logs", query: { view: "team" } }); return;
+        if (!editing.value && (listView.value === "team" || !access.value.can_create)) {
+            await router.replace({ path: "/team-time", query: { view: "month", month: route.query.month, employee: route.query.employee } }); return;
         }
         let data;
         if (editing.value) {
@@ -205,19 +181,12 @@ async function load() {
                 return;
             }
         }
-        else if (listView.value === "team" && !route.query.employee) {
-            peopleQuery.value = route.query.search || "";
-            data = await call(API + "get_work_log_team", { month: route.query.month || "", query: peopleQuery.value, page: Number(route.query.page) || 1 });
-        } else data = await call(API + "get_work_log_calendar", { month: route.query.month || "", employee: listView.value === "team" ? route.query.employee : "" });
+        else data = await call(API + "get_work_log_calendar", { month: route.query.month || "" });
         if (current === revision) apply(data);
     } catch (e) { if (current === revision) error.value = e.message; }
     finally { if (current === revision) { loading.value = false; busy.value = false; } }
 }
-function changeView(view) { router.push({ path: "/work-logs", query: { view, month: workspace.value?.month || route.query.month } }); }
 function changeMonth(month) { if (month && !busy.value) router.push({ path: "/work-logs", query: { ...calendarQuery.value, month } }); }
-function openPerson(person) { router.push({ path: "/work-logs", query: { view: "team", month: workspace.value.month, employee: person.name } }); }
-function peoplePage(page) { router.push({ path: "/work-logs", query: { ...route.query, page } }); }
-function searchPeople() { router.push({ path: "/work-logs", query: { ...route.query, search: peopleQuery.value || undefined, page: undefined } }); }
 const LOGGING_OFF_MESSAGE = "Your work logging is turned off. Contact HR if this is a mistake.";
 const loggingOffDialog = ref(null), loggingOffText = ref(LOGGING_OFF_MESSAGE);
 function showLoggingOff(text) {
@@ -277,10 +246,6 @@ watch(() => route.fullPath, load, { immediate: true });
 .logging-off-dialog::backdrop { background: rgb(15 23 42 / 0.4); }
 .card { @apply rounded-2xl border border-line bg-surface p-5 shadow-soft sm:p-6; }
 .work-log-page { min-height: calc(100dvh - 10rem); display: flex; flex-direction: column; }
-.person-card { @apply flex w-full items-center gap-4 px-4 py-3.5 text-left transition-colors sm:px-5; }
-.person-card + .person-card, p + .person-card { border-top: 1px solid var(--line); }
-.person-card:hover:not(:disabled) { background: color-mix(in srgb, var(--navy-50) 70%, transparent); }
-.person-avatar { @apply flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-accent-soft text-lg font-semibold text-accent; }
 .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: clamp(4px, 1vw, 10px); }
 .weekday { @apply py-2 text-center text-xs font-medium text-muted; }
 .calendar-day { @apply relative flex min-w-0 flex-col items-start justify-between gap-1 rounded-xl border border-line p-2 text-left transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent sm:p-2.5; min-height: 72px; }
@@ -304,9 +269,6 @@ watch(() => route.fullPath, load, { immediate: true });
 .summary-card { @apply flex flex-col gap-2 rounded-2xl border border-line bg-surface p-4; }
 .summary-card strong { @apply text-lg text-ink; }
 .summary-card span { @apply text-xs text-muted; }
-.view-tabs { @apply inline-flex max-w-full gap-1 self-start rounded-xl bg-soft p-1; }
-.view-tabs button { @apply min-h-9 rounded-lg px-4 py-1.5 text-sm font-semibold text-muted transition-colors hover:text-ink; }
-.view-tabs button.selected { @apply bg-surface text-navy-900 shadow-soft; box-shadow: 0 0 0 1px var(--line), var(--shadow-soft); }
 @media (max-width: 420px) { .calendar-day { min-height: 62px; padding: 8px 0; } .card { padding: 16px; } }
 .label { @apply block text-sm font-medium text-ink; }
 .input { @apply mt-2 block w-full rounded-xl border border-line bg-surface px-3 py-3 text-ink outline-none focus:border-accent disabled:bg-soft; }

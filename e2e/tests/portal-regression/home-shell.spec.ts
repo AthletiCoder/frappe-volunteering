@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { loginViaAPI } from '../../helpers/auth';
 import { PERSONAS } from '../../helpers/personas';
-import { requireLocalRegression } from '../../helpers/portal-regression';
+import { requireLocalRegression, sidebarRoute } from '../../helpers/portal-regression';
 
 test.beforeEach(({ baseURL }) => requireLocalRegression(baseURL));
 
@@ -37,7 +37,7 @@ for (const actor of ['manager', 'director', 'chair', 'unpaid', 'coordinator'] as
 		await expect(page.locator('main h1')).toHaveText(/^(Home|Your active projects)$/);
 		const routes = Object.values(data.actions || {}).flatMap((actions: any) => actions.flatMap((action: any) => [action.route, action.list_route].filter(Boolean)));
 		const sidebar = page.getByRole('navigation', { name: 'Sections', exact: true });
-		for (const route of routes) await expect(sidebar.locator(`a[href="${route}"]`)).toHaveCount(1);
+		for (const route of routes) await expect(sidebar.locator(`a[href="${sidebarRoute(route)}"]`)).toHaveCount(1);
 		if (data.flags.show_member_projects) await expect(page.locator('main h1')).toHaveText('Your active projects');
 	});
 }

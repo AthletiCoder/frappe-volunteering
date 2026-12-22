@@ -133,7 +133,11 @@ def _time_workspace(view="mine", employee=""):
 	people = ([employee] if employee else allowed) if view == "team" else [own or "__none__"]
 	rows = []
 	for doctype in ("Leave Application", "Staff Time Request"):
-		for name in frappe.get_all(doctype, filters={"employee": ["in", people], "docstatus": ["<", 2]}, pluck="name", order_by="creation desc", limit=150):
+		names = frappe.get_all(doctype, filters={"employee": ["in", people], "docstatus": ["<", 2]}, pluck="name", order_by="creation desc", limit=150)
+		if view == "team":
+			# An old request nobody decided must not drop off the reviewer's list.
+			names += frappe.get_all(doctype, filters={"employee": ["in", people], "docstatus": ["<", 2], "status": "Open", "name": ["not in", names or ["__none__"]]}, pluck="name", limit_page_length=0)
+		for name in names:
 			doc = frappe.get_doc(doctype, name)
 			if view == "team" and not data["can_override"] and not _can_review(doc.employee, doc.get("leave_approver") if doctype == "Leave Application" else doc.approver, doc.get("requires_hr")): continue
 			rows.append(_normal_row(doc))

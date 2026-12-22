@@ -944,6 +944,27 @@ body[data-path^="volunteering"] .page_content {
 
 @layer components {
 	/* ── Component kit: lists with a filter rail ──────────────────────── */
+	.request-detail { padding: 1.25rem; }
+	.leave-triage { display: grid; gap: 1.25rem; }
+	.leave-row--active, .leave-row--active:hover { background: var(--navy-50); box-shadow: inset 3px 0 0 var(--navy-900); }
+	@media (min-width: 1280px) {
+		.leave-triage { grid-template-columns: minmax(0, 1fr) 26rem; grid-template-areas: "list detail"; align-items: start; gap: 1.5rem; }
+		.leave-triage__list { grid-area: list; }
+		.leave-triage__detail { grid-area: detail; position: sticky; top: 5.5rem; max-height: calc(100vh - 7rem); overflow-y: auto; }
+		.leave-triage .list-board { grid-template-columns: minmax(0, 1fr); }
+		.leave-triage .list-board > aside { position: static; }
+		.leave-triage .filter-rail { flex-direction: row; flex-wrap: wrap; }
+		.leave-triage .filter-btn { width: auto; flex: 1 1 auto; }
+	}
+	@media (min-width: 640px) { .request-detail { padding: 1.5rem; } }
+	.request-detail__icon { display: inline-flex; width: 2.5rem; height: 2.5rem; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 12px; background: var(--navy-50); color: var(--navy-900); }
+	.leave-row { display: flex; width: 100%; align-items: center; gap: 0.875rem; padding: 0.875rem 1rem; text-align: left; transition: background-color var(--dur-fast) ease; }
+	@media (min-width: 640px) { .leave-row { padding: 0.875rem 1.25rem; } }
+	.leave-row + .leave-row { border-top: 1px solid var(--line); }
+	.leave-row:hover { background: color-mix(in srgb, var(--navy-50) 70%, transparent); }
+	.leave-row--open { box-shadow: inset 3px 0 0 var(--marigold); }
+	.leave-row__icon { display: inline-flex; width: 2.25rem; height: 2.25rem; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 10px; background: var(--navy-50); color: var(--navy-900); }
+	.leave-status { display: inline-flex; flex-shrink: 0; align-items: center; gap: 0.375rem; border-radius: 999px; padding: 0.1875rem 0.625rem; font-size: 0.75rem; font-weight: 600; }
 	.list-board { display: grid; gap: 1.25rem; align-items: start; }
 	@media (min-width: 1024px) {
 		.list-board { grid-template-columns: 15rem minmax(0, 1fr); gap: 1.5rem; }

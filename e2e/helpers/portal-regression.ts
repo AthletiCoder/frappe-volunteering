@@ -64,3 +64,7 @@ export async function expectNoDesk(page: Page) {
 	// actual Desk root instead of treating that shared CSS name as Desk access.
 	await expect(page.locator('.desk-page, .main-section > #body')).toHaveCount(0);
 }
+
+// The sidebar opens one Team time screen for these; the server still sends them for the Android app.
+const TEAM_TIME_ROUTES = ["/volunteering/time-leave?view=team", "/volunteering/work-logs?view=team", "/volunteering/hr-management/attendance"];
+export const sidebarRoute = (route: string) => (TEAM_TIME_ROUTES.includes(route) ? "/volunteering/team-time" : route);
