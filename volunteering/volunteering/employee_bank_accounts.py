@@ -170,6 +170,17 @@ def _proof(details):
 	return content, extension
 
 
+def _attach_proof(doc, proof, extension):
+	"""Store the proof as its own private copy (see ProjectAwareFile.save_file). HR and the employee
+	may each hold the same cheque, and neither may open the other's submission."""
+	file = frappe.get_doc({
+		"doctype": "File", "file_name": f"bank-proof-{doc.name}.{extension}", "content": proof, "is_private": 1,
+		# Without the field, Frappe adds a second File for it when the request is saved.
+		"attached_to_doctype": REQUEST_DOCTYPE, "attached_to_name": doc.name, "attached_to_field": "proof_file",
+	}).insert(ignore_permissions=True)
+	doc.proof_file = file.file_url
+
+
 def has_permission(doc, user=None, ptype=None, **kwargs):
 	return ptype in ("read", "select", "report") and _is_accounts_manager(user)
 
@@ -334,10 +345,7 @@ def submit_bank_account_request(details):
 	)
 	with request_mutation():
 		doc.insert(ignore_permissions=True)
-		from frappe.utils.file_manager import save_file
-
-		file = save_file(f"bank-proof-{doc.name}.{extension}", proof, REQUEST_DOCTYPE, doc.name, is_private=1)
-		doc.proof_file = file.file_url
+		_attach_proof(doc, proof, extension)
 		doc.save(ignore_permissions=True)
 	return _serialize(doc)
 
@@ -598,10 +606,7 @@ def enter_bank_details_for_employee(employee, details, reason):
 	)
 	with request_mutation():
 		doc.insert(ignore_permissions=True)
-		from frappe.utils.file_manager import save_file
-
-		file = save_file(f"bank-proof-{doc.name}.{extension}", proof, REQUEST_DOCTYPE, doc.name, is_private=1)
-		doc.proof_file = file.file_url
+		_attach_proof(doc, proof, extension)
 		doc.bank_account = _publish_approved_account(doc)
 		doc.request_status = APPROVED
 		doc.reviewed_by = frappe.session.user

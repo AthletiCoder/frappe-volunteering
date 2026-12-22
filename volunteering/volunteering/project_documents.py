@@ -181,11 +181,16 @@ class ProjectAwareFile(File):
 		return super().validate()
 
 	def save_file(self, content=None, decode=False, ignore_existing_file_check=False, overwrite=False):
-		if not (payroll_profile_proof(self) or historical_bill(self)):
+		from volunteering.volunteering.employee_bank_accounts import scoped_file
+
+		bank_proof = scoped_file(self) and self.get("content")
+		if not (payroll_profile_proof(self) or historical_bill(self) or bank_proof):
 			return super().save_file(content, decode, ignore_existing_file_check, overwrite)
 		if historical_bill(self):
 			self._validate_historical_bill()
 			prefix = "historical-" + frappe.generate_hash(length=16)
+		elif bank_proof:
+			prefix = frappe.generate_hash(length=16)
 		else:
 			self._validate_payroll_proof()
 			prefix = f"payroll-{self.attached_to_name}"
@@ -201,7 +206,11 @@ class ProjectAwareFile(File):
 			self.file_name = file_name
 
 	def _delete_file_on_disk(self):
-		if payroll_profile_proof(self) or historical_bill(self):
+		from volunteering.volunteering.employee_bank_accounts import scoped_file
+
+		# Bank proofs saved before they had their own copy keep a hash and may share the stored file.
+		own_bank_proof = scoped_file(self) and not self.content_hash
+		if payroll_profile_proof(self) or historical_bill(self) or own_bank_proof:
 			return self.delete_file_data_content()
 		return super()._delete_file_on_disk()
 

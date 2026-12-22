@@ -1,4 +1,5 @@
 import base64
+import os
 from io import BytesIO
 from unittest.mock import patch
 
@@ -598,6 +599,49 @@ class IntegrationTestEmployeeBankAccounts(IntegrationTestCase):
 		self.assertTrue(own["entered_by_hr"])
 		self.assertEqual(own["account_number_masked"], "••••••7777")
 		self.assertNotIn("account_number", own)
+
+	def test_the_same_proof_can_be_used_by_the_employee_and_hr(self):
+		def proof_of(row):
+			files = frappe.get_all("File", {"attached_to_doctype": banking.REQUEST_DOCTYPE, "attached_to_name": row["name"]}, pluck="name")
+			self.assertEqual(len(files), 1)
+			return frappe.get_doc("File", files[0])
+
+		shared = details()
+		same = {key: shared[key] for key in ("proof_filename", "proof_content")}
+		frappe.set_user(self.other_user)
+		submitted = banking.submit_bank_account_request({**details(), **same})
+		entered = self.enter(**same)
+		self.assertEqual(entered["request_status"], banking.APPROVED)
+		theirs, ours = proof_of(submitted), proof_of(entered)
+		self.assertNotEqual(theirs.file_url, ours.file_url)
+		content = base64.b64decode(same["proof_content"])
+		for file, allowed in ((theirs, {self.other_user, self.manager}), (ours, {self.hr, self.manager})):
+			with open(file.get_full_path(), "rb") as stored:
+				self.assertEqual(stored.read(), content)
+			for user in (self.hr, self.other_user, self.employee_user, self.manager):
+				frappe.set_user(user)
+				self.assertEqual(file.is_downloadable(), user in allowed, user)
+
+		# Likewise the other way round: HR's copy does not stop the employee submitting it later.
+		frappe.set_user(self.manager)
+		banking.review_bank_account_request(submitted["name"], "reject", submitted["modified"], comments="Replaced by HR")
+		frappe.set_user(self.other_user)
+		again = banking.submit_bank_account_request({**details(), **same})
+		self.assertNotIn(proof_of(again).file_url, (theirs.file_url, ours.file_url))
+
+		# Removing one copy leaves the others in place.
+		path = theirs.get_full_path()
+		theirs._delete_file_on_disk()
+		self.assertFalse(os.path.exists(path))
+		self.assertTrue(os.path.exists(ours.get_full_path()))
+
+	def test_proof_already_stored_as_another_private_document(self):
+		shared = details()
+		frappe.set_user(self.employee_user)
+		frappe.get_doc({"doctype": "File", "file_name": "certificate.pdf", "is_private": 1,
+			"content": base64.b64decode(shared["proof_content"])}).insert(ignore_permissions=True)
+		entered = self.enter(**{key: shared[key] for key in ("proof_filename", "proof_content")})
+		self.assertEqual(entered["request_status"], banking.APPROVED)
 
 	def test_guest_and_inactive_employee_cannot_submit(self):
 		frappe.set_user("Guest")
