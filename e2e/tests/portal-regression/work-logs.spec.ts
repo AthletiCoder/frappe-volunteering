@@ -26,16 +26,17 @@ test("Track work opens the monthly calendar for logging work and viewing past en
   const trackWork = page.locator('[data-action-id="log_work"]');
   await expect(trackWork.getByRole("link")).toHaveCount(1);
   await trackWork.getByRole("link", { name: /^Track work/ }).click();
-  await expect(page).toHaveURL(/\/volunteering\/work-logs$/);
-  await expect(page.getByRole("heading", { name: "My work log", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/volunteering\/my-time$/);
+  await expect(page.getByRole("heading", { name: "My time", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Log work", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Work log calendar" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "My calendar" })).toBeVisible();
   const calendar = await workspace(page);
   for (const day of calendar.days) {
     const cell = page.locator(`[data-date="${day.date}"]`);
-    if (day.date > calendar.today) await expect(cell).toBeDisabled();
+    // Coming days open too, to ask for leave or work from home.
+    if (day.status !== "Outside employment") await expect(cell).toBeEnabled();
   }
-  await expect(page.getByRole("button", { name: "Next month", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Next month", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Previous month", exact: true }).click();
   await expect(page.getByLabel("Month", { exact: true })).not.toHaveValue(calendar.month);
   await page.getByRole("button", { name: "This month", exact: true }).click();
@@ -46,9 +47,11 @@ test("Track work opens the monthly calendar for logging work and viewing past en
   expect(emptyDay).toBeTruthy();
   await page.locator(`[data-date="${emptyDay.date}"]`).click();
   await expect(page).toHaveURL(url => url.searchParams.get("date") === emptyDay.date);
+  await page.getByRole("button", { name: "Log work", exact: true }).click();
   await expect(page.getByLabel("Activity *", { exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Calendar", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Work log calendar" })).toBeVisible();
+  await page.locator(".btn-back").click();
+  await expect(page.locator(`[data-date="${emptyDay.date}"]`)).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("region", { name: "My calendar" })).toBeVisible();
 });
 
 test("HR opens attendance and work logs for the same employee and date", async ({ page }) => {
@@ -144,6 +147,7 @@ test("employee draft and submission, manager review, and private notes", async (
   await loginViaAPI(page.request, PERSONAS.employee.email, PERSONAS.employee.password);
   await page.goto("/volunteering/work-logs");
   await page.locator(`[data-date="${date}"]`).click();
+  await page.getByRole("link", { name: "Open work log", exact: true }).click();
   await expect(page.locator(".status").filter({ hasText: "Reviewed" })).toBeVisible();
   await expect(page.getByText("Private manager-only regression note.")).toHaveCount(0);
 });
@@ -152,8 +156,8 @@ test("employee draft and submission, manager review, and private notes", async (
 test("a manager's own logs and their team's time are separate screens", async ({ page }) => {
   await loginViaAPI(page.request, PERSONAS.manager.email, PERSONAS.manager.password);
   await page.goto("/volunteering/work-logs");
-  await expect(page.getByRole("heading", { name: "My work log", exact: true })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Work log calendar" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "My time", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "My calendar" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Team review", exact: true })).toHaveCount(0);
 
   // Older links to the team list open Team time.

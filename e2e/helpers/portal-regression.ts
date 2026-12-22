@@ -65,6 +65,7 @@ export async function expectNoDesk(page: Page) {
 	await expect(page.locator('.desk-page, .main-section > #body')).toHaveCount(0);
 }
 
-// The sidebar opens one Team time screen for these; the server still sends them for the Android app.
+// The sidebar opens one screen for each of these groups; the server still sends every link for the Android app.
 const TEAM_TIME_ROUTES = ["/volunteering/time-leave?view=team", "/volunteering/work-logs?view=team", "/volunteering/hr-management/attendance"];
-export const sidebarRoute = (route: string) => (TEAM_TIME_ROUTES.includes(route) ? "/volunteering/team-time" : route);
+const MY_TIME_ROUTES = ["/volunteering/work-logs", "/volunteering/time-leave", "/volunteering/time-leave?type=WFH", "/volunteering/time-leave?type=Privilege%20Leave", "/volunteering/time-leave?type=Attendance%20Correction"];
+export const sidebarRoute = (route: string) => TEAM_TIME_ROUTES.includes(route) ? "/volunteering/team-time" : MY_TIME_ROUTES.includes(route) ? "/volunteering/my-time" : route;

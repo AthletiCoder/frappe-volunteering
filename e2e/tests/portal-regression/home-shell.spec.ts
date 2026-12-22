@@ -21,11 +21,9 @@ test('Home search, own records and forced-light preferences remain available wit
 	await expect.poll(() => page.evaluate(() => localStorage.getItem('volunteering.theme'))).toBe('light');
 	await expect(page.getByRole('button', { name: 'Toggle colour theme' })).toHaveCount(0);
 	const nav = page.getByRole('navigation', { name: 'Sections', exact: true });
-	const records = nav.locator('details').filter({ has: page.locator('summary').filter({ hasText: 'Time & leave' }) });
-	await records.locator('summary').click();
-	for (const route of ['/volunteering/work-logs?new=1', '/volunteering/work-logs', '/volunteering/time-leave?type=WFH', '/volunteering/time-leave', '/volunteering/time-leave?type=Privilege%20Leave', '/volunteering/time-leave?type=Attendance%20Correction'])
-		await expect(records.locator(`a[href="${route}"]`)).toBeVisible();
-	await expect(records.locator('a[href^="/desk/"]')).toHaveCount(0);
+	await expect(nav.locator('a[href="/volunteering/my-time"]')).toHaveCount(1);
+	await expect(nav.locator('summary').filter({ hasText: 'Time & leave' })).toHaveCount(0);
+	await expect(nav.locator('a[href^="/desk/"]')).toHaveCount(0);
 });
 
 for (const actor of ['manager', 'director', 'chair', 'unpaid', 'coordinator'] as const) {

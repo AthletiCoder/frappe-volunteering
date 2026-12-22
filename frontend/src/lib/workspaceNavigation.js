@@ -31,6 +31,9 @@ const HR_SECTIONS = [
 const TEAM_TIME_PARTS = ["time_leave_review", "work_log_review", "hr_attendance"];
 const TEAM_TIME = { id: "team_time", label: "Team time", route: "/volunteering/team-time" };
 const isTeamTimePart = (action) => TEAM_TIME_PARTS.includes(action.id);
+// The person's own work logs, leave, work from home and attendance fixes are likewise one screen.
+const MY_TIME_PARTS = ["log_work", "wfh", "leave", "fix_attendance"];
+const isMyTimePart = (action) => MY_TIME_PARTS.includes(action.id);
 
 function hrLinks(actions) {
 	const placed = new Set(HR_SECTIONS.flatMap(([, ids]) => ids || []));
@@ -83,6 +86,8 @@ export function buildSidebarItems(payload) {
 		{ to: "/home", label: "Home", icon: "home" },
 		{ to: "/todos", label: "Waiting", icon: "check", badge: payload?.waiting_count || 0 },
 	];
+	const time = actions.time || [];
+	if (time.some(isMyTimePart)) items.push({ to: "/my-time", label: "My time", icon: "clock", badge: time.find((action) => action.id === "log_work")?.pending || 0 });
 	if (buildRecordKinds(payload).length) items.push({ to: "/records", label: "Records", icon: "document-history" });
 
 	const workspaces = [];
@@ -121,7 +126,7 @@ export function buildSidebarItems(payload) {
 	if (nav.advances && !advances.length) advances.push({ href: "/volunteering/advances", label: "Advance requests", icon: "wallet" });
 	addGroup(browse, "advances", "Advances", "wallet", [...advances, ...approvalLink("advances")]);
 	addGroup(browse, "purchasing", "Purchasing", "invoice", [...actionLinks(actions.purchasing || []), ...approvalLink("purchases")]);
-	addGroup(browse, "time", "Time & leave", "clock", actionLinks(actions.time || []));
+	addGroup(browse, "time", "Time & leave", "clock", actionLinks(time.filter((action) => !isMyTimePart(action))));
 	addGroup(browse, "collaboration", "Collaboration", "chat", actionLinks(actions.collaboration || []));
 	const organisation = actionLinks(actions.organisation || []);
 	if (payload?.programs) {

@@ -3,7 +3,7 @@
 		<PageHeader title="Team time" eyebrow="People" subtitle="Leave, attendance and work logs for the people you look after.">
 			<template #actions>
 				<RouterLink v-if="canOverride" to="/hr-management/leave-taken" class="btn-secondary">Leave taken</RouterLink>
-				<RouterLink v-if="canOverride" to="/time-leave?new=1" class="btn-secondary">Request for an employee</RouterLink>
+				<button v-if="canOverride" type="button" class="btn-secondary" :disabled="busy" @click="setQuery({ view: 'review', new: '1', date: undefined, of: undefined })">Request for an employee</button>
 			</template>
 		</PageHeader>
 		<p v-if="error" role="alert" class="message-error">{{ error }}</p>
@@ -32,7 +32,9 @@
 
 		<p v-if="loading" role="status" class="text-muted">Loading team time…</p>
 
-		<div v-else-if="view === 'review'" :class="{ 'leave-triage': selected }">
+		<TimeRequestForm v-if="view === 'review' && route.query.new && workspace?.can_override" v-model:busy="busy" on-behalf :workspace="workspace"
+			@close="setQuery({ new: undefined })" @saved="requestSaved" @error="error = $event" />
+		<div v-if="!loading && view === 'review'" :class="{ 'leave-triage': selected }">
 			<TimeRequestDetail v-if="selected" :key="selected.name" v-model:busy="busy" :request="selected" :can-override="canOverride"
 				@close="selected = null" @updated="requestUpdated" @decided="requestDecided" @error="error = $event" />
 			<div class="list-board leave-triage__list">
@@ -71,7 +73,7 @@
 			</div>
 		</div>
 
-		<div v-else-if="month" class="grid items-start gap-5" :class="{ 'xl:grid-cols-[minmax(0,1fr)_20rem]': day }">
+		<div v-else-if="!loading && month" class="grid items-start gap-5" :class="{ 'xl:grid-cols-[minmax(0,1fr)_20rem]': day }">
 			<section class="kit-panel min-w-0 space-y-4 p-3 sm:p-5" aria-label="Team month">
 				<div class="flex flex-wrap items-center justify-between gap-3">
 					<div class="flex items-center gap-2">
@@ -85,19 +87,7 @@
 
 				<div v-if="person" class="space-y-3">
 					<div class="flex flex-wrap items-center justify-between gap-2"><h2 class="form-title">{{ person.employee_name }}</h2><button type="button" class="btn-secondary" @click="setQuery({ employee: undefined, date: undefined, of: undefined })">Show all people</button></div>
-					<div class="person-grid">
-						<span v-for="name in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']" :key="name" class="text-center text-xs font-semibold text-muted">{{ name }}</span>
-						<template v-for="(entry, index) in personDays" :key="entry?.date || index">
-							<button v-if="entry" type="button" class="person-day" :class="['kind-' + dayKind(entry), { 'day-open': isOpen(person, entry) }]" :data-date="entry.date"
-								:aria-label="cellLabel(person, entry)" :aria-pressed="isOpen(person, entry)" :disabled="busy || dayKind(entry) === 'none'" @click="chooseDay(person, entry)">
-								<span class="font-semibold tabular-nums text-ink">{{ Number(entry.date.slice(8)) }}</span>
-								<span class="hidden w-full truncate text-xs sm:block">{{ dayKind(entry) === "none" ? "" : DAY_KINDS[dayKind(entry)].label }}</span>
-								<span class="text-xs font-semibold sm:hidden">{{ DAY_KINDS[dayKind(entry)].mark }}</span>
-								<span v-if="entry.hours != null" class="text-[11px] text-muted">{{ hoursLabel(entry.hours) }} h</span>
-							</button>
-							<span v-else aria-hidden="true"></span>
-						</template>
-					</div>
+					<PersonMonth :month="month.month" :entries="personEntries" :kinds="DAY_KINDS" :open-date="day?.date" :today="month.today" :disabled="busy" @choose="(date) => chooseDay(person, person.days.find((entry) => entry.date === date))" />
 				</div>
 
 				<div v-else-if="rows.length" ref="scroller" class="grid-scroll" tabindex="0" role="region" aria-label="Everyone's days, scrolls sideways">
@@ -119,8 +109,8 @@
 				</div>
 				<p v-else class="py-8 text-center text-sm text-muted">{{ onlyMissing ? "No work logs are missing this month." : "No employees to show." }}</p>
 
-				<ul class="flex flex-wrap gap-x-4 gap-y-2 border-t border-line pt-3 text-xs text-muted" aria-label="Key">
-					<li v-for="kind in legend" :key="kind" class="inline-flex items-center gap-1.5"><span class="team-cell team-cell--key" :class="'kind-' + kind" aria-hidden="true">{{ DAY_KINDS[kind].mark }}</span>{{ DAY_KINDS[kind].label }}</li>
+				<ul v-if="!person" class="flex flex-wrap gap-x-4 gap-y-2 border-t border-line pt-3 text-xs text-muted" aria-label="Key">
+					<li v-for="kind in legend" :key="kind" class="inline-flex items-center gap-1.5"><span class="day-key" :class="'kind-' + kind" aria-hidden="true">{{ DAY_KINDS[kind].mark }}</span>{{ DAY_KINDS[kind].label }}</li>
 				</ul>
 			</section>
 
@@ -160,11 +150,14 @@ import { useRoute, useRouter } from "vue-router";
 import Avatar from "../components/Avatar.vue";
 import Icon from "../components/Icon.vue";
 import PageHeader from "../components/PageHeader.vue";
+import PersonMonth from "../components/PersonMonth.vue";
 import TimeRequestDetail from "../components/TimeRequestDetail.vue";
+import TimeRequestForm from "../components/TimeRequestForm.vue";
+import "../dayKinds.css";
 import { call } from "../lib/frappe";
 import { DAY_KINDS, dayKind, waitingItems } from "../lib/teamTime.js";
 import { timeDate, timeRequestDates, timeStatusTone } from "../lib/timeRequests.js";
-import { durationLabel, hoursLabel, monthDates, offsetMonth } from "../lib/workLogCalendar";
+import { durationLabel, hoursLabel, offsetMonth } from "../lib/workLogCalendar";
 
 const TEAM = "volunteering.volunteering.team_time.", HR = "volunteering.volunteering.hr_attendance.";
 const ATTENDANCE_STATES = ["Present", "Half Day", "Absent", "Work From Home"];
@@ -204,13 +197,10 @@ const people = computed(() => {
 });
 
 const person = computed(() => month.value?.people.find((row) => row.employee === employee.value));
-const personDays = computed(() => {
-	const days = new Map(person.value.days.map((entry) => [entry.date, entry]));
-	return monthDates(month.value.month).map((date) => days.get(date));
-});
+const personEntries = computed(() => person.value.days.map((entry) => ({ date: entry.date, kind: dayKind(entry), hours: entry.hours, label: cellLabel(person.value, entry) })));
 const rows = computed(() => (month.value?.people || []).filter((row) => !onlyMissing.value || row.missing));
 const legend = computed(() => {
-	const used = new Set((person.value ? [person.value] : rows.value).flatMap((row) => row.days.map(dayKind)));
+	const used = new Set(rows.value.flatMap((row) => row.days.map(dayKind)));
 	return Object.keys(DAY_KINDS).filter((kind) => kind !== "none" && used.has(kind));
 });
 const missingSummary = computed(() => {
@@ -246,6 +236,13 @@ function openLeave() {
 	setQuery({ view: "review", employee: dayOwner.value.employee, date: undefined, of: undefined });
 }
 function requestUpdated(row, message) { selected.value = row; notice.value = message; }
+async function requestSaved(row) {
+	await setQuery({ new: undefined });
+	await load();
+	if (error.value) return;
+	openRequest(row);
+	notice.value = "Request saved and sent for review.";
+}
 async function requestDecided() {
 	selected.value = null;
 	await load();
@@ -318,16 +315,6 @@ async function correct() {
 @media (min-width: 1024px) { .team-grid .name-cell { width: 13rem; min-width: 13rem; max-width: 13rem; } }
 @media (max-width: 640px) { .team-grid .name-cell { width: 7rem; min-width: 7rem; max-width: 7rem; padding-inline: 0.5rem; } }
 .team-cell { display: flex; width: 100%; min-width: 1.625rem; height: 1.875rem; align-items: center; justify-content: center; border-radius: 0.375rem; font-size: 0.75rem; font-weight: 600; }
-.team-cell--key { width: 1.5rem; height: 1.5rem; min-width: 1.5rem; }
-.person-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: clamp(3px, 0.75vw, 8px); }
-.person-day { display: flex; min-width: 0; min-height: 4.25rem; flex-direction: column; align-items: flex-start; gap: 0.125rem; border-radius: 0.5rem; padding: 0.375rem 0.5rem; text-align: left; }
-.person-day:disabled { opacity: 0.5; }
-.team-cell:hover:not(:disabled), .person-day:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--navy-200); }
-.team-cell.day-open, .person-day.day-open { box-shadow: inset 0 0 0 2px var(--navy-900); }
-.kind-present, .kind-home, .kind-logged { background: var(--ok-soft); color: var(--ok); }
-.kind-review, .kind-draft, .kind-half { background: var(--warn-soft); color: var(--warn); }
-.kind-missing, .kind-absent { background: var(--bad-soft); color: var(--bad); }
-.kind-leave { background: var(--navy-50); color: var(--navy-900); }
-.kind-off, .kind-open, .kind-none { color: var(--muted); }
-.person-day.kind-off, .person-day.kind-open, .person-day.kind-none { background: var(--soft); }
+.team-cell:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--navy-200); }
+.team-cell.day-open { box-shadow: inset 0 0 0 2px var(--navy-900); }
 </style>

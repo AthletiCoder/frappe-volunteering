@@ -18,9 +18,9 @@ for (const width of [320, 390, 1440]) {
       expect((await page.request.post('/api/method/login', {
         form: { usr: account.email, pwd: account.password },
       })).ok()).toBeTruthy();
-      await page.goto('/volunteering/time-leave');
-      await expect(page.getByText('Paid leave remaining', { exact: true })).toBeVisible();
-      await expect(page.getByText('Compensatory leave remaining', { exact: true })).toBeVisible();
+      await page.goto('/volunteering/my-time');
+      await expect(page.getByText('Paid leave', { exact: true })).toBeVisible();
+      await expect(page.getByText('Compensatory', { exact: true })).toBeVisible();
       await page.getByRole('button', { name: 'New request', exact: true }).click();
       await expect(page.getByLabel('Request type', { exact: true })).toHaveValue('Privilege Leave');
       const from = await page.getByLabel('From date', { exact: true }).boundingBox();

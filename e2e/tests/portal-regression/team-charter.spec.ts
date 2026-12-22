@@ -10,7 +10,7 @@ for(const width of [1440,390])test.describe(`${width}px revised team charter`,()
  test.use({viewport:{width,height:1000}});
  test('employee sees guide and HR can publish a holiday and payroll profile',async({page})=>{
   await login(page,'employee');await page.goto('/volunteering/time-leave');
-  await page.getByRole('tab',{name:'People centre',exact:true}).click();
+  await page.getByRole('tab',{name:'Holidays and guide',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Team policy charter',exact:true})).toBeVisible();
   await expect(page.getByRole('heading',{name:/^(Organisation( and reporting)?|Where we work)$/i})).toHaveCount(0);
   for(const name of ['Work logs and attendance','Paid leave and approvals','Compensatory leave','Medical leave','Parental leave','Working arrangements']){
@@ -22,7 +22,7 @@ for(const width of [1440,390])test.describe(`${width}px revised team charter`,()
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
   await page.screenshot({path:`output/team-charter-20261125/guide-${width}.png`,fullPage:true});
   await login(page,'hr');await page.goto('/volunteering/time-leave');
-  await page.getByRole('tab',{name:'People centre',exact:true}).click();
+  await page.getByRole('tab',{name:'Holidays and guide',exact:true}).click();
   await page.getByRole('button',{name:'Holidays',exact:true}).click();
   const name=`Charter optional ${width} ${Date.now()}`;
   const calendar=await call(page,'hr_resources.get_people_centre',{year:2027});
@@ -75,7 +75,7 @@ for(const width of [1440,390])test.describe(`${width}px revised team charter`,()
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
   await page.screenshot({path:`output/team-charter-20261125/payroll-${width}.png`,fullPage:true});
   await page.goto('/volunteering/time-leave');
-  await page.getByRole('tab',{name:'People centre',exact:true}).click();
+  await page.getByRole('tab',{name:'Holidays and guide',exact:true}).click();
   await page.getByRole('button',{name:'Edit guide',exact:true}).click();
   await page.getByLabel('Reporting employee',{exact:true}).selectOption(fixture.employees.employee);
   await page.getByLabel('Designation',{exact:true}).fill('Programme Coordinator');
@@ -102,7 +102,8 @@ for(const width of [1440,390])test.describe(`${width}px revised team charter`,()
   await expect(page.getByLabel('Manager informed on',{exact:true})).toHaveCount(0);
   const workspace=await call(page,'time_leave_portal.get_time_workspace');
   const reserved=workspace.requests.filter((row:any)=>['Open','Approved'].includes(row.status));
-  const chosen=new Date('2026-12-21T12:00:00');
+  // Attendance may already be marked up to today, so ask for a coming day.
+  const chosen=new Date(workspace.today+'T12:00:00');chosen.setDate(chosen.getDate()+1);
   while(reserved.some((row:any)=>row.from_date<=chosen.toISOString().slice(0,10)&&(row.to_date||row.from_date)>=chosen.toISOString().slice(0,10))||chosen.getDay()===0)chosen.setDate(chosen.getDate()+1);
   const date=chosen.toISOString().slice(0,10);
   await page.getByLabel('Expected or actual childbirth date',{exact:true}).fill('2026-12-01');

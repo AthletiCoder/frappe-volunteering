@@ -42,8 +42,8 @@ for (const width of [320, 390, 1440]) {
       await loginViaAPI(page.request, PERSONAS.employee.email, PERSONAS.employee.password);
       await page.goto('/volunteering/home');
       await page.getByRole('link', { name: /^Work logs to fill/ }).click();
-      await expect(page).toHaveURL(/\/volunteering\/work-logs$/);
-      await expect(page.getByRole('heading', { name: 'My work log', exact: true })).toBeVisible();
+      await expect(page).toHaveURL(/\/volunteering\/my-time$/);
+      await expect(page.getByRole('heading', { name: 'My time', exact: true })).toBeVisible();
       await page.goto('/volunteering/home');
       await page.getByRole('link', { name: 'Records', exact: true }).click();
       await expect(page).toHaveURL(/\/volunteering\/records$/);

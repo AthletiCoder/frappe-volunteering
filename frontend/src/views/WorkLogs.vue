@@ -1,50 +1,13 @@
 <template>
 	<div class="work-log-page mx-auto max-w-5xl space-y-4 pb-4">
         <PageHeader :title="pageTitle" eyebrow="Time & leave">
-            <template v-if="editing" #actions><RouterLink :to="backToCalendar" class="btn-back">{{ listView === "team" ? "Team time" : "Calendar" }}</RouterLink></template>
+            <template #actions><RouterLink :to="backToCalendar" class="btn-back">{{ listView === "team" ? "Team time" : "My time" }}</RouterLink></template>
         </PageHeader>
 		<p v-if="error" role="alert" class="message-error">{{ error }}</p>
 		<p v-if="message" role="status" class="message-success">{{ message }}</p>
-		<dialog ref="loggingOffDialog" class="logging-off-dialog" role="alertdialog" aria-labelledby="logging-off-title" aria-describedby="logging-off-text">
-			<h2 id="logging-off-title" class="text-base font-semibold text-ink">Work logging is off</h2>
-			<p id="logging-off-text" class="mt-2 text-sm text-muted">{{ loggingOffText }}</p>
-			<form method="dialog" class="mt-4 flex justify-end"><button class="btn-primary" autofocus>OK</button></form>
-		</dialog>
 		<p v-if="loading" role="status" class="text-muted">Loading work logs…</p>
 		<template v-else-if="workspace">
-			<template v-if="!editing">
-                <template v-if="workspace.days">
-                    <div class="calendar-layout">
-                    <section class="calendar-panel kit-panel space-y-4 p-4 sm:p-5" aria-label="Work log calendar">
-                        <div class="flex items-center justify-between gap-2">
-                            <button class="month-arrow" aria-label="Previous month" :disabled="busy" @click="changeMonth(offsetMonth(workspace.month, -1))">‹</button>
-                            <div class="flex items-center gap-3"><label class="sr-only" for="log-month">Month</label><input id="log-month" type="month" :value="workspace.month" :max="workspace.today.slice(0, 7)" class="month-input" :disabled="busy" @change="changeMonth($event.target.value)" /><button class="text-xs text-accent" :disabled="busy" @click="changeMonth(workspace.today.slice(0, 7))">This month</button></div>
-                            <button class="month-arrow" aria-label="Next month" :disabled="busy || workspace.month >= workspace.today.slice(0, 7)" @click="changeMonth(offsetMonth(workspace.month, 1))">›</button>
-                        </div>
-                        <p v-if="!workspace.work_logs_disabled" class="text-sm text-muted">Select a date to log work or view an entry.</p>
-                        <div class="calendar-grid">
-                            <span v-for="day in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']" :key="day" class="weekday">{{ day }}</span>
-                            <template v-for="(date, index) in dates" :key="date || 'empty-' + index">
-                                <button v-if="date" :data-date="date" :aria-label="dayLabel(dayMap[date])" :title="dayMap[date]?.day_note || ''" :disabled="busy || !dayMap[date]?.can_open" :class="['calendar-day', dayClass(dayMap[date]?.status), { today: date === workspace.today }]" @click="openDay(dayMap[date])"><span class="day-number">{{ Number(date.slice(8)) }}</span><span class="day-hours">{{ dayMap[date]?.total_hours != null ? hoursLabel(dayMap[date].total_hours) + ' h' : ['Holiday', 'Day off'].includes(dayMap[date]?.status) ? 'Off' : dayMap[date]?.status === 'On leave' ? 'Leave' : '—' }}</span></button>
-                                <span v-else class="calendar-empty" aria-hidden="true"></span>
-                            </template>
-                        </div>
-                        <div class="flex flex-wrap gap-x-4 gap-y-2 border-t border-line pt-3 text-xs text-muted"><span v-for="status in statuses" :key="status" class="inline-flex items-center gap-2"><span :class="['legend-dot', dayClass(status)]"></span>{{ status }}</span></div>
-                    </section>
-                    <aside class="space-y-4">
-                        <section class="summary-row" aria-label="Monthly summary">
-                            <div class="summary-row__total"><span>Total time</span><strong>{{ durationLabel(workspace.summary.total_hours) }}</strong></div>
-                            <div><span>Submitted</span><strong>{{ workspace.summary.submitted_total ?? workspace.summary.Submitted + workspace.summary.Reviewed }}</strong></div>
-                            <div><span>Awaiting review</span><strong>{{ workspace.summary.awaiting_review ?? workspace.summary.Submitted }}</strong></div>
-                            <div><span>Reviewed</span><strong>{{ workspace.summary.Reviewed }}</strong></div>
-                        </section>
-                        <div v-if="missingDays" class="kit-panel flex items-start gap-3 p-4 text-sm"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-bad-soft text-bad"><Icon name="clock" size="sm" /></span><span><strong class="block text-ink">{{ missingDays }} {{ missingDays === 1 ? "day" : "days" }} you can still log</strong><span class="text-xs text-muted">Older unfilled days are past the logging window.</span></span></div>
-                    </aside>
-                    </div>
-
-                </template>
-			</template>
-            <template v-else-if="log">
+            <template v-if="log">
                 <div class="log-editor">
                     <div class="min-w-0 space-y-4">
                         <div class="log-dayhead">
@@ -116,32 +79,27 @@ import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRoute
 import PageHeader from "../components/PageHeader.vue";
 import Icon from "../components/Icon.vue";
 import { call } from "../lib/frappe";
-import { monthDates, offsetMonth, hoursLabel, durationMinutes, durationHours, durationLabel, workLogDetails } from "../lib/workLogCalendar";
+import { hoursLabel, durationMinutes, durationHours, durationLabel, workLogDetails } from "../lib/workLogCalendar";
 
 const API = "volunteering.volunteering.work_log_portal.";
 const route = useRoute(), router = useRouter();
-const workspace = ref(null), access = ref(null), loading = ref(true), busy = ref(false), error = ref(""), message = ref("");
+const workspace = ref(null), loading = ref(true), busy = ref(false), error = ref(""), message = ref("");
 const form = reactive({ date: "", notes: "", items: [] });
 const logForm = ref(null), showNotes = ref(false);
 const remarks = ref(""), original = ref("");
-const editing = computed(() => Boolean(route.query.log || route.query.new));
 const log = computed(() => workspace.value?.log);
-const pageTitle = computed(() => (editing.value ? !log.value?.is_own && !!log.value : listView.value === "team") ? "Team work log" : "My work log");
+const pageTitle = computed(() => (log.value && !log.value.is_own) ? "Team work log" : "My work log");
 const listView = computed(() => route.query.view === "team" ? "team" : "mine");
-const calendarQuery = computed(() => ({ view: listView.value, month: route.query.month || workspace.value?.month || form.date.slice(0, 7) || undefined, employee: listView.value === "team" ? route.query.employee : undefined }));
 const canChangeDate = computed(() => log.value?.can_edit && !log.value.name && !busy.value && listView.value === "mine");
-// Someone else's log was opened from Team time, so that is where Back goes.
+// Back returns to the day the log was opened from.
 const backToCalendar = computed(() => {
-    if (listView.value === "mine") return { path: "/work-logs", query: calendarQuery.value };
+    if (listView.value === "mine") {
+        const date = String(form.date || route.query.date || "");
+        return { path: "/my-time", query: date ? { month: date.slice(0, 7), date } : {} };
+    }
     const from = String(route.query.return || "");
     return /^\/team-time(\?|$)/.test(from) ? from : { path: "/team-time", query: { view: "month", month: route.query.month, employee: route.query.employee } };
 });
-const dates = computed(() => monthDates(workspace.value?.month || ""));
-const dayMap = computed(() => Object.fromEntries((workspace.value?.days || []).map(day => [day.date, day])));
-const missingDays = computed(() => (workspace.value?.days || []).filter(day => day.status === "Not filled" && day.can_open && day.date < workspace.value.today).length);
-const statuses = ["Not filled", "Draft", "Submitted", "Reviewed", "Holiday", "On leave"];
-const dayClass = status => ({ "Not filled": "day-missing", Draft: "day-draft", Submitted: "day-submitted", Reviewed: "day-reviewed" })[status] || "day-unavailable";
-const dayLabel = day => day ? `${dateLabel(day.date)}, ${day.status}${day.total_hours != null ? ', ' + hoursLabel(day.total_hours) + ' hours' : ''}${day.day_note ? ', ' + day.day_note : ''}${day.cancelled ? ', cancelled log' : ''}` : "";
 const totalHours = computed(() => Number(form.items.reduce((sum, item) => sum + (Number(item.time_spent_hours) || 0), 0).toFixed(6)));
 const snapshot = () => JSON.stringify(form);
 const dirty = computed(() => (log.value?.can_edit && original.value && snapshot() !== original.value)
@@ -150,7 +108,6 @@ const emptyItem = () => ({ key: uid(), task_title: "", project: "", description:
 const dateLabel = value => new Date(String(value).slice(0, 10) + "T12:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const monthShort = value => value ? new Date(String(value).slice(0, 10) + "T12:00:00").toLocaleDateString("en-IN", { month: "short" }) : "";
 const weekdayLabel = value => value ? new Date(String(value).slice(0, 10) + "T12:00:00").toLocaleDateString("en-IN", { weekday: "long" }) : "";
-const monthLabel = value => new Date(value + "-01T12:00:00").toLocaleDateString("en-IN", { month: "long", year: "numeric" });
 const statusClass = status => ({ Draft: "bg-warn-soft text-warn", Submitted: "bg-navy-50 text-navy-900", Reviewed: "bg-ok-soft text-ok", Cancelled: "bg-bad-soft text-bad" })[status] || "bg-soft text-muted";
 function apply(data) {
     workspace.value = data;
@@ -166,37 +123,13 @@ async function load() {
     const current = ++revision;
     loading.value = !workspace.value; busy.value = true; error.value = ""; message.value = "";
     try {
-        if (!access.value) access.value = await call(API + "get_work_log_access");
+        const data = await call(API + "get_work_log", { name: route.query.log || "", date: route.query.date || "", employee: route.query.employee || "" });
         if (current !== revision) return;
-        if (!editing.value && (listView.value === "team" || !access.value.can_create)) {
-            await router.replace({ path: "/team-time", query: { view: "month", month: route.query.month, employee: route.query.employee } }); return;
-        }
-        let data;
-        if (editing.value) {
-            data = await call(API + "get_work_log", { name: route.query.log || "", date: route.query.date || "", employee: route.query.employee || "" });
-            if (current !== revision) return;
-            if (data.logging_off) {
-                showLoggingOff(data.message);
-                await router.replace({ path: "/work-logs", query: { view: "mine", month: (route.query.date || route.query.month || "").slice(0, 7) || undefined } });
-                return;
-            }
-        }
-        else data = await call(API + "get_work_log_calendar", { month: route.query.month || "" });
-        if (current === revision) apply(data);
+        // My time explains that logging is off, next to the person's calendar.
+        if (data.logging_off) { await router.replace({ path: "/my-time", query: { date: route.query.date, logging_off: "1" } }); return; }
+        apply(data);
     } catch (e) { if (current === revision) error.value = e.message; }
     finally { if (current === revision) { loading.value = false; busy.value = false; } }
-}
-function changeMonth(month) { if (month && !busy.value) router.push({ path: "/work-logs", query: { ...calendarQuery.value, month } }); }
-const LOGGING_OFF_MESSAGE = "Your work logging is turned off. Contact HR if this is a mistake.";
-const loggingOffDialog = ref(null), loggingOffText = ref(LOGGING_OFF_MESSAGE);
-function showLoggingOff(text) {
-    loggingOffText.value = text || LOGGING_OFF_MESSAGE;
-    if (!loggingOffDialog.value?.open) loggingOffDialog.value?.showModal();
-}
-function openDay(day) {
-    if (!day?.can_open || busy.value) return;
-    if (!day.name && day.logging_off && listView.value === "mine") { showLoggingOff(); return; }
-    router.push({ path: "/work-logs", query: { ...calendarQuery.value, ...(day.name ? { log: day.name } : { new: "1", date: day.date }) } });
 }
 function setDetails(item, value) {
     item.description = value; item.output_link = "";
@@ -242,49 +175,15 @@ watch(() => route.fullPath, load, { immediate: true });
 </script>
 
 <style scoped>
-.logging-off-dialog { @apply w-[min(26rem,calc(100vw-2rem))] rounded-2xl border border-line bg-surface p-5 shadow-soft; }
-.logging-off-dialog::backdrop { background: rgb(15 23 42 / 0.4); }
 .card { @apply rounded-2xl border border-line bg-surface p-5 shadow-soft sm:p-6; }
 .work-log-page { min-height: calc(100dvh - 10rem); display: flex; flex-direction: column; }
-.calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: clamp(4px, 1vw, 10px); }
-.weekday { @apply py-2 text-center text-xs font-medium text-muted; }
-.calendar-day { @apply relative flex min-w-0 flex-col items-start justify-between gap-1 rounded-xl border border-line p-2 text-left transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent sm:p-2.5; min-height: 72px; }
-.calendar-day::after { content: ""; position: absolute; top: 0.5rem; right: 0.5rem; width: 0.4375rem; height: 0.4375rem; border-radius: 999px; background: currentColor; opacity: 0.85; }
-.calendar-day.day-unavailable::after { display: none; }
-.calendar-day:not(:disabled):hover { border-color: var(--navy-200); box-shadow: var(--shadow-lift); transform: translateY(-1px); }
-.calendar-day.today { border-color: var(--navy-900); box-shadow: inset 0 0 0 1px var(--navy-900); }
-.day-number { @apply text-sm font-semibold text-ink; }
-.day-hours { @apply text-xs font-semibold; }
-.day-missing { background: var(--surface); color: var(--bad); border-style: dashed; border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); }
-.day-draft { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
-.day-submitted { background: var(--navy-50); color: var(--navy-600); border-color: transparent; }
-.day-reviewed { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
-.day-unavailable { @apply bg-soft text-muted; border-color: transparent; }
-.day-unavailable .day-number { color: var(--muted); }
-.legend-dot { @apply inline-block h-2 w-2 rounded-full; background: currentColor; }
-.legend-dot.day-unavailable { background: var(--line-strong); }
-.legend-dot.day-missing { border: 0; }
-.month-arrow { @apply flex h-10 w-10 items-center justify-center rounded-xl border border-line-strong bg-surface text-xl text-ink transition-colors hover:bg-navy-50 disabled:opacity-30; }
-.month-input { @apply max-w-full border-none bg-transparent text-center text-base font-semibold text-ink; }
-.summary-card { @apply flex flex-col gap-2 rounded-2xl border border-line bg-surface p-4; }
-.summary-card strong { @apply text-lg text-ink; }
-.summary-card span { @apply text-xs text-muted; }
-@media (max-width: 420px) { .calendar-day { min-height: 62px; padding: 8px 0; } .card { padding: 16px; } }
+@media (max-width: 420px) { .card { padding: 16px; } }
 .label { @apply block text-sm font-medium text-ink; }
 .input { @apply mt-2 block w-full rounded-xl border border-line bg-surface px-3 py-3 text-ink outline-none focus:border-accent disabled:bg-soft; }
 .status { @apply rounded-full px-3 py-1 text-xs font-medium; }
 </style>
 
 <style scoped>
-.calendar-layout { display: grid; gap: 1.25rem; align-items: start; }
-@media (min-width: 1024px) { .calendar-layout { grid-template-columns: minmax(0, 1fr) 17rem; gap: 1.5rem; } .calendar-layout > aside { position: sticky; top: 5.5rem; } }
-.summary-row { @apply grid grid-cols-3 gap-2.5 sm:grid-cols-4 lg:grid-cols-3; }
-.summary-row div { @apply flex min-w-0 flex-col gap-1 rounded-2xl border border-line bg-surface px-2.5 py-3; box-shadow: var(--shadow-soft); }
-.summary-row .summary-row__total { @apply col-span-3 sm:col-span-1 lg:col-span-3; background: linear-gradient(135deg, var(--navy-900), var(--navy-600)); border-color: transparent; }
-.summary-row .summary-row__total span { color: rgb(255 255 255 / 0.7); }
-.summary-row .summary-row__total strong { color: #fff; font-size: 1.5rem; }
-.summary-row strong { @apply font-display text-xl font-semibold tabular-nums text-ink; }
-.summary-row span { @apply text-[11px] font-medium leading-tight text-muted; }
 .activity-card { @apply rounded-2xl border border-line bg-surface p-4 sm:p-5; box-shadow: var(--shadow-soft); }
 .activity-num { @apply flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-navy-900 text-xs font-semibold text-white; }
 .worklog-time-picker { @apply flex shrink-0 items-center gap-0.5 rounded-xl border border-line-strong bg-surface p-0.5; }
@@ -310,13 +209,4 @@ watch(() => route.fullPath, load, { immediate: true });
 @media (min-width: 640px) { .form-footer { @apply mx-0 rounded-2xl border px-5; } }
 @media (min-width: 1024px) { .form-footer { position: sticky; top: 5.5rem; bottom: auto; margin-top: 0 !important; padding: 1.25rem; box-shadow: var(--shadow-soft); } }
 .text-ink-2 { color: var(--ink-2); }
-@media (max-width: 640px) {
-    
-    .calendar-grid { gap: 4px; }
-    .calendar-day { min-height: 68px; }
-    .calendar-day .day-number { font-size: 16px; }
-    .calendar-day::after { display: none; }
-    .calendar-panel .legend-dot { width: 8px; height: 8px; }
-    .calendar-panel > div:nth-last-child(1) { column-gap: 10px; font-size: 10px; }
-}
 </style>

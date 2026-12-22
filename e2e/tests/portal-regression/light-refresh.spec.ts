@@ -28,8 +28,8 @@ for (const width of [320, 390, 1440]) {
       await input.fill('Track work');
       await expect(search.getByRole('link', { name: /Track work/ })).toHaveCount(1);
       await input.press('Enter');
-      await expect(page).toHaveURL(/\/volunteering\/work-logs$/);
-      await expect(page.getByRole('heading', { name: 'My work log', exact: true })).toBeVisible();
+      await expect(page).toHaveURL(/\/volunteering\/my-time$/);
+      await expect(page.getByRole('heading', { name: 'My time', exact: true })).toBeVisible();
       if (width < 1024) {
         await page.getByRole('button', { name: 'Open menu', exact: true }).click();
         const drawer = page.getByRole('complementary', { name: 'Mobile menu', exact: true });

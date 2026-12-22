@@ -33,11 +33,11 @@ test("employee Home keeps a small personal focus while sidebar retains all work 
 	};
 	const items = buildSidebarItems(payload);
 	const menuLinks = items.flatMap((item) => item.children || []).map((child) => child.href);
-	for (const group of Object.values(payload.actions)) for (const row of group) {
+	for (const group of Object.values({ ...payload.actions, time: [] })) for (const row of group) {
 		assert.ok(menuLinks.includes(row.route), `${row.id} is missing from menu`);
 		assert.ok(menuLinks.includes(row.list_route), `${row.id} history is missing from menu`);
 	}
-	assert.deepEqual(items.filter((item) => item.children).map((item) => item.label), ["Projects", "Expenses & invoices", "Advances", "Time & leave", "Organisation resources"]);
+	assert.deepEqual(items.filter((item) => item.children).map((item) => item.label), ["Projects", "Expenses & invoices", "Advances", "Organisation resources"]);
 	const focus = homeFocus(payload);
 	assert.deepEqual(focus.projectActions.map((row) => row.id), ["create_project", "my_project_requests"]);
 	assert.deepEqual(focus.personalActions.map((row) => row.id), ["log_work", "leave"]);
@@ -185,4 +185,15 @@ test("a payroll-only menu has no headings and does not gain HR reviews", () => {
 	const items = buildSidebarItems(payload);
 	assert.deepEqual(items.find((item) => item.id === "hr").children.map((link) => [link.label, link.section]), [["Payroll", undefined]]);
 	assert.equal(items.find((item) => item.id === "team").children.length, 1);
+});
+
+test("work logs, leave, work from home and attendance fixes open one My time screen", () => {
+	const time = [{ ...action("log_work", "time"), pending: 2 }, action("wfh", "time"), action("leave", "time"), action("fix_attendance", "time")];
+	const items = buildSidebarItems({ actions: { time } });
+	assert.deepEqual(items.filter((item) => item.label === "My time").map((item) => [item.to, item.badge]), [["/my-time", 2]]);
+	assert.equal(items.some((item) => item.id === "time"), false);
+	// A new kind of time action stays reachable until My time covers it.
+	const later = buildSidebarItems({ actions: { time: [...time, action("future_time_action", "time")] } });
+	assert.deepEqual(later.find((item) => item.id === "time").children.map((link) => link.href), ["/volunteering/time/future_time_action", "/volunteering/time/future_time_action/history"]);
+	assert.equal(buildSidebarItems({ actions: {} }).some((item) => item.label === "My time"), false);
 });

@@ -16,8 +16,8 @@ for (const viewport of [{width:1440,height:1000},{width:390,height:844}]) {
    const request=page.request;
    const login = async(key:string)=>{const u=fixtures.users[key];const r=await request.post('/api/method/login',{form:{usr:u.email,pwd:u.password}});expect(r.ok()).toBeTruthy();};
    await login('employee');await page.goto('/volunteering/time-leave');
-   await expect(page.getByRole('heading',{name:'Time and leave',exact:true})).toBeVisible();
-   await expect(page.getByRole('tab',{name:'HR policy & balances'})).toHaveCount(0);
+   await expect(page.getByRole('heading',{name:'My time',exact:true})).toBeVisible();
+   await expect(page.getByRole('heading',{name:'HR policy',exact:true})).toHaveCount(0);
    await page.getByRole('button',{name:'New request',exact:true}).first().click();
    await page.getByLabel('Request type',{exact:true}).selectOption('WFH');
    const used=await page.evaluate(async()=>{const r=await fetch('/api/method/volunteering.volunteering.time_leave_portal.get_time_workspace',{method:'POST',headers:{'Content-Type':'application/json','X-Frappe-CSRF-Token':(window as any).csrf_token||''},body:'{}'});return (await r.json()).message.requests.filter((x:any)=>x.type==='WFH' && ['Open','Approved'].includes(x.status)).map((x:any)=>x.from_date);});

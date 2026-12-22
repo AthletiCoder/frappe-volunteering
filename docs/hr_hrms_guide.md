@@ -35,8 +35,9 @@ Or open the Wiki app UI: `/wiki` → space **Sevamrita Wiki**.
 
 ## Team charter effective 1 December 2026
 
-The Home website at `/volunteering/time-leave` and the native SF Tasks
-**Time and leave** screen share the same request and review APIs. In Home,
+**My time** (`/volunteering/my-time`) and **Team time** (`/volunteering/team-time`)
+in the Home website and the native SF Tasks **Time and leave** screen share the
+same request and review APIs. In Home,
 employees find submitted salary slips under **Profile → My payslips**. Direct managers see their team's
 requests. HR Managers and System Managers can publish dated policy revisions,
 adjust balances and record reasoned exceptions; they cannot approve their own
@@ -80,7 +81,7 @@ statutory eligibility from an employee name or designation.
    expectations. The employee reporting form updates actual Employee records,
    checks reporting cycles and requires an audit reason. Editing a name in the
    published guide does not silently change an Employee record.
-3. **Time and leave → HR policy & balances** lets HR publish effective-dated leave and work-log rules and make
+3. **HR management → HR policy and leave balances** lets HR publish effective-dated leave and work-log rules and make
    reasoned balance/attendance exceptions. Existing April–March leave allocations
    require explicit HR adoption into the calendar-year policy; the portal does
    not silently replace their balances.

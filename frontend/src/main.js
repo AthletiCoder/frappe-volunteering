@@ -2,6 +2,7 @@ import "./index.css";
 import { createApp } from "vue";
 import { createRouter, createWebHistory } from "vue-router";
 import { initTheme } from "./lib/theme";
+import { movedTimeRoute } from "./lib/timeRoutes.js";
 import App from "./App.vue";
 import Home from "./views/Home.vue";
 const Todos = () => import("./views/Todos.vue");
@@ -34,7 +35,8 @@ const OpeningBalances = () => import("./views/OpeningBalances.vue");
 const LegacyTransactions = () => import("./views/LegacyTransactions.vue");
 const FiscalYears = () => import("./views/FiscalYears.vue");
 const WorkLogs = () => import("./views/WorkLogs.vue");
-const TimeLeave = () => import("./views/TimeLeave.vue");
+const MyTime = () => import("./views/MyTime.vue");
+const HrPolicy = () => import("./views/HrPolicy.vue");
 const VendorPurchases = () => import("./views/VendorPurchases.vue");
 const ApprovalHistory = () => import("./views/ApprovalHistory.vue");
 const Collaboration = () => import("./views/Collaboration.vue");
@@ -58,7 +60,8 @@ const router = createRouter({
 		{ path: "/legacy-transactions", component: LegacyTransactions, name: "LegacyTransactions" },
 		{ path: "/fiscal-years", component: FiscalYears, name: "FiscalYears" },
 		{ path: "/work-logs", component: WorkLogs, name: "WorkLogs" },
-		{ path: "/time-leave", component: TimeLeave, name: "TimeLeave", beforeEnter: to => to.query.view === "team" ? { path: "/team-time" } : undefined },
+		{ path: "/my-time", component: MyTime, name: "MyTime" },
+		{ path: "/time-leave", component: HrPolicy, name: "HrPolicy" },
 		{ path: "/team-time", component: TeamTime, name: "TeamTime" },
 		{ path: "/hr-management/payroll", component: Payroll, name: "Payroll" },
 		{ path: "/hr-management/missing-work-logs", redirect: { path: "/team-time", query: { view: "month", missing: "1" } } },
@@ -119,6 +122,8 @@ const router = createRouter({
 		},
 	],
 });
+
+router.beforeEach(movedTimeRoute);
 
 const root = document.querySelector("#app");
 

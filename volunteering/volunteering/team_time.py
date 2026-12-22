@@ -46,20 +46,10 @@ def _access(scope):
 	return {"scope": scope, "scopes": [name for name in SCOPES if (access["is_hr"] if name == "everyone" else has_reports)]}, filters
 
 
-@frappe.whitelist(methods=["POST"])
-def get_team_month(month: str = "", scope: str = ""):
-	options, filters = _access(scope)
-	first, last = _month(month)
+def month_days(people, first, last, shows_attendance, all_days_off=False):
+	"""Each person's days from first to last: work log, attendance, approved leave and days off."""
 	today, closed = getdate(nowdate()), latest_closed_day()
-	people = [person for person in frappe.get_all(
-		"Employee", filters=filters,
-		fields=["name", "employee_name", "designation", "status", "date_of_joining", "relieving_date"],
-		order_by="employee_name asc, name asc", limit_page_length=0,
-	) if person.status == "Active" or (person.relieving_date and getdate(person.relieving_date) >= first)]
 	names = [person.name for person in people]
-	# Managers already see their reports' attendance, and HR Managers everyone's. HR Users see work logs only.
-	shows_attendance = options["scope"] == "reports" or is_policy_manager()
-
 	logs, leaves, attendance = {}, defaultdict(list), {}
 	if names:
 		# Active logs come before cancelled ones, as in the employee's calendar.
@@ -83,31 +73,48 @@ def get_team_month(month: str = "", scope: str = ""):
 				attendance.setdefault((row.employee, getdate(row.attendance_date)), row.status)
 	requirements = requirements_by_employee(names, last)
 
-	rows = []
+	result = {}
 	for person in people:
-		days = []
+		days = result[person.name] = []
 		for offset in range((last - first).days + 1):
 			day = first + timedelta(days=offset)
 			log = logs.get((person.name, day))
 			active = bool(log and log.docstatus < 2)
 			status = day_status(person, day, log, leaves[person.name], work_logs_disabled(person.name, day, requirements), today)
 			leave, half = leave_on(leaves[person.name], day)
-			# Working days already come back from day_status; only a logged day can hide a holiday.
-			holiday = get_holiday_info(person.name, day) if status == "Holiday" or (active and in_employment(person, day)) else None
+			# Up to today, working days already come back from day_status; only a logged day can hide a holiday.
+			look = status == "Holiday" or ((active or all_days_off) and in_employment(person, day))
+			holiday = get_holiday_info(person.name, day) if look else None
 			days.append({
 				"date": day.isoformat(), "status": status, "missing": status == "Not filled" and day <= closed,
 				"attendance": attendance.get((person.name, day), ""),
 				"log": log.name if active else "", "hours": log.total_hours if active else None,
+				"cancelled": log.name if log and not active else "",
 				"leave": leave.leave_type if leave else "", "half_day": half,
 				"holiday": (holiday.get("description") or _("Holiday")) if holiday else "",
 			})
-		rows.append({
-			"employee": person.name, "employee_name": person.employee_name, "designation": person.designation or "",
-			"days": days, "missing": sum(day["missing"] for day in days),
-		})
+	return result
+
+
+@frappe.whitelist(methods=["POST"])
+def get_team_month(month: str = "", scope: str = ""):
+	options, filters = _access(scope)
+	first, last = _month(month)
+	people = [person for person in frappe.get_all(
+		"Employee", filters=filters,
+		fields=["name", "employee_name", "designation", "status", "date_of_joining", "relieving_date"],
+		order_by="employee_name asc, name asc", limit_page_length=0,
+	) if person.status == "Active" or (person.relieving_date and getdate(person.relieving_date) >= first)]
+	# Managers already see their reports' attendance, and HR Managers everyone's. HR Users see work logs only.
+	shows_attendance = options["scope"] == "reports" or is_policy_manager()
+	days = month_days(people, first, last, shows_attendance)
 	return {
-		**options, "month": first.strftime("%Y-%m"), "today": today.isoformat(), "closed_through": closed.isoformat(),
-		"shows_attendance": shows_attendance, "can_correct": is_policy_manager(), "people": rows,
+		**options, "month": first.strftime("%Y-%m"), "today": nowdate(), "closed_through": latest_closed_day().isoformat(),
+		"shows_attendance": shows_attendance, "can_correct": is_policy_manager(),
+		"people": [{
+			"employee": person.name, "employee_name": person.employee_name, "designation": person.designation or "",
+			"days": days[person.name], "missing": sum(day["missing"] for day in days[person.name]),
+		} for person in people],
 	}
 
 
