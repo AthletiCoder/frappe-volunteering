@@ -17,7 +17,7 @@ for (const viewport of [{width:1440,height:1000},{width:390,height:844}]) {
    const login = async(key:string)=>{const u=fixtures.users[key];const r=await request.post('/api/method/login',{form:{usr:u.email,pwd:u.password}});expect(r.ok()).toBeTruthy();};
    await login('employee');await page.goto('/volunteering/time-leave');
    await expect(page.getByRole('heading',{name:'My time',exact:true})).toBeVisible();
-   await expect(page.getByRole('heading',{name:'HR policy',exact:true})).toHaveCount(0);
+   await expect(page.getByRole('heading',{name:'Leave and attendance rules',exact:true})).toHaveCount(0);
    await page.getByRole('button',{name:'New request',exact:true}).first().click();
    await page.getByLabel('Request type',{exact:true}).selectOption('WFH');
    const used=await page.evaluate(async()=>{const r=await fetch('/api/method/volunteering.volunteering.time_leave_portal.get_time_workspace',{method:'POST',headers:{'Content-Type':'application/json','X-Frappe-CSRF-Token':(window as any).csrf_token||''},body:'{}'});return (await r.json()).message.requests.filter((x:any)=>x.type==='WFH' && ['Open','Approved'].includes(x.status)).map((x:any)=>x.from_date);});
@@ -52,13 +52,16 @@ for (const viewport of [{width:1440,height:1000},{width:390,height:844}]) {
    await december.getByRole('button',{name:'Use as starting values',exact:true}).click();
    await expect(page.getByLabel('Days allowed to log work',{exact:true})).toHaveValue('4');
    await expect(page.getByLabel('Minimum hours for a half working day',{exact:true})).toHaveValue('3');
-   await page.getByLabel('Employee',{exact:true}).selectOption(fixtures.employees.employee);
-   await page.getByRole('button',{name:'Preview current balance',exact:true}).click();
+   // Leave balances are kept with each employee in People.
+   await page.goto(`/volunteering/people/${fixtures.employees.employee}?tab=leave`);
    await expect(page.getByText('Current balance:',{exact:false})).toBeVisible();
+   // Already open when the leave year still has to be adopted.
+   const change=page.locator('details').filter({hasText:'Change this balance'});
+   if(await change.getAttribute('open')===null)await change.locator('summary').click();
    await page.getByLabel('Reason',{exact:true}).fill(`Verified HR regression balance correction ${viewport.width}px`);
    await page.getByLabel('Adjust by days',{exact:false}).fill('0.5');
    await page.getByRole('button',{name:'Post balance adjustment',exact:true}).click();
-   await expect(page.getByRole('status')).toContainText('Reasoned leave adjustment posted');
+   await expect(page.getByRole('status')).toContainText('Leave balance adjusted');
    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
    await page.screenshot({path:`output/hr-policy-20261124/hr-${viewport.width}.png`,fullPage:true});
   });

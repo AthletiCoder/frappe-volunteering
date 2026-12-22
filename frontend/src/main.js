@@ -2,6 +2,7 @@ import "./index.css";
 import { createApp } from "vue";
 import { createRouter, createWebHistory } from "vue-router";
 import { initTheme } from "./lib/theme";
+import { movedSetupRoute } from "./lib/hrSetup.js";
 import { movedPeopleRoute } from "./lib/people.js";
 import { movedTimeRoute } from "./lib/timeRoutes.js";
 import App from "./App.vue";
@@ -23,19 +24,17 @@ const OfficeAddresses = () => import("./views/OfficeAddresses.vue");
 const Profile = () => import("./views/Profile.vue");
 const ProjectAccountMapping = () => import("./views/ProjectAccountMapping.vue");
 const People = () => import("./views/People.vue");
-const EmployeeSettings = () => import("./views/EmployeeSettings.vue");
 const Payroll = () => import("./views/Payroll.vue");
 const TeamTime = () => import("./views/TeamTime.vue");
 const SystemManagement = () => import("./views/SystemManagement.vue");
 const ChartOfAccounts = () => import("./views/ChartOfAccounts.vue");
-const ExpenseApprovalLimits = () => import("./views/ExpenseApprovalLimits.vue");
 const Donations = () => import("./views/Donations.vue");
 const OpeningBalances = () => import("./views/OpeningBalances.vue");
 const LegacyTransactions = () => import("./views/LegacyTransactions.vue");
 const FiscalYears = () => import("./views/FiscalYears.vue");
 const WorkLogs = () => import("./views/WorkLogs.vue");
 const MyTime = () => import("./views/MyTime.vue");
-const HrPolicy = () => import("./views/HrPolicy.vue");
+const HrSetup = () => import("./views/HrSetup.vue");
 const VendorPurchases = () => import("./views/VendorPurchases.vue");
 const ApprovalHistory = () => import("./views/ApprovalHistory.vue");
 const Collaboration = () => import("./views/Collaboration.vue");
@@ -60,8 +59,9 @@ const router = createRouter({
 		{ path: "/fiscal-years", component: FiscalYears, name: "FiscalYears" },
 		{ path: "/work-logs", component: WorkLogs, name: "WorkLogs" },
 		{ path: "/my-time", component: MyTime, name: "MyTime" },
-		{ path: "/time-leave", component: HrPolicy, name: "HrPolicy" },
+		{ path: "/time-leave", redirect: to => movedTimeRoute(to) || movedSetupRoute(to) },
 		{ path: "/team-time", component: TeamTime, name: "TeamTime" },
+		{ path: "/hr-setup", component: HrSetup, name: "HrSetup" },
 		{ path: "/hr-management/payroll", component: Payroll, name: "Payroll" },
 		{ path: "/hr-management/missing-work-logs", redirect: { path: "/team-time", query: { view: "month", missing: "1" } } },
 		{ path: "/profile", component: Profile, name: "Profile" },
@@ -77,7 +77,9 @@ const router = createRouter({
 		{ path: "/hr-management", redirect: movedPeopleRoute },
 		{ path: "/hr-management/leave-taken", redirect: movedPeopleRoute },
 		{ path: "/hr-management/attendance", redirect: to => ({ path: "/team-time", query: { ...to.query, view: "month" } }) },
-		{ path: "/hr-management/employee-settings", component: EmployeeSettings, name: "EmployeeSettings" },
+		// Likewise for HR setup.
+		{ path: "/hr-management/employee-settings", redirect: movedSetupRoute },
+		{ path: "/expense-approval-limits", redirect: movedSetupRoute },
 		{
 			path: "/system-management",
 			component: SystemManagement,
@@ -87,11 +89,6 @@ const router = createRouter({
 			path: "/chart-of-accounts",
 			component: ChartOfAccounts,
 			name: "ChartOfAccounts",
-		},
-		{
-			path: "/expense-approval-limits",
-			component: ExpenseApprovalLimits,
-			name: "ExpenseApprovalLimits",
 		},
 		{ path: "/invoice-generator", component: InvoiceGenerator, name: "InvoiceGenerator" },
 		{

@@ -71,7 +71,7 @@ test("combined management roles keep every permitted link but Home shows selecte
 		programs: { workspace_route: "/desk/volunteering", report_route: "/desk/event-report" },
 	};
 	const menuLinks = buildSidebarItems(payload).flatMap((item) => item.children || []).map((child) => child.href);
-	for (const group of Object.values(payload.actions)) for (const row of group) assert.ok(menuLinks.includes(["manage_employees", "my_team"].includes(row.id) ? "/volunteering/people" : row.route), `${row.id} is missing`);
+	for (const group of Object.values(payload.actions)) for (const row of group) assert.ok(menuLinks.includes({ manage_employees: "/volunteering/people", my_team: "/volunteering/people", expense_approval_limits: "/volunteering/hr-setup?tab=limits" }[row.id] || row.route), `${row.id} is missing`);
 	for (const route of ["/volunteering/budget-health", "/desk/hr-report", "/desk/accounting-settings", "/desk/volunteering", "/desk/event-report"]) assert.ok(menuLinks.includes(route));
 	assert.ok(menuLinks.includes("/volunteering/expense-claim-workflow?view=classification"));
 	assert.ok(menuLinks.includes("/volunteering/expense-claim-workflow?view=reimbursement"));
@@ -155,12 +155,26 @@ test("HR menu is grouped by task and opens one People and one Team time screen",
 	const sections = {};
 	for (const link of items.find((item) => item.id === "hr").children) (sections[link.section] ||= []).push(link.label);
 	assert.deepEqual(sections, {
-		"People and pay": ["People", "Team time", "payroll"],
-		Setup: ["employee_settings", "HR policy", "expense_approval_limits"],
+		"": ["People", "Team time", "payroll", "HR setup"],
 		More: ["future_hr_action"],
 		"Older Desk pages": ["hr_accountability", "regularization"],
 	});
 	assert.equal(items.some((item) => item.id === "team"), false);
+});
+
+test("HR setup is listed once; Accounts Managers who only set limits find them under Accounts", () => {
+	const hrefs = (payload, group) => (buildSidebarItems(payload).find((item) => item.id === group)?.children || []).map((link) => link.href);
+	const both = hrPayload();
+	both.actions.accounts = [action("expense_approval_limits", "accounts"), action("donations", "accounts")];
+	assert.equal(hrefs(both, "hr").filter((href) => href === "/volunteering/hr-setup").length, 1);
+	assert.equal(hrefs(both, "accounts").some((href) => href.startsWith("/volunteering/hr-setup")), false);
+	assert.ok(hrefs(both, "accounts").includes("/volunteering/accounts/donations"));
+	const accounts = { actions: { hr_management: [action("payroll", "hr")], accounts: both.actions.accounts } };
+	assert.ok(hrefs(accounts, "accounts").includes("/volunteering/hr-setup?tab=limits"));
+	assert.equal(hrefs(accounts, "hr").includes("/volunteering/hr-setup"), false);
+	const system = { actions: { hr_management: [action("payroll", "hr")], system_management: [action("hr_policy", "system"), action("manage_users", "system")] } };
+	assert.ok(hrefs(system, "hr").includes("/volunteering/hr-setup"));
+	assert.equal(hrefs(system, "system").includes("/volunteering/system/hr_policy"), false);
 });
 
 test("People is listed once: with HR for HR staff, under My team for team leads", () => {

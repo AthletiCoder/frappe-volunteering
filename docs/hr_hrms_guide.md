@@ -77,6 +77,8 @@ statutory eligibility from an employee name or designation.
 
 ### HR setup in Home
 
+**HR management → HR setup** has a tab for each of these. Items 1–3 are for HR and System Managers.
+
 1. **Holidays:** publish the twelve fixed holidays and designated optional dates
    for each calendar year. Employees can reserve at most two optional days,
    including requests awaiting approval. The supplied deck does not contain its
@@ -85,11 +87,12 @@ statutory eligibility from an employee name or designation.
    From the charter effective date, these published fixed dates replace inherited
    non-weekly holidays; they are not added on top of an older holiday list. Weekly
    offs continue to apply while the confirmed festival calendar is being filled.
-2. **Edit guide:** maintain the organisation guide, contacts and working-day
-   expectations. The employee reporting form updates actual Employee records,
-   checks reporting cycles and requires an audit reason. Editing a name in the
-   published guide does not silently change an Employee record.
-3. **HR management → HR policy** lets HR publish effective-dated leave and work-log rules. Leave balances are
+2. **Staff guide:** maintain the organisation guide, contacts and working-day
+   expectations. Everyone reads it under My time. Editing a name in the
+   published guide does not silently change an Employee record: HR changes an
+   employee's role or manager in the **Record** tab in People. System Managers
+   without that tab have an employee reporting form here instead.
+3. **Leave and attendance** lets HR publish effective-dated leave and work-log rules. Leave balances are
    adjusted, with a reason, in the **Leave** tab of the employee in People. Existing April–March leave allocations
    require explicit HR adoption into the calendar-year policy; the portal does
    not silently replace their balances.
@@ -97,8 +100,8 @@ statutory eligibility from an employee name or designation.
    select the Basic salary component, enter monthly Basic pay and record
    exemptions. Home uses Basic as gross for new profile revisions and shows estimated
    take-home after selected deductions. Configure PF and PT liability ledgers before submitting salaries.
-   HR and System Managers publish dated changes to payroll rules under **HR management → Payroll**, which
-   also has salary slips and ledger mappings.
+   HR and System Managers publish dated changes to payroll rules in the **Payroll rules** tab of HR setup.
+   **HR management → Payroll** has salary slips and ledger mappings.
    Company-wide switches can pause automatic PF and Professional Tax independently.
    Pausing PF covers both employee deductions and employer contributions. Individual
    payroll profiles retain their settings when either company switch is off.

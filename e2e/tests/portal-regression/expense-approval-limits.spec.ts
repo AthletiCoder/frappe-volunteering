@@ -12,8 +12,9 @@ test('HR Manager changes expense and advance approval limits and saves private s
     await loginViaAPI(page.request, PERSONAS.hr.email, PERSONAS.hr.password);
     await page.goto('/volunteering/home');
     await page.locator('nav[aria-label="Sections"] summary').filter({ hasText: 'HR management' }).click();
-    await page.getByRole('link', { name: 'Expense and advance limits', exact: true }).first().click();
-    await expect(page.getByRole('heading', { name: 'Expense and advance limits', exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'HR setup', exact: true }).first().click();
+    await page.getByRole('tab', { name: 'Expense limits', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Limits by employee grade', exact: true })).toBeVisible();
     const input = page.getByRole('spinbutton', { name: 'Manager Expense Claim limit', exact: true });
     const advance = page.getByRole('spinbutton', { name: 'Manager advance approval limit', exact: true });
     const delegation = page.getByRole('checkbox', { name: 'Manager can approve claims filed for others', exact: true });

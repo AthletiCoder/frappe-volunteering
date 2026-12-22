@@ -9,19 +9,18 @@ const ACTION_ICONS = {
 	my_team: "people", donations: "coins", chart_of_accounts: "chart", opening_balances: "bank",
 	legacy_transactions: "document-history",
 	project_account_mapping: "folder", manage_employees: "user-plus", manage_users: "user-shield",
-	payroll: "wallet", employee_settings: "clipboard-check", leave_taken: "calendar-away", hr_attendance: "calendar-check",
+	payroll: "wallet", hr_setup: "clipboard-check", leave_taken: "calendar-away", hr_attendance: "calendar-check",
 	fiscal_years: "calendar-check", payment_setup: "wallet",
-	employee_bank_details: "bank", hr_policy: "clipboard-check", time_leave_review: "calendar-away", work_log_review: "clock",
+	employee_bank_details: "bank", time_leave_review: "calendar-away", work_log_review: "clock",
 	people: "people", team_time: "clock", hr_accountability: "people", regularization: "people",
 	vendor_purchases: "invoice",
 	my_purchase_requests: "invoice", purchase_approvals: "clipboard-check", approved_purchases: "wallet",
 };
 
-// HR's menu in the order the work comes up: people first, setup last. Anything
-// not listed here still appears, under "More".
+// HR's menu in the order the work comes up: people first, setup last. The main screens
+// need no heading. Anything not listed here still appears, under "More".
 const HR_SECTIONS = [
-	["People and pay", ["people", "team_time", "payroll"]],
-	["Setup", ["employee_settings", "hr_policy", "expense_approval_limits"]],
+	["", ["people", "team_time", "payroll", "hr_setup"]],
 	["More", null],
 	["Older Desk pages", ["hr_accountability", "regularization"]],
 ];
@@ -33,6 +32,11 @@ const isTeamTimePart = (action) => TEAM_TIME_PARTS.includes(action.id);
 const PEOPLE_PARTS = ["manage_employees", "employee_bank_details", "leave_taken", "my_team"];
 const PEOPLE = { id: "people", label: "People", route: "/volunteering/people" };
 const isPeoplePart = (action) => PEOPLE_PARTS.includes(action.id);
+// The organisation's lists, rules and limits are one screen too. Someone who sets only the limits,
+// an Accounts Manager, keeps that link under Accounts.
+const SETUP_PARTS = ["employee_settings", "hr_policy", "expense_approval_limits"];
+const HR_SETUP = { id: "hr_setup", label: "HR setup", route: "/volunteering/hr-setup" };
+const isSetupPart = (action) => SETUP_PARTS.includes(action.id);
 // The person's own work logs, leave, work from home and attendance fixes are likewise one screen.
 const MY_TIME_PARTS = ["log_work", "wfh", "leave", "fix_attendance"];
 const isMyTimePart = (action) => MY_TIME_PARTS.includes(action.id);
@@ -47,15 +51,12 @@ function hrLinks(actions) {
 	return sections.flatMap(([section, rows]) => actionLinks(rows).map((link) => (sections.length > 1 ? { ...link, section } : link)));
 }
 
-// Leave balances are in People now; the server keeps its wording for the Android app.
-const MENU_LABELS = { hr_policy: "HR policy" };
-
 function actionLinks(actions, ids) {
 	const selected = ids ? actions.filter((action) => ids.includes(action.id)) : actions;
 	return selected.flatMap((action) => [
 		{
 			href: action.route,
-			label: MENU_LABELS[action.id] || action.label,
+			label: action.label,
 			icon: ACTION_ICONS[action.id] || "arrow-right",
 			...(!action.list_route && action.pending ? { badge: action.pending } : {}),
 		},
@@ -96,7 +97,8 @@ export function buildSidebarItems(payload) {
 	if (buildRecordKinds(payload).length) items.push({ to: "/records", label: "Records", icon: "document-history" });
 
 	const workspaces = [];
-	const hr = (actions.hr_management || []).filter((action) => !isTeamTimePart(action) && !isPeoplePart(action));
+	const hr = (actions.hr_management || []).filter((action) => !isTeamTimePart(action) && !isPeoplePart(action) && !isSetupPart(action));
+	const hrSetup = [...(actions.hr_management || []), ...(actions.system_management || [])].some(isSetupPart) ? [HR_SETUP] : [];
 	// Team time sits with HR for HR staff and under "My team" for everyone else, never in both.
 	const teamTime = [...(actions.hr_management || []), ...(actions.team || [])].some(isTeamTimePart) ? [TEAM_TIME] : [];
 	const isHr = (actions.hr_management || []).some((action) => ["manage_employees", "hr_attendance"].includes(action.id));
@@ -105,7 +107,8 @@ export function buildSidebarItems(payload) {
 	const teamPeople = !hrPeople.length && (nav.team || (actions.team || []).some(isPeoplePart)) ? [PEOPLE] : [];
 	const team = actionLinks([...teamPeople, ...(actions.team || []).filter((action) => !isTeamTimePart(action) && !isPeoplePart(action)), ...(isHr ? [] : teamTime)]);
 	addGroup(workspaces, "team", "My team", "people", team);
-	const accounts = actionLinks(actions.accounts || []);
+	const accounts = actionLinks((actions.accounts || []).filter((action) => !isSetupPart(action) || !hrSetup.length)
+		.map((action) => (isSetupPart(action) ? { ...action, route: "/volunteering/hr-setup?tab=limits" } : action)));
 	if (actions.accounts?.length) {
 		accounts.unshift({ href: "/volunteering/expense-claim-workflow?view=reimbursement", label: "Settle expense claims", icon: "money-out" });
 		if (actions.accounts.some((action) => action.id === "expense_approval_limits"))
@@ -114,8 +117,8 @@ export function buildSidebarItems(payload) {
 	if (nav.budget_health) accounts.push({ href: "/volunteering/budget-health", label: "Budget health", icon: "chart" });
 	for (const link of payload?.admin || []) accounts.push({ href: link.route, label: link.label, icon: "chart" });
 	addGroup(workspaces, "accounts", "Accounts", "bank", accounts);
-	addGroup(workspaces, "hr", "HR management", "user-plus", hrLinks([...hrPeople, ...hr, ...(isHr ? teamTime : []), ...(payload?.people || [])]));
-	addGroup(workspaces, "system", "System management", "user-shield", actionLinks(actions.system_management || []));
+	addGroup(workspaces, "hr", "HR management", "user-plus", hrLinks([...hrPeople, ...hr, ...hrSetup, ...(isHr ? teamTime : []), ...(payload?.people || [])]));
+	addGroup(workspaces, "system", "System management", "user-shield", actionLinks((actions.system_management || []).filter((action) => !isSetupPart(action))));
 	if (workspaces.length) items.push({ section: "Workspaces" }, ...workspaces);
 
 	const browse = [];

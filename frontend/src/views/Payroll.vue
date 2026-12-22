@@ -1,17 +1,19 @@
 <template>
 	<div class="mx-auto max-w-6xl space-y-5">
-		<PageHeader title="Payroll" eyebrow="HR management" subtitle="Salary slips, payroll rules and ledgers.">
-			<template #actions><RouterLink :to="{ path: '/people', query: { tab: 'salary' } }" class="btn-secondary">Set up an employee’s salary</RouterLink></template>
+		<PageHeader title="Payroll" eyebrow="HR management" subtitle="Salary slips and payroll ledgers.">
+			<template #actions>
+				<RouterLink v-if="workspace?.can_manage_policy" :to="{ path: '/hr-setup', query: { tab: 'payroll' } }" class="btn-secondary">Payroll rules</RouterLink>
+				<RouterLink :to="{ path: '/people', query: { tab: 'salary' } }" class="btn-secondary">Set up an employee’s salary</RouterLink>
+			</template>
 		</PageHeader>
 		<p v-if="loading" class="text-sm text-muted" role="status">Loading payroll…</p>
 		<p v-if="error" class="message-error" role="alert">{{ error }}</p>
 		<p v-if="notice" class="message-success" role="status">{{ notice }}</p>
 		<template v-if="workspace">
-			<nav class="segmented" aria-label="Payroll views">
+			<nav v-if="views.length > 1" class="segmented" aria-label="Payroll views">
 				<button v-for="view in views" :key="view.id" type="button" :class="tab === view.id ? 'btn-primary' : 'btn-secondary'" :aria-current="tab === view.id ? 'page' : undefined" :disabled="busy" @click="open(view.id)">{{ view.label }}</button>
 			</nav>
 			<PayrollSlips v-if="tab === 'slips' && workspace.can_view_slips" v-model:employee="employee" v-model:month="month" :can-generate="workspace.can_generate_slips" />
-			<HrPolicyEditor v-else-if="tab === 'rules' && workspace.can_manage_policy" section="payroll" />
 			<form v-else-if="tab === 'ledgers'" class="form-card space-y-5" @submit.prevent="saveLedgers">
 				<div>
 					<h2 class="form-title">Payroll liability ledgers</h2>
@@ -36,7 +38,6 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import PageHeader from '../components/PageHeader.vue';
-import HrPolicyEditor from '../components/HrPolicyEditor.vue';
 import PayrollSlips from '../components/PayrollSlips.vue';
 import { call } from '../lib/frappe';
 
@@ -48,7 +49,6 @@ const employee = ref(route.query.employee || ''), month = ref('');
 const ledgers = reactive({ pf_account: '', pt_account: '' }), ledgerReason = ref('');
 const views = computed(() => [
 	...(workspace.value?.can_view_slips ? [{ id: 'slips', label: 'Salary slips' }] : []),
-	...(workspace.value?.can_manage_policy ? [{ id: 'rules', label: 'Payroll rules' }] : []),
 	{ id: 'ledgers', label: 'Ledger mappings' },
 ]);
 const ledgerFields = [['pf_account', 'PF payable ledger'], ['pt_account', 'Professional Tax payable ledger']];

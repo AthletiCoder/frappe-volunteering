@@ -35,7 +35,7 @@ for (const actor of ['manager', 'director', 'chair', 'unpaid', 'coordinator'] as
 		await expect(page.locator('main h1')).toHaveText(/^(Home|Your active projects)$/);
 		const routes = Object.values(data.actions || {}).flatMap((actions: any) => actions.flatMap((action: any) => [action.route, action.list_route].filter(Boolean)));
 		const sidebar = page.getByRole('navigation', { name: 'Sections', exact: true });
-		for (const route of routes) await expect(sidebar.locator(`a[href="${sidebarRoute(route)}"]`)).toHaveCount(1);
+		for (const route of routes) await expect(sidebar.locator(`a[href="${sidebarRoute(route, routes)}"]`)).toHaveCount(1);
 		if (data.flags.show_member_projects) await expect(page.locator('main h1')).toHaveText('Your active projects');
 	});
 }
@@ -49,17 +49,17 @@ test('HR and Accounts Managers reach Payroll through HR management with role-spe
 		await sidebar.getByRole('link', { name: 'Payroll', exact: true }).click();
 		await expect(page.getByRole('link', { name: 'Set up an employee’s salary', exact: true })).toBeVisible();
 		if (actor === 'hr') {
-			await page.getByRole('button', { name: 'Payroll rules' }).click();
+			await page.getByRole('link', { name: 'Payroll rules', exact: true }).click();
 			await expect(page.getByRole('checkbox', { name: 'Enable automatic Provident Fund', exact: true })).toBeVisible();
 			await expect(page.getByRole('checkbox', { name: 'Enable automatic Professional Tax', exact: true })).toBeVisible();
 			await expect(page.getByLabel('Employee PF rate (%)', { exact: true })).toBeVisible();
 			await expect(page.getByLabel(/month.*leave/i)).toHaveCount(0);
 			await page.goto('/volunteering/time-leave?view=policy');
-			await expect(page.getByRole('heading', { name: 'HR policy', exact: true })).toBeVisible();
+			await expect(page.getByRole('heading', { name: 'Leave and attendance rules', exact: true })).toBeVisible();
 			await expect(page.getByLabel('Employee PF rate (%)', { exact: true })).toHaveCount(0);
 		} else {
-			await expect(page.getByRole('button', { name: 'Payroll rules' })).toHaveCount(0);
-			await page.getByRole('button', { name: 'Ledger mappings' }).click();
+			await expect(page.getByRole('link', { name: 'Payroll rules', exact: true })).toHaveCount(0);
+			// Ledgers are all an Accounts Manager has here, so there are no views to choose from.
 			await expect(page.getByLabel('PF payable ledger', { exact: true })).toBeVisible();
 		}
 	}

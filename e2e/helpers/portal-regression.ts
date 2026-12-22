@@ -69,4 +69,15 @@ export async function expectNoDesk(page: Page) {
 const TEAM_TIME_ROUTES = ["/volunteering/time-leave?view=team", "/volunteering/work-logs?view=team", "/volunteering/hr-management/attendance"];
 const MY_TIME_ROUTES = ["/volunteering/work-logs", "/volunteering/time-leave", "/volunteering/time-leave?type=WFH", "/volunteering/time-leave?type=Privilege%20Leave", "/volunteering/time-leave?type=Attendance%20Correction"];
 const PEOPLE_ROUTES = ["/volunteering/hr-management", "/volunteering/hr-management/leave-taken", "/volunteering/bank-account?enter=1", "/volunteering/team"];
-export const sidebarRoute = (route: string) => PEOPLE_ROUTES.includes(route) ? "/volunteering/people" : TEAM_TIME_ROUTES.includes(route) ? "/volunteering/team-time" : MY_TIME_ROUTES.includes(route) ? "/volunteering/my-time" : route;
+const HR_SETUP_ROUTES = ["/volunteering/hr-management/employee-settings", "/volunteering/time-leave?view=policy"];
+const LIMITS_ROUTE = "/volunteering/expense-approval-limits";
+export const sidebarRoute = (route: string, routes: string[]) => {
+	if (PEOPLE_ROUTES.includes(route)) return "/volunteering/people";
+	if (TEAM_TIME_ROUTES.includes(route)) return "/volunteering/team-time";
+	if (MY_TIME_ROUTES.includes(route)) return "/volunteering/my-time";
+	// Accounts Managers set only the limits, so their link opens that tab.
+	const hasSetup = routes.some((entry) => HR_SETUP_ROUTES.includes(entry));
+	if (route === LIMITS_ROUTE && !hasSetup) return "/volunteering/hr-setup?tab=limits";
+	if (route === LIMITS_ROUTE || HR_SETUP_ROUTES.includes(route)) return "/volunteering/hr-setup";
+	return route;
+};

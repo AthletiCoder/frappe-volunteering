@@ -6,6 +6,13 @@ test.skip(!fixture,'Requires isolated HR fixtures.');
 test.beforeEach(({baseURL})=>{if(!baseURL||!['localhost','127.0.0.1'].includes(new URL(baseURL).hostname))throw new Error('Use an isolated local site.');});
 async function login(page:any,who:string){const u=fixture.users[who];expect((await page.request.post('/api/method/login',{form:{usr:u.email,pwd:u.password}})).ok()).toBeTruthy();}
 async function call(page:any,method:string,args:any={}){return page.evaluate(async({method,args}:any)=>{const response=await fetch('/api/method/volunteering.volunteering.'+method,{method:'POST',headers:{'Content-Type':'application/json','X-Frappe-CSRF-Token':(window as any).csrf_token||''},body:JSON.stringify(args)});if(!response.ok)throw new Error(await response.text());return (await response.json()).message;},{method,args});}
+// Release a suite's own fictional requests, as HR, through the normal audited workflow.
+async function releasePrior(page:any,type:string,reasonPrefix:string){
+ const prior=await call(page,'time_leave_portal.get_time_workspace',{view:'team',employee:fixture.employees.employee});
+ for(const row of prior.requests.filter((r:any)=>r.employee===fixture.employees.employee&&r.type===type&&r.reason.startsWith(reasonPrefix)&&['Open','Approved'].includes(r.status))){
+  await call(page,'time_leave_portal.decide_time_request',{doctype:row.doctype,name:row.name,action:row.status==='Approved'?'reverse':'cancel',expected_modified:row.modified,reason:'Retiring this suite’s fictional request before a fresh isolated regression run'});
+ }
+}
 for(const width of [1440,390])test.describe(`${width}px revised team charter`,()=>{
  test.use({viewport:{width,height:1000}});
  test('employee sees guide and HR can publish a holiday and payroll profile',async({page})=>{
@@ -21,9 +28,7 @@ for(const width of [1440,390])test.describe(`${width}px revised team charter`,()
   await expect(page.getByRole('button',{name:'Payroll',exact:true})).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
   await page.screenshot({path:`output/team-charter-20261125/guide-${width}.png`,fullPage:true});
-  await login(page,'hr');await page.goto('/volunteering/time-leave');
-  await page.getByRole('tab',{name:'Holidays and guide',exact:true}).click();
-  await page.getByRole('button',{name:'Holidays',exact:true}).click();
+  await login(page,'hr');await page.goto('/volunteering/hr-setup?tab=holidays');
   const name=`Charter optional ${width} ${Date.now()}`;
   const calendar=await call(page,'hr_resources.get_people_centre',{year:2027});
   const used=new Set(calendar.holidays.map((row:any)=>row.holiday_date));
@@ -70,24 +75,19 @@ for(const width of [1440,390])test.describe(`${width}px revised team charter`,()
   await expect(takeHome).toContainText(money(adjustedPay.net_before_other_deductions));
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
   await page.screenshot({path:`output/team-charter-20261125/payroll-${width}.png`,fullPage:true});
-  await page.goto('/volunteering/time-leave');
-  await page.getByRole('tab',{name:'Holidays and guide',exact:true}).click();
-  await page.getByRole('button',{name:'Edit guide',exact:true}).click();
-  await page.getByLabel('Reporting employee',{exact:true}).selectOption(fixture.employees.employee);
-  await page.getByLabel('Designation',{exact:true}).fill('Programme Coordinator');
-  await page.getByLabel('Reporting manager',{exact:true}).selectOption(fixture.employees.manager);
-  await page.getByLabel('Reason for employee change',{exact:true}).fill('Confirmed programme coordinator and reporting manager for regression');
-  await page.getByRole('button',{name:'Save employee reporting',exact:true}).click();
-  await expect(page.getByRole('status')).toContainText('Employee role and reporting updated');
+  await page.goto('/volunteering/hr-setup?tab=guide');
+  await expect(page.getByRole('heading',{name:'Staff guide',exact:true})).toBeVisible();
+  // HR changes an employee's role and manager in People, not here.
+  await expect(page.getByLabel('Reporting employee',{exact:true})).toHaveCount(0);
+  await page.getByLabel('Reason for guide change',{exact:true}).fill('Republishing the unchanged staff guide for regression');
+  await page.getByRole('button',{name:'Publish guide',exact:true}).click();
+  await expect(page.getByRole('status')).toContainText('Staff guide published');
  });
  test('parental leave reaches HR verification and manager approval',async({page})=>{
   // Release only this suite's fictional requests through the normal audited
   // workflow, so reruns do not consume the five-day parental allowance.
   await login(page,'hr');await page.goto('/volunteering/time-leave?view=team');
-  const prior=await call(page,'time_leave_portal.get_time_workspace',{view:'team',employee:fixture.employees.employee});
-  for(const row of prior.requests.filter((r:any)=>r.employee===fixture.employees.employee&&r.type==='Paternity Leave'&&r.reason.startsWith('Parental leave charter regression')&&['Open','Approved'].includes(r.status))){
-   await call(page,'time_leave_portal.decide_time_request',{doctype:row.doctype,name:row.name,action:row.status==='Approved'?'reverse':'cancel',expected_modified:row.modified,reason:'Retiring this suite’s fictional parental leave before a fresh isolated regression run'});
-  }
+  await releasePrior(page,'Paternity Leave','Parental leave charter regression');
   await login(page,'employee');await page.goto('/volunteering/time-leave');
   await page.getByRole('button',{name:'New request',exact:true}).click();
   await page.getByLabel('Leave category',{exact:true}).selectOption('Medical');
@@ -121,6 +121,9 @@ for(const width of [1440,390])test.describe(`${width}px revised team charter`,()
  });
  test('medical certificate is attached privately and manager can decide',async({page})=>{
   test.skip(!process.env.E2E_MEDICAL_PDF,'Requires a generated blank medical test PDF.');
+  // Otherwise reruns use up this employee's paid leave.
+  await login(page,'hr');await page.goto('/volunteering/team-time');
+  await releasePrior(page,'Privilege Leave','Medical certificate charter regression');
   await login(page,'employee');await page.goto('/volunteering/time-leave');
   const workspace=await call(page,'time_leave_portal.get_time_workspace');
   const start=new Date('2026-12-01T12:00:00');
