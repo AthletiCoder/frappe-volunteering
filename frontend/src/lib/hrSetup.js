@@ -3,6 +3,7 @@
 const SETUP_TABS = [
 	{ id: "lists", label: "Departments and grades", action: "employee_settings" },
 	{ id: "leave", label: "Leave and attendance", action: "hr_policy" },
+	{ id: "opening", label: "Opening balances", action: "hr_policy" },
 	{ id: "payroll", label: "Payroll rules", action: "hr_policy" },
 	{ id: "holidays", label: "Holidays", action: "hr_policy" },
 	{ id: "guide", label: "Staff guide", action: "hr_policy" },
@@ -25,4 +26,10 @@ export function movedSetupRoute({ path, query = {} }) {
 	if (path === "/hr-management/employee-settings") return open("lists");
 	if (path === "/time-leave" && query.view === "policy") return open("leave");
 	if (path === "/expense-approval-limits") return open("limits");
+}
+
+/** Settings of the policy in force on a date. The history lists the newest first, also within one date. */
+export function policyOn(history, date) {
+	const revision = (history || []).find((row) => row.effective_from <= date);
+	return revision && (typeof revision.settings === "string" ? JSON.parse(revision.settings) : revision.settings);
 }

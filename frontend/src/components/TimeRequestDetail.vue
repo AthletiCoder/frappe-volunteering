@@ -1,6 +1,6 @@
 <template>
   <section class="kit-panel request-detail leave-triage__detail space-y-4">
-    <div class="flex items-start justify-between gap-3"><div class="flex min-w-0 gap-3"><span class="request-detail__icon" aria-hidden="true"><Icon :name="timeRequestIcon(request)" size="sm" /></span><div class="min-w-0"><h2 class="font-display text-lg font-semibold text-ink">{{ request.type }}</h2><p class="text-sm text-muted">{{ request.employee_name }} · {{ request.name }}</p></div></div><button class="btn-secondary shrink-0" :disabled="busy" @click="emit('close')">Close</button></div>
+    <div class="flex items-start justify-between gap-3"><div class="flex min-w-0 gap-3"><span class="request-detail__icon" aria-hidden="true"><Icon :name="timeRequestIcon(request)" size="sm" /></span><div class="min-w-0"><h2 class="font-display text-lg font-semibold text-ink">{{ request.type_label || request.type }}</h2><p class="text-sm text-muted">{{ request.employee_name }} · {{ request.name }}</p></div></div><button class="btn-secondary shrink-0" :disabled="busy" @click="emit('close')">Close</button></div>
     <ProgressTracker class="border-y border-line py-4" :steps="timeRequestSteps(request.status)" label="Request progress" />
     <p class="font-medium">{{ timeRequestDates(request) }} · {{ request.status }}</p><p class="whitespace-pre-wrap">{{ request.reason }}</p>
     <p v-if="request.hr_exception_reason" class="text-sm rounded-lg bg-amber-50 p-3">HR exception: {{ request.hr_exception_reason }}</p>

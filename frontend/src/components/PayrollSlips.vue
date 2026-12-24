@@ -52,46 +52,34 @@
 					<span class="rounded-full bg-soft px-3 py-1 text-sm font-medium text-ink">{{ status(slip) }}</span>
 				</header>
 				<p v-if="slip.needs_calendar_recalculation" class="rounded-xl bg-soft p-3 text-sm text-ink">This draft was saved with an earlier payroll calculation. Recalculate it to include paid weekly offs.</p>
+				<p v-else-if="slip.needs_recalculation" class="rounded-xl bg-soft p-3 text-sm text-ink">Attendance or a day’s pay changed after this draft was worked out. Recalculate it to see the new pay.</p>
 				<div class="grid gap-3 rounded-xl bg-soft p-4 sm:grid-cols-3">
 					<dl v-for="[label, amount] in [['Gross pay', slip.gross_pay], ['Total deductions', totalDeductions], ['Take-home pay', slip.net_pay]]" :key="label">
 						<dt class="text-sm text-muted">{{ label }}</dt>
 						<dd class="text-xl font-semibold tabular-nums text-ink">{{ money(amount) }}</dd>
 					</dl>
 				</div>
-				<details v-if="slip.attendance_review?.length" class="rounded-xl border border-line p-4" :key="`review-${slip.name}`">
-					<summary class="cursor-pointer font-semibold text-ink">
-						Attendance review <span class="ml-1 text-sm font-normal text-muted">{{ pendingDates.length ? `${pendingDates.length} to review` : 'Up to date' }}</span>
-					</summary>
-					<form class="mt-3 space-y-3" @submit.prevent="saveAttendanceDecision">
-						<label class="field-label">Scheduled work date
-							<select v-model="reviewDate" class="field-input" required :disabled="busy">
-								<option value="">Choose a date</option>
-								<option v-for="record in reviewDates" :key="record.date" :value="record.date">
-									{{ day(record.date) }} · {{ reviewStatus(record) }}
-								</option>
-							</select>
-						</label>
-						<template v-if="selectedReview">
-							<p class="text-sm text-muted">{{ reviewEvidence(selectedReview) }}</p>
-							<p v-if="selectedReview.reason" class="text-sm text-muted">{{ selectedReview.reason }} · {{ selectedReview.reviewed_by }}</p>
-							<div class="grid gap-3 sm:grid-cols-2">
-								<label class="field-label">Payroll decision
-									<select v-model="decision" class="field-input" required :disabled="busy">
-										<option value="">Choose a decision</option>
-										<option value="Exempt">Paid exemption</option>
-										<option value="Unpaid">Verified unpaid absence</option>
-									</select>
-								</label>
-								<label v-if="decision === 'Unpaid'" class="field-label">Unpaid portion of the day
-									<input v-model.number="unpaidDays" class="field-input" type="number" min="0.000001" :max="selectedReview.available_days" step="0.000001" required :disabled="busy" />
-									<span class="text-xs text-muted">Enter 1 for a full day or 0.5 for half a day.</span>
-								</label>
+				<section v-if="slip.attendance_review?.length" class="space-y-3 rounded-xl border border-line p-4" aria-labelledby="day-pay-heading">
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<h3 id="day-pay-heading" class="font-semibold text-ink">Attendance and pay <span v-if="pendingDates.length" class="ml-1 text-sm font-normal text-warn">{{ pendingDates.length }} to decide</span></h3>
+						<label class="flex items-center gap-2 text-sm text-ink"><input v-model="showAllDays" type="checkbox" /> Show every day</label>
+					</div>
+					<p class="text-sm text-muted">Present is paid and absent is unpaid. You can change how a day is paid without changing its attendance.</p>
+					<ul v-if="shownDays.length" class="divide-y divide-line text-sm">
+						<li v-for="row in shownDays" :key="row.date" class="py-2">
+							<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+								<div class="min-w-0"><span class="font-medium text-ink">{{ day(row.date) }}</span><span class="block text-xs text-muted">{{ dayEvidence(row) }}</span></div>
+								<div class="flex items-center gap-3">
+									<span class="font-medium" :class="row.pending ? 'text-warn' : row.day_unpaid ? 'text-bad' : 'text-ink'">{{ payText(row.day_unpaid) }}</span>
+									<button v-if="reviewDate !== row.date" type="button" class="text-sm font-medium text-accent hover:underline" :aria-label="`Change pay for ${day(row.date)}`" :disabled="busy" @click="reviewDate = row.date">Change pay</button>
+								</div>
 							</div>
-							<label class="field-label">Reason for decision<textarea v-model.trim="reviewReason" class="field-input" rows="2" minlength="10" maxlength="2000" required :disabled="busy" /></label>
-							<button class="btn-secondary" :disabled="busy">Save decision and recalculate</button>
-						</template>
-					</form>
-				</details>
+							<p v-if="row.decided" class="mt-1 text-xs text-muted">{{ row.changed_by_hr ? 'Changed by HR' : 'Decided by HR' }} · {{ row.reason }} · {{ row.reviewed_by }}</p>
+							<DayPay v-if="reviewDate === row.date" class="mt-3 rounded-xl bg-soft p-3" :row="row" :busy="busy" @save="saveDayPay(row, $event)" @cancel="reviewDate = ''" />
+						</li>
+					</ul>
+					<p v-else class="text-sm text-muted">Every day so far is paid.</p>
+				</section>
 				<section v-if="slip.calculation" class="space-y-3 rounded-xl border border-line p-4" aria-labelledby="payable-days-heading">
 					<h3 id="payable-days-heading" class="font-semibold text-ink">Payable days calculation</h3>
 					<dl class="space-y-2 text-sm">
@@ -107,7 +95,7 @@
 					<p v-if="slip.calculation.timesheet" class="text-sm text-muted">
 						Timesheet pay · {{ number(slip.calculation.timesheet.hours) }} hours × {{ money(slip.calculation.timesheet.rate) }} per hour
 					</p>
-					<details v-if="slip.calculation.attendance.length" class="border-t border-line pt-3 text-sm" :key="slip.name">
+					<details v-if="slip.calculation.attendance.length && !slip.attendance_review" class="border-t border-line pt-3 text-sm" :key="slip.name">
 						<summary class="cursor-pointer font-medium text-ink">Attendance and leave dates</summary>
 						<p class="mt-2 text-xs text-muted">Current attendance records for the slip period.</p>
 						<dl class="mt-1 divide-y divide-line">
@@ -163,8 +151,8 @@
 					<button v-if="slip.can_recalculate" type="button" class="btn-secondary" :disabled="busy" @click="recalculate()">Recalculate draft</button>
 					<p v-if="slip.in_payroll_run" class="text-sm text-muted">This slip is submitted with its payroll run.</p>
 					<template v-else-if="slip.can_submit">
-						<button type="button" class="btn-primary" :disabled="busy || !!pendingDates.length || slip.needs_calendar_recalculation || !!slip.accounting?.problems.length" @click="submitDialog.showModal()">Submit salary slip</button>
-						<p v-if="pendingDates.length" class="basis-full text-sm text-muted">Resolve the pending work dates before submitting.</p>
+						<button type="button" class="btn-primary" :disabled="busy || !!pendingDates.length || slip.needs_calendar_recalculation || slip.needs_recalculation || !!slip.accounting?.problems.length" @click="submitDialog.showModal()">Submit salary slip</button>
+						<p v-if="pendingDates.length" class="basis-full text-sm text-muted">Decide the days that have no attendance yet before submitting.</p>
 						<dialog ref="submitDialog" role="alertdialog" aria-labelledby="submit-slip-title" aria-describedby="submit-slip-details" class="form-card m-auto w-11/12 max-w-md space-y-4 text-ink backdrop:bg-black/50">
 							<h2 id="submit-slip-title" class="form-title">Submit salary slip?</h2>
 							<div id="submit-slip-details" class="space-y-2 text-sm text-muted">
@@ -213,6 +201,8 @@
 
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue';
+import DayPay from './DayPay.vue';
+import { dayEvidence, needsAttention, payText } from '../lib/dayPay.js';
 import { call } from '../lib/frappe';
 
 defineProps({ canGenerate: Boolean });
@@ -222,10 +212,9 @@ const api = 'volunteering.volunteering.salary_slips_portal.';
 const people = ref(null), slips = ref([]), slip = ref(null);
 const busy = ref(false), error = ref(''), notice = ref(''), canGenerateEmployee = ref(false);
 const submitDialog = ref(null);
-const reviewDate = ref(''), decision = ref(''), unpaidDays = ref(''), reviewReason = ref('');
-const reviewDates = computed(() => (slip.value?.attendance_review || []).filter(row => row.available_days));
-const pendingDates = computed(() => reviewDates.value.filter(row => row.pending));
-const selectedReview = computed(() => reviewDates.value.find(row => row.date === reviewDate.value));
+const reviewDate = ref(''), showAllDays = ref(false);
+const pendingDates = computed(() => (slip.value?.attendance_review || []).filter(row => row.pending));
+const shownDays = computed(() => slip.value.attendance_review.filter(row => showAllDays.value || needsAttention(row) || row.date === reviewDate.value));
 const ledgers = ref(null), ledgerError = ref(''), ledgerReason = ref(''), savingLedgers = ref(false);
 const existingSlip = computed(() => slips.value.find(row =>
 	row.docstatus !== 2 && row.start_date === `${month.value}-01` && row.end_date.slice(0, 7) === month.value));
@@ -234,7 +223,7 @@ const dayAdjustments = computed(() => {
 	const { payroll_days, uses_calendar_days, absent_days, unpaid_leave, other_days } = slip.value.calculation;
 	return [
 		[uses_calendar_days ? 'Calendar days including weekly offs' : 'Payroll days before adjustments', number(payroll_days)],
-		[slip.value.attendance_review ? 'Verified unpaid absence' : 'Absence (day equivalents)', absenceDays(absent_days)],
+		[slip.value.attendance_review ? 'Unpaid days' : 'Absence (day equivalents)', absenceDays(absent_days)],
 		['Leave without pay', absenceDays(unpaid_leave)],
 		...(other_days ? [['Other day adjustments', `${other_days < 0 ? '−' : '+'}${number(Math.abs(other_days))}`]] : []),
 	];
@@ -256,32 +245,12 @@ const absenceDays = value => value ? `−${number(value)}` : '0';
 const attendanceLabel = record => [
 	record.status, record.leave_type, record.half_day_status === 'Absent' ? 'half absent' : '',
 ].filter(Boolean).join(' · ');
-const reviewStatus = record => {
-	if (record.pending) return 'Needs review';
-	if (record.decision === 'Exempt') return 'Paid exemption';
-	if (record.decision === 'Unpaid') return `${number(record.unpaid_days)} days unpaid`;
-	if (record.present_by_default) return 'Present by default';
-	return record.attendance || 'Recorded leave';
-};
-const reviewEvidence = record => [
-	record.attendance || (record.present_by_default ? '' : 'No attendance recorded'),
-	record.attendance === 'Half Day' && record.half_day_status ? `Other half: ${record.half_day_status.toLowerCase()}` : '',
-	record.leave_type,
-	record.work_hours != null ? `${number(record.work_hours)} hours logged` : record.work_logging_disabled ? 'Work logging off · counts as present unless HR marks it unpaid' : 'No submitted work log',
-].filter(Boolean).join(' · ');
-
 onMounted(() => operation(async () => {
 	people.value = await call(api + 'get_salary_slip_employees');
 	if (employee.value) await loadSlips();
 }));
 watch([employee, month], refresh);
-watch(() => slip.value?.name, () => { reviewDate.value = pendingDates.value[0]?.date || ''; });
-watch(reviewDate, () => {
-	const record = selectedReview.value;
-	decision.value = record?.decision || '';
-	unpaidDays.value = record?.unpaid_days || (record?.attendance === 'Half Day' ? 0.5 : record?.available_days) || '';
-	reviewReason.value = '';
-});
+watch(() => slip.value?.name, () => { reviewDate.value = ''; });
 
 async function operation(work) {
 	if (busy.value) return;
@@ -351,17 +320,14 @@ async function recalculate(decisions) {
 		});
 		setUpdatedSlip(result);
 		if (decisions) {
-			reviewDate.value = pendingDates.value[0]?.date || '';
-			reviewReason.value = '';
+			reviewDate.value = '';
 		}
-		notice.value = decisions ? 'Attendance decision saved and draft recalculated.' : 'Draft salary slip recalculated.';
+		notice.value = decisions ? 'Pay for the day saved and draft recalculated.' : 'Draft salary slip recalculated.';
 	});
 }
 
-function saveAttendanceDecision() {
-	return recalculate([{
-		date: reviewDate.value, decision: decision.value, unpaid_days: unpaidDays.value, reason: reviewReason.value,
-	}]);
+function saveDayPay(row, details) {
+	return recalculate([{ date: row.date, ...details }]);
 }
 
 async function loadLedgers(event) {

@@ -8,17 +8,17 @@ from frappe import _
 from frappe.utils import add_days, add_months, cint, cstr, flt, getdate, nowdate, now_datetime
 
 from volunteering.volunteering.hr_policy import (
-	DEFAULTS, applies_to_employee, is_policy_manager, leave_year, override_reason,
+	DEFAULTS, applies_to_employee, fixed_credits, is_policy_manager, leave_year, override_reason,
 	policy_on, reason_text, require_policy_manager,
 )
 from volunteering.volunteering.hr_leave_balances import (
-	PAID, COMP, LWP, ensure_current_balance, ensure_allocation, lock_employee,
-	paid_balance, post_leave, require_unprocessed_salary,
+	PAID, CASUAL, COMP, LWP, balances_on, ensure_current_balance, ensure_allocation, leave_type_label, lock_employee,
+	paid_balance, paid_days, post_leave, require_unprocessed_salary,
 )
 from volunteering.volunteering.employee_requirements import LEAVE_OFF_MESSAGE, leave_applies
 
 TYPES = {"Weekly Off Swap", "Compensatory Credit", "WFH", "Attendance Correction"}
-LEAVE_TYPES = (PAID, COMP, LWP, "Maternity Leave", "Paternity Leave", "Optional Holiday")
+LEAVE_TYPES = (PAID, CASUAL, COMP, LWP, "Maternity Leave", "Paternity Leave", "Optional Holiday")
 # Requests that belong to the leave system, which HR turns on or off per employee.
 PERSONAL_LEAVE_TYPES = (*LEAVE_TYPES, "Compensatory Credit")
 
@@ -37,6 +37,20 @@ def access():
 		if assigned - known:
 			people.extend(frappe.get_all("Employee", filters={"name": ["in", list(assigned-known)], "status": "Active"}, fields=["name", "employee_name", "employment_type"]))
 	return {"employee": emp, "can_override": hr, "can_review": hr or bool(people), "people": people}
+
+
+def _paid_leave_name():
+	now, soon = (leave_type_label(PAID, add_days(nowdate(), days)) for days in (0, 60))
+	return now if now == soon else _("{0} ({1} from January)").format(now, soon)
+
+
+def request_types():
+	"""What a person can ask for. Casual leave appears shortly before its policy starts."""
+	today = getdate(nowdate())
+	hidden = set()
+	if not any(fixed_credits(policy_on(day)) for day in (today, add_days(today, 60))): hidden.add(CASUAL)
+	if not policy_on(today)["optional_holidays"]: hidden.add("Optional Holiday")
+	return [*(name for name in LEAVE_TYPES if name not in hidden), *sorted(TYPES)]
 
 
 def _employee(value=None):
@@ -89,6 +103,7 @@ def _normal_row(doc):
 	leave = doc.doctype == "Leave Application"
 	return {"name": doc.name, "doctype": doc.doctype, "employee": doc.employee,
 		"employee_name": doc.employee_name, "type": (doc.leave_type if leave else doc.request_type),
+		"type_label": leave_type_label(doc.leave_type, doc.from_date) if leave else doc.request_type,
 		"from_date": str(doc.from_date), "to_date": str(doc.to_date), "status": doc.status,
 		"reason": doc.description if leave else doc.reason, "modified": str(doc.modified),
 		"days": doc.total_leave_days if leave else doc.credit_days, "valid_until": doc.get("valid_until"),
@@ -146,7 +161,8 @@ def _time_workspace(view="mine", employee=""):
 	if leave_on: ensure_current_balance(own)
 	credits = _credits(own) if leave_on else []
 	return {**data, "view": view, "requests": sorted(rows, key=lambda row: row["modified"], reverse=True),
-		"request_types": [*LEAVE_TYPES, *sorted(TYPES)], "leave_request_types": PERSONAL_LEAVE_TYPES,
+		"request_types": request_types(),
+		"type_labels": {PAID: _paid_leave_name()}, "leave_balances": balances_on(own) if leave_on else [], "leave_request_types": PERSONAL_LEAVE_TYPES,
 		"leave_applicable": leave_on, "leave_off_message": "" if leave_on else _(LEAVE_OFF_MESSAGE),
 		"special_effective_from":"2026-12-01",
 		"policy": {key: policy[key] for key in DEFAULTS}, "policy_effective_from": policy.get("_effective_from"),
@@ -165,6 +181,38 @@ def leave_units(employee, start, end, half_day=False, half_day_date=None, includ
 	if end < start or (end-start).days > 366: frappe.throw(_("Choose a date range of at most one year."))
 	return [(start + timedelta(days=offset), 0.5 if half_day and getdate(half_day_date or start) == start + timedelta(days=offset) else 1)
 		for offset in range((end-start).days+1) if include_holidays or not holiday_on(employee, start + timedelta(days=offset))]
+
+
+def _paid_and_unpaid(employee, leave_type, days):
+	"""Runs of working days the balance covers, and runs it does not, as separate leave requests."""
+	covered, parts = set(paid_days(employee, leave_type, days, include_open=True)), []
+	for day, units in days:
+		type = leave_type if day in covered else LWP
+		if not parts or parts[-1]["type"] != type:
+			parts.append({"type": type, "from_date": str(day), "to_date": str(day), "days": 0, "half_day": 0, "half_day_date": None})
+		part = parts[-1]
+		part["to_date"] = str(day); part["days"] += units
+		if units < 1: part.update(half_day=1, half_day_date=str(day))
+	return parts
+
+
+@frappe.whitelist(methods=["POST"])
+def check_leave_balance(details):
+	"""How a leave request would be paid, before it is sent. No split means the balance covers it."""
+	raw = frappe.parse_json(details)
+	if not isinstance(raw, dict) or not raw.get("from_date"): frappe.throw(_("Enter request details."))
+	employee = _employee(raw.get("employee")); start = getdate(raw["from_date"]); end = getdate(raw.get("to_date") or start)
+	type = raw.get("type")
+	if type not in (PAID, CASUAL) or not leave_applies(employee, start) or end < start or leave_year(start)[0] != leave_year(end)[0] or not fixed_credits(policy_on(leave_year(start)[0])):
+		return {"split": None}
+	lock_employee(employee); ensure_current_balance(employee); ensure_allocation(employee, type, start)
+	days = leave_units(employee, start, end, raw.get("half_day"), raw.get("half_day_date") or start)
+	if not days: return {"split": None}
+	parts = _paid_and_unpaid(employee, type, days)
+	if parts == [{**parts[0], "type": type}]: return {"split": None}
+	other = CASUAL if type == PAID else PAID
+	return {"split": parts, "labels": {name: leave_type_label(name, start) for name in (PAID, CASUAL, LWP)},
+		"other_covers": other if len(paid_days(employee, other, days, include_open=True)) == len(days) else None}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -203,30 +251,42 @@ def _submit_request(details, request_key):
 	if employee != (access()["employee"] or {}).get("name") and not exception:
 		frappe.throw(_("Explain the HR exception before submitting for another employee."))
 	from volunteering.volunteering.hr_special_leave import SPECIAL, prepare_special, bind_certificate
-	if type in {PAID, COMP, LWP} | SPECIAL:
+	if type in {PAID, CASUAL, COMP, LWP} | SPECIAL:
 		from volunteering.volunteering.employee_calendars import sync_employee_calendar
 		for year in range(start.year, end.year+1): sync_employee_calendar(employee, year)
+		if type == CASUAL and not fixed_credits(policy_on(leave_year(start)[0])):
+			from volunteering.volunteering.hr_leave_opening import policy_start
+			frappe.throw(_("Casual leave starts on {0}. Choose another leave type for earlier dates.").format(frappe.format(policy_start())))
 		if type in SPECIAL: prepare_special(employee,type,start,end,raw)
 		elif type != LWP:
 			ensure_current_balance(employee)
 			ensure_allocation(employee, type, start)
 		if type not in {"Maternity Leave", "Paternity Leave"} and leave_year(start)[0] != leave_year(end)[0]: frappe.throw(_("Submit separate leave applications for different leave years."))
 		approver = _approver(employee)
-		units = sum(units for day, units in leave_units(employee, start, end, raw.get("half_day"), raw.get("half_day_date") or start))
+		days = leave_units(employee, start, end, raw.get("half_day"), raw.get("half_day_date") or start)
+		units = sum(units for day, units in days)
 		if policy["director_approval_days"] and units > policy["director_approval_days"] and not exception:
 			from volunteering.volunteering.authority import get_fallback_board_approver
 			approver = get_fallback_board_approver()
 			if not approver: frappe.throw(_("No Board of Directors approver is configured. Contact HR."))
-		doc = frappe.get_doc({"doctype": "Leave Application", "employee": employee, "leave_type": type,
-			"leave_category": "Normal" if type in SPECIAL else (raw.get("category") or "Normal"), "from_date": start, "to_date": end,
-			"description": reason, "status": "Open", "half_day": cint(raw.get("half_day")),
-			"half_day_date": raw.get("half_day_date") or (start if raw.get("half_day") else None),
-			"leave_approver": approver, "sf_request_key": key, "sf_request_fingerprint": fingerprint, "sf_policy_revision": policy.get("_revision"),
-			"sf_manager_notified_on":raw.get("manager_notified_on"),"sf_childbirth_date":raw.get("childbirth_date"),"sf_parental_case":raw.get("parental_case") or ("Birth" if type in {"Maternity Leave","Paternity Leave"} else None)})
-		doc.flags.hr_exception_reason = exception
-		doc.insert(ignore_permissions=True)
-		bind_certificate(doc,raw.get("certificate_url"))
-		return _normal_row(doc)
+		parts = [{"type": type, "from_date": str(start), "to_date": str(end), "half_day": cint(raw.get("half_day")),
+			"half_day_date": raw.get("half_day_date") or (start if raw.get("half_day") else None)}]
+		if raw.get("split") and type in (PAID, CASUAL) and fixed_credits(policy_on(leave_year(start)[0])):
+			parts = _paid_and_unpaid(employee, type, days)
+			if parts != raw["split"]: frappe.throw(_("Your leave balance changed. Submit the request again to see the new split."))
+		saved = []
+		for number, part in enumerate(parts):
+			doc = frappe.get_doc({"doctype": "Leave Application", "employee": employee, "leave_type": part["type"],
+				"leave_category": "Normal" if type in SPECIAL else (raw.get("category") or "Normal"), "from_date": part["from_date"], "to_date": part["to_date"],
+				"description": reason, "status": "Open", "half_day": part["half_day"], "half_day_date": part["half_day_date"],
+				"leave_approver": approver, "sf_request_key": hashlib.sha256(f"{key}:{number}".encode()).hexdigest() if number else key, "sf_request_fingerprint": fingerprint, "sf_policy_revision": policy.get("_revision"),
+				"sf_manager_notified_on":raw.get("manager_notified_on"),"sf_childbirth_date":raw.get("childbirth_date"),"sf_parental_case":raw.get("parental_case") or ("Birth" if type in {"Maternity Leave","Paternity Leave"} else None)})
+			doc.flags.hr_exception_reason = exception
+			if len(parts) > 1: doc.flags.whole_absence = {"days": units, "start": start, "end": end}
+			doc.insert(ignore_permissions=True)
+			bind_certificate(doc,raw.get("certificate_url"),copy=bool(number))
+			saved.append(doc)
+		return {**_normal_row(saved[0]), "parts": len(saved)}
 	if type not in TYPES: frappe.throw(_("Choose a valid request type."))
 	if type != "Weekly Off Swap" and (end < start or (end-start).days > 90): frappe.throw(_("Choose a date range of at most 90 days."))
 	if type in {"Weekly Off Swap", "WFH"} and start < getdate(nowdate()) and not exception:
@@ -245,7 +305,7 @@ def _submit_request(details, request_key):
 		hours = get_submitted_work_log_hours(employee, start)
 		if not holiday_on(employee, start) and not exception: frappe.throw(_("This date is not a weekly off or holiday."))
 		if hours <= 0 and not exception: frappe.throw(_("Submit a work log for this day before requesting compensatory leave."))
-		values["credit_days"] = 1 if hours >= policy["comp_hours"] else (0.5 if hours > 0 and policy["comp_half_day_enabled"] else 0)
+		values["credit_days"] = 1 if hours > 0 and hours >= policy["comp_hours"] else (0.5 if hours > 0 and policy["comp_half_day_enabled"] else 0)
 		values["requires_hr"] = int(values["credit_days"] == 0)
 		values["valid_until"] = getdate(add_months(start, policy["comp_valid_months"]))
 		if values["valid_until"] < getdate(nowdate()) and not exception: frappe.throw(_("The compensatory credit window has expired. Contact HR."))
@@ -345,7 +405,7 @@ def _decide_request(doctype, name, action, expected_modified, reason="", overrid
 				from volunteering.volunteering.employee_calendars import holiday_on
 				policy = policy_on(doc.from_date, revision=doc.policy_revision)
 				hours = get_submitted_work_log_hours(doc.employee, doc.from_date)
-				if not override and (not holiday_on(doc.employee, doc.from_date) or hours < (policy["comp_hours"] if doc.credit_days == 1 else 0.001)):
+				if not override and (not holiday_on(doc.employee, doc.from_date) or hours < max(0.001, policy["comp_hours"] if doc.credit_days == 1 else 0)):
 					frappe.throw(_("The supporting holiday or work log changed. HR must review this exception."))
 				if credit_days is not None and flt(credit_days) != flt(doc.credit_days):
 					if not override: frappe.throw(_("Changing compensatory credit requires an HR exception reason."))
@@ -376,7 +436,10 @@ def _refresh_request_attendance(doc):
 		hours = get_submitted_work_log_hours(doc.employee, doc.from_date)
 		name, _action = ensure_attendance(doc.employee, doc.from_date, doc.requested_status, working_hours=hours,
 			half_day_status="Absent" if doc.requested_status == "Half Day" else None)
-		if name: frappe.db.set_value("Attendance", name, "custom_regularized", 1)
+		if name:
+			from volunteering.volunteering.payroll_attendance import follow_attendance
+			frappe.db.set_value("Attendance", name, "custom_regularized", 1)
+			follow_attendance(doc.employee, doc.from_date)
 	else:
 		start, end = sorted((getdate(doc.from_date), getdate(doc.to_date)))
 		if doc.request_type == "Attendance Correction":

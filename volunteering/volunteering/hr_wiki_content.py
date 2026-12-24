@@ -165,7 +165,8 @@ To apply for leave, open a [Leave Application](/app/leave-application/new). Choo
 
 | Type | Use it for |
 |------|-----------|
-| **Privilege Leave** | Normal paid leave. You earn it every month (up to about 30 days a year). |
+| **Earned Leave** (shown as Privilege Leave in some screens) | Normal paid leave. From 1 January 2027: 20 days a year, half on 1 January and half on 1 July. |
+| **Casual Leave** | From 1 January 2027: 10 days a year, 2.5 every three months. Unused days end with the year. |
 | **Leave Without Pay** | Time off with no pay. |
 
 Every application needs a **Leave Approver**. This is usually your manager, and it is set for you automatically.
@@ -193,7 +194,7 @@ Approved leave sets your attendance to **On Leave** for those days.
 
 ## Leave balance looks wrong?
 
-If your Privilege Leave balance looks too high, ask HR to check your leave records.
+If your leave balance looks wrong, ask HR to check your leave records.
 
 Settings: [Leave Policy Settings](/app/leave-policy-settings/Leave%20Policy%20Settings)
 

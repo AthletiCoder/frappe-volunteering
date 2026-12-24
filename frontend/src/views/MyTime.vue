@@ -39,7 +39,7 @@
 							:aria-current="selected === request ? 'true' : undefined" :disabled="busy" @click="openRequest(request)">
 							<span class="leave-row__icon"><Icon :name="timeRequestIcon(request)" size="sm" /></span>
 							<span class="min-w-0 flex-1">
-								<span class="flex flex-wrap items-center gap-x-2 gap-y-0.5"><span class="text-sm font-semibold text-ink">{{ request.type }}</span><span class="text-xs text-muted">{{ timeRequestDates(request) }}</span></span>
+								<span class="flex flex-wrap items-center gap-x-2 gap-y-0.5"><span class="text-sm font-semibold text-ink">{{ request.type_label || request.type }}</span><span class="text-xs text-muted">{{ timeRequestDates(request) }}</span></span>
 								<span class="mt-0.5 block truncate text-[13px] text-muted">{{ request.reason }}</span>
 								<span v-if="request.requires_hr && request.status === 'Open'" class="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-warn"><Icon name="user-shield" size="sm" />HR decision required</span>
 							</span>
@@ -76,7 +76,7 @@
 							<div v-if="day.leave"><dt class="text-xs text-muted">Approved leave</dt><dd class="font-semibold text-ink">{{ day.leave }}{{ day.half_day ? " · half day" : "" }}</dd></div>
 							<div v-if="day.holiday"><dt class="text-xs text-muted">Day off</dt><dd class="font-semibold text-ink">{{ day.holiday }}</dd></div>
 							<div v-if="dayRequests.length"><dt class="text-xs text-muted">Requests</dt>
-								<dd v-for="request in dayRequests" :key="request.name"><button type="button" class="text-left font-semibold text-accent hover:underline" @click="openRequest(request)">{{ request.type }} · {{ request.status }}</button></dd>
+								<dd v-for="request in dayRequests" :key="request.name"><button type="button" class="text-left font-semibold text-accent hover:underline" @click="openRequest(request)">{{ request.type_label || request.type }} · {{ request.status }}</button></dd>
 							</div>
 						</dl>
 						<div class="flex flex-col gap-2">
@@ -91,10 +91,11 @@
 						<p v-if="workspace.leave_applicable === false" class="text-sm text-muted">{{ workspace.leave_off_message }}</p>
 						<template v-else>
 							<dl class="grid grid-cols-2 gap-3">
-								<div><dt class="text-xs text-muted">Paid leave</dt><dd class="font-display text-2xl font-semibold tabular-nums text-ink">{{ number(workspace.paid_balance) }} <span class="text-sm font-normal">days</span></dd></div>
-								<div><dt class="text-xs text-muted">Compensatory</dt><dd class="font-display text-2xl font-semibold tabular-nums text-ink">{{ number(workspace.comp_balance) }} <span class="text-sm font-normal">days</span></dd></div>
+								<div v-for="item in paidBalances" :key="item.leave_type"><dt class="text-xs text-muted">{{ item.label }}</dt><dd class="font-display text-2xl font-semibold tabular-nums text-ink">{{ number(item.balance) }} <span class="text-sm font-normal">days</span></dd>
+									<dd v-if="item.next_credit" class="text-xs text-muted">{{ number(item.next_credit.days) }} more on {{ timeDate(item.next_credit.date) }}</dd></div>
+								<div v-if="!workspace.leave_balances?.length || workspace.comp_balance"><dt class="text-xs text-muted">Compensatory</dt><dd class="font-display text-2xl font-semibold tabular-nums text-ink">{{ number(workspace.comp_balance) }} <span class="text-sm font-normal">days</span></dd></div>
 							</dl>
-							<p class="text-xs text-muted">Leave year {{ timeDate(workspace.leave_year?.[0]) }} – {{ timeDate(workspace.leave_year?.[1]) }}. You earn {{ workspace.policy?.monthly_leave }} days each month.</p>
+							<p class="text-xs text-muted">Leave year {{ timeDate(workspace.leave_year?.[0]) }} – {{ timeDate(workspace.leave_year?.[1]) }}.{{ workspace.policy?.monthly_leave ? ` You earn ${workspace.policy.monthly_leave} days each month.` : "" }}</p>
 							<p v-if="workspace.legacy_allocation" class="text-xs text-muted">Your existing allocation keeps its original year and accrual schedule until HR adopts the calendar-year policy.</p>
 							<ul v-if="workspace.credits?.length" class="space-y-1 border-t border-line pt-3 text-xs text-muted" aria-label="Compensatory credits"><li v-for="credit in workspace.credits" :key="credit.name">Worked {{ timeDate(credit.from_date) }}: {{ number(credit.available) }} of {{ number(credit.credit_days) }} left, use by {{ timeDate(credit.valid_until) }}</li></ul>
 						</template>
@@ -102,7 +103,7 @@
 
 					<section v-if="openRequests.length" class="kit-panel overflow-hidden" aria-label="Waiting for a decision">
 						<h2 class="form-title px-4 pt-4 sm:px-5">Waiting for a decision</h2>
-						<button v-for="request in openRequests.slice(0, 5)" :key="request.name" type="button" class="leave-row" @click="openRequest(request)"><span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-ink">{{ request.type }}</span><span class="text-xs text-muted">{{ timeRequestDates(request) }}</span></span></button>
+						<button v-for="request in openRequests.slice(0, 5)" :key="request.name" type="button" class="leave-row" @click="openRequest(request)"><span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-ink">{{ request.type_label || request.type }}</span><span class="text-xs text-muted">{{ timeRequestDates(request) }}</span></span></button>
 					</section>
 				</aside>
 			</div>
@@ -130,6 +131,7 @@ const status = ref(""), dayPanel = ref(null), loggingOffDialog = ref(null);
 
 const view = computed(() => (["requests", "guide"].includes(route.query.view) ? route.query.view : "calendar"));
 const requests = computed(() => workspace.value?.requests || []);
+const paidBalances = computed(() => (workspace.value?.leave_balances?.length ? workspace.value.leave_balances : [{ leave_type: "Privilege Leave", label: "Paid leave", balance: workspace.value?.paid_balance }]));
 const openRequests = computed(() => requests.value.filter((row) => row.status === "Open"));
 const tabs = computed(() => [
 	{ id: "calendar", label: "Calendar" },
@@ -201,7 +203,7 @@ function requestUpdated(row, message) {
 async function requestSaved(row) {
 	await reload();
 	openRequest(row);
-	if (!error.value) notice.value = "Request saved and sent for review.";
+	if (!error.value) notice.value = row.parts > 1 ? `Sent for review as ${row.parts} requests, paid and unpaid.` : "Request saved and sent for review.";
 }
 async function requestDecided() {
 	await setQuery({ request: undefined });

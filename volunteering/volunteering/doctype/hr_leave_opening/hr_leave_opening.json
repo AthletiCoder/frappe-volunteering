@@ -1,0 +1,110 @@
+{
+ "doctype": "DocType",
+ "name": "HR Leave Opening",
+ "module": "Volunteering",
+ "autoname": "hash",
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "field_order": [
+  "employee",
+  "employee_name",
+  "effective_from",
+  "remaining_days",
+  "days",
+  "paid_out_days",
+  "payout_rate",
+  "payout_amount",
+  "previous_balance",
+  "entered_by",
+  "entered_on",
+  "posting",
+  "unique_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "employee",
+   "label": "Employee",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "employee_name",
+   "label": "Employee Name",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "effective_from",
+   "label": "Effective From",
+   "fieldtype": "Date",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "remaining_days",
+   "label": "Leave Remaining",
+   "fieldtype": "Float",
+   "read_only": 1
+  },
+  {
+   "fieldname": "days",
+   "label": "Earned Leave Brought Forward",
+   "fieldtype": "Float",
+   "read_only": 1
+  },
+  {
+   "fieldname": "paid_out_days",
+   "label": "Days to Pay Out",
+   "fieldtype": "Float",
+   "read_only": 1
+  },
+  {
+   "fieldname": "payout_rate",
+   "label": "Average Daily Rate",
+   "fieldtype": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "payout_amount",
+   "label": "Payout Amount",
+   "fieldtype": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "previous_balance",
+   "label": "Balance When Entered",
+   "fieldtype": "Float",
+   "read_only": 1
+  },
+  {
+   "fieldname": "entered_by",
+   "label": "Entered By",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "entered_on",
+   "label": "Entered On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "posting",
+   "label": "Leave Posting",
+   "fieldtype": "Link",
+   "options": "HR Leave Posting",
+   "read_only": 1
+  },
+  {
+   "fieldname": "unique_key",
+   "label": "Unique Key",
+   "fieldtype": "Data",
+   "unique": 1,
+   "read_only": 1
+  }
+ ],
+ "permissions": []
+}

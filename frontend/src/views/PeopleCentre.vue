@@ -19,8 +19,8 @@
     </div></section>
    </template>
    <template v-if="section==='holidays'">
-    <section class="card space-y-4"><div class="flex flex-wrap justify-between gap-3"><div><h3 class="title">Holiday calendar</h3><p class="text-sm text-muted">{{data.fixed_count}} / 12 fixed holidays configured · {{data.optional_used}} / {{data.optional_limit}} optional holidays reserved or used</p></div><label class="field">Year<input v-model.number="year" type="number" min="2024" max="2100" @change="load" /></label></div><p class="text-sm text-muted">Festival dates require HR confirmation. An incomplete calendar will show only the published dates.</p>
-     <div v-for="row in data.holidays" :key="row.name" class="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3"><div><strong>{{row.holiday_name}}</strong><p class="text-sm text-muted">{{row.holiday_date}} · {{row.kind}}{{row.enabled?'':' · Disabled'}}</p></div><button v-if="row.kind==='Optional' && row.enabled && data.employee" class="btn-secondary" @click="$emit('request-holiday',row.holiday_date)">Request day off</button></div><p v-if="!data.holidays.length" class="text-muted">HR has not published holidays for this year yet.</p>
+    <section class="card space-y-4"><div class="flex flex-wrap justify-between gap-3"><div><h3 class="title">Holiday calendar</h3><p class="text-sm text-muted">{{data.fixed_count}} fixed {{data.fixed_count===1?'holiday':'holidays'}} published{{data.optional_limit?` · ${data.optional_used} / ${data.optional_limit} optional holidays reserved or used`:''}}</p></div><label class="field">Year<input v-model.number="year" type="number" min="2024" max="2100" @change="load" /></label></div><p class="text-sm text-muted">Festival dates require HR confirmation. An incomplete calendar will show only the published dates.</p>
+     <div v-for="row in data.holidays" :key="row.name" class="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3"><div><strong>{{row.holiday_name}}</strong><p class="text-sm text-muted">{{dateLabel(row.holiday_date)}} · {{row.kind}}{{row.enabled?'':' · Removed'}}</p></div><button v-if="row.kind==='Optional' && row.enabled && data.employee" class="btn-secondary" @click="$emit('request-holiday',row.holiday_date)">Request day off</button></div><p v-if="!data.holidays.length" class="text-muted">HR has not published holidays for this year yet.</p>
     </section>
    </template>
   </template>
@@ -36,6 +36,14 @@ const data=ref(null),section=ref('guide'),year=ref(new Date().getFullYear()),err
 const sections=[{id:'guide',label:'Guide'},{id:'holidays',label:'Holidays'}];
 const dateLabel=value=>new Date(`${value}T12:00:00`).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});
 const monthLabel=value=>new Date(2000,Number(value)-1,1).toLocaleDateString('en-IN',{month:'long'});
+// Leave credited on fixed dates (from January 2027) or every month (before that).
+const leavePoints=p=>p.earned_leave_days||p.casual_leave_days?[
+   {label:'Earned leave',text:`${p.earned_leave_days} days a year: half on 1 January and half on 1 July. Up to ${p.carry_forward_days} days carry into the next year.`},
+   {label:'Casual leave',text:`${p.casual_leave_days} days a year, a quarter every three months from 1 January. Unused days end with the year.`},
+   {label:'Joining during the year',text:'Both are given on your joining date for the months left, counting the joining month in full.'},
+   {label:'More than your balance',text:'Extra days can only be taken as unpaid leave.'}]:[
+   {label:'Leave earned',text:`${p.monthly_leave??2.5} days each month (${Number(p.monthly_leave??2.5)*12} days a year).`},
+   {label:'Carry-forward',text:`Up to ${p.carry_forward_days??15} days into the next leave year.`}];
 const guideSections=computed(()=>{
  const p=data.value?.guide_policy||{},settings=data.value?.settings||{};
  const half=p.half_day_hours??3,full=p.full_day_hours??6;
@@ -44,16 +52,15 @@ const guideSections=computed(()=>{
    {label:'Log your work',text:`Within ${p.work_log_days??4} calendar days of the work date.`},
    {label:'Full day',text:`${full} hours or more.`},
    {label:'Half day',text:`${half} to under ${full} hours.`},
-   {label:`Under ${half} hours`,text:'Unpaid unless approved leave or an HR correction covers the absence.'}]},
+   {label:`Under ${half} hours`,text:'Paid for the hours worked, unless approved leave covers the day or HR decides otherwise.'}]},
   {title:'Paid leave and approvals',points:[
-   {label:'Leave earned',text:`${p.monthly_leave??2.5} days each month (${Number(p.monthly_leave??2.5)*12} days a year).`},
-   {label:'Carry-forward',text:`Up to ${p.carry_forward_days??15} days into the next leave year.`},
+   ...leavePoints(p),
    {label:'Leave year',text:`Begins in ${monthLabel(p.leave_year_start_month??1)}.`},
    {label:'Short leave',text:`Up to ${p.short_leave_days??3} days: give the same number of days’ notice.`},
    {label:'Longer leave',text:`Give at least ${p.extended_notice_days??14} days’ notice.`},
    {label:'Approval',text:'Your reporting manager approves leave and weekly-off swaps.'}]},
   {title:'Compensatory leave',points:[
-   {label:'Credit',text:`${p.comp_hours??6}+ hours worked on an eligible day earns one day. Shorter work needs HR review.`},
+   {label:'Credit',text:p.comp_hours===0?'Any submitted hours on an eligible day earn one day.':`${p.comp_hours??6}+ hours worked on an eligible day earns one day. Shorter work needs HR review.`},
    {label:'Use within',text:`${p.comp_valid_months??2} months of the eligible work date.`}]},
   {title:'Medical leave',points:[
    {label:'Inform your manager',text:(p.medical_notice_days??0)===0?'The same day. Advance notice is waived for sudden illness.':`Within ${p.medical_notice_days} days. Advance notice is waived for sudden illness.`},
@@ -62,11 +69,13 @@ const guideSections=computed(()=>{
    {label:'Maternity',text:`Up to ${p.maternity_weeks??26} paid weeks for eligible employees. HR verifies the applicable entitlement.`},
    {label:'Paternity',text:`${p.paternity_days??5} paid working days within ${p.paternity_window_months??3} months of childbirth.`},
    {label:'Approval',text:'HR verifies eligibility first; your reporting manager decides the request.'},
-   {label:'Separate allowances',text:'Parental leave and optional holidays do not use your annual paid-leave balance.'}]},
+   {label:'Separate allowances',text:p.optional_holidays===0?'Parental leave does not use your annual paid-leave balance.':'Parental leave and optional holidays do not use your annual paid-leave balance.'}]},
   {title:'Working arrangements',points:[
    {label:'Availability',text:settings.availability||''},
    {label:'Notice and exit',text:settings.exit_terms||''}].filter(point=>point.text)}
  ];
+ const next=data.value?.coming_leave_policy;
+ if(next)groups.splice(2,0,{title:`Leave from ${dateLabel(next.from)}`,points:[...leavePoints(next),...(next.optional_holidays?[]:[{label:'Optional holidays',text:'These stop. Fixed holidays continue.'}])]});
  if(p.director_approval_days>0)groups[1].points.push({label:'Extended approval',text:`Leave above ${p.director_approval_days} days requires Director approval.`});
  return groups;
 });

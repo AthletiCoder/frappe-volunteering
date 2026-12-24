@@ -10,6 +10,7 @@ import frappe
 from frappe import _
 from frappe.utils import getdate, nowdate
 
+from volunteering.volunteering.hr_leave_balances import leave_type_label
 from volunteering.volunteering.attendance_service import get_holiday_info, is_grace_period_open
 from volunteering.volunteering.employee_requirements import requirements_by_employee, work_logs_disabled
 from volunteering.volunteering.hr_policy import is_policy_manager
@@ -90,7 +91,7 @@ def month_days(people, first, last, shows_attendance, all_days_off=False):
 				"attendance": attendance.get((person.name, day), ""),
 				"log": log.name if active else "", "hours": log.total_hours if active else None,
 				"cancelled": log.name if log and not active else "",
-				"leave": leave.leave_type if leave else "", "half_day": half,
+				"leave": leave_type_label(leave.leave_type, day) if leave else "", "half_day": half,
 				"holiday": (holiday.get("description") or _("Holiday")) if holiday else "",
 			})
 	return result

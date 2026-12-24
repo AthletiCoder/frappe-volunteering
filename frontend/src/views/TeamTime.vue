@@ -52,7 +52,7 @@
 							:class="{ 'leave-row--open': request.status === 'Open', 'leave-row--active': selected?.name === request.name }" :disabled="busy" @click="openRequest(request)">
 							<Avatar :name="request.employee_name" />
 							<span class="min-w-0 flex-1">
-								<span class="flex flex-wrap items-center gap-x-2 gap-y-0.5"><span class="text-sm font-semibold text-ink">{{ request.employee_name }}</span><span class="kind-tag">{{ request.type }}</span><span class="text-xs text-muted">{{ timeRequestDates(request) }}</span></span>
+								<span class="flex flex-wrap items-center gap-x-2 gap-y-0.5"><span class="text-sm font-semibold text-ink">{{ request.employee_name }}</span><span class="kind-tag">{{ request.type_label || request.type }}</span><span class="text-xs text-muted">{{ timeRequestDates(request) }}</span></span>
 								<span class="mt-0.5 block truncate text-[13px] text-muted">{{ request.reason }}</span>
 								<span v-if="request.requires_hr && request.status === 'Open'" class="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-warn"><Icon name="user-shield" size="sm" />HR decision required</span>
 							</span>
@@ -136,8 +136,17 @@
 							<select aria-label="Correct attendance to" v-model="correction.status" class="field-input" required :disabled="busy"><option value="">Choose status</option><option v-for="option in ATTENDANCE_STATES" :key="option">{{ option }}</option></select>
 						</label>
 						<label class="field-label">Reason for correction<textarea v-model.trim="correction.reason" rows="2" minlength="10" maxlength="2000" required class="field-input" :disabled="busy" /></label>
+						<p v-if="detail.pay" class="text-xs text-muted">Pay follows the attendance you choose{{ detail.pay.decided ? ", replacing HR’s earlier pay decision for this day" : "" }}.</p>
 						<button class="btn-primary" :disabled="busy">{{ busy ? "Saving…" : "Save attendance correction" }}</button>
 					</form>
+					<div v-if="detail?.pay" class="space-y-2 border-t border-line pt-4 text-sm">
+						<div class="flex items-center justify-between gap-3">
+							<p><span class="block text-xs text-muted">Pay</span><span class="font-semibold" :class="detail.pay.day_unpaid ? 'text-bad' : 'text-ink'">{{ payText(detail.pay.day_unpaid) }}</span></p>
+							<button v-if="detail.can_change_pay && !changingPay" type="button" class="text-sm font-medium text-accent hover:underline" :disabled="busy" @click="changingPay = true">Change pay</button>
+						</div>
+						<p class="text-xs text-muted">{{ detail.pay.decided ? `${detail.pay.changed_by_hr ? "Changed" : "Decided"} by HR · ${detail.pay.reason} · ${detail.pay.reviewed_by}` : "Follows attendance and leave." }}</p>
+						<DayPay v-if="changingPay" :row="detail.pay" :busy="busy" @save="savePay" @cancel="changingPay = false" />
+					</div>
 				</template>
 			</section>
 		</div>
@@ -148,12 +157,14 @@
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import Avatar from "../components/Avatar.vue";
+import DayPay from "../components/DayPay.vue";
 import Icon from "../components/Icon.vue";
 import PageHeader from "../components/PageHeader.vue";
 import PersonMonth from "../components/PersonMonth.vue";
 import TimeRequestDetail from "../components/TimeRequestDetail.vue";
 import TimeRequestForm from "../components/TimeRequestForm.vue";
 import "../dayKinds.css";
+import { payText } from "../lib/dayPay.js";
 import { call } from "../lib/frappe";
 import { DAY_KINDS, dayKind, waitingItems } from "../lib/teamTime.js";
 import { timeDate, timeRequestDates, timeStatusTone } from "../lib/timeRequests.js";
@@ -165,7 +176,7 @@ const route = useRoute(), router = useRouter();
 const queue = ref(null), workspace = ref(null), month = ref(null), selected = ref(null);
 const loading = ref(true), busy = ref(false), error = ref(""), notice = ref("");
 const filter = ref("all"), scroller = ref(null), dayPanel = ref(null);
-const detail = ref(null), detailLoading = ref(false), correction = reactive({ status: "", reason: "" });
+const detail = ref(null), detailLoading = ref(false), changingPay = ref(false), correction = reactive({ status: "", reason: "" });
 
 const employee = computed(() => String(route.query.employee || ""));
 const scopes = computed(() => (month.value || queue.value)?.scopes || []);
@@ -277,7 +288,7 @@ watch(() => [view.value, route.query.month, route.query.scope].join("|"), () => 
 let detailRevision = 0;
 async function loadDetail() {
 	const current = ++detailRevision, entry = day.value, owner = dayOwner.value;
-	detail.value = null; correction.status = ""; correction.reason = "";
+	detail.value = null; changingPay.value = false; correction.status = ""; correction.reason = "";
 	if (!entry || !month.value.can_correct) return;
 	detailLoading.value = true;
 	try {
@@ -299,6 +310,18 @@ async function correct() {
 		entry.attendance = attendance.status;
 		if (day.value === entry) await loadDetail();
 		notice.value = "Attendance correction saved.";
+	} catch (err) { error.value = err.message; }
+	finally { busy.value = false; }
+}
+
+async function savePay(details) {
+	if (busy.value) return;
+	const entry = day.value, owner = dayOwner.value;
+	busy.value = true; error.value = ""; notice.value = "";
+	try {
+		const pay = await call(HR + "set_day_pay", { employee: owner.employee, work_date: entry.date, ...details });
+		if (day.value === entry && detail.value) { detail.value.pay = pay; changingPay.value = false; }
+		notice.value = "Pay for the day saved. The attendance is unchanged.";
 	} catch (err) { error.value = err.message; }
 	finally { busy.value = false; }
 }

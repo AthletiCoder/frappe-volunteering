@@ -19,6 +19,7 @@ DEFAULTS = {
 	"weekly_off_day": 6, "swap_off_day": 5, "swap_notice_weekday": 3,
 	"work_log_days": 2, "full_day_hours": 6, "comp_hours": 6,
 	"comp_valid_months": 1, "comp_half_day_enabled": 0,
+	"earned_leave_days": 0, "casual_leave_days": 0,
 	"monthly_leave": 2.5, "carry_forward_days": 15, "leave_year_start_month": 1,
 	"short_leave_days": 3, "extended_notice_days": 14,
 	"emergency_max_days": 3, "emergency_regularize_hours": 48,
@@ -34,18 +35,23 @@ DEFAULTS = {
 	"pt_male_lower": 7500, "pt_male_upper": 10000, "pt_female_exempt": 25000,
 	"pt_middle_rate": 175, "pt_regular_rate": 200, "pt_february_rate": 300,
 }
+FRACTIONS = frozenset({
+	"full_day_hours", "half_day_hours", "comp_hours", "monthly_leave", "carry_forward_days", "earned_leave_days",
+	"pf_employee_rate", "pf_employer_rate",
+})
 LABELS = {
 	"weekly_off_day": "Weekly off", "swap_off_day": "Alternative weekly off",
 	"swap_notice_weekday": "Swap request deadline", "work_log_days": "Days allowed to log work",
 	"full_day_hours": "Hours for a full working day", "comp_hours": "Hours for a compensatory day",
 	"comp_valid_months": "Compensatory leave validity (months)", "comp_half_day_enabled": "Allow half-day compensatory credit automatically",
+	"earned_leave_days": "Earned leave a year (half on 1 January, half on 1 July)", "casual_leave_days": "Casual leave a year (a quarter every three months)",
 	"monthly_leave": "Paid leave earned each month", "carry_forward_days": "Maximum carry-forward days",
 	"leave_year_start_month": "First month of leave year", "short_leave_days": "Short leave limit (days)",
 	"extended_notice_days": "Notice for extended leave (days)", "emergency_max_days": "Emergency leave limit (days)",
 	"emergency_regularize_hours": "Emergency regularisation window (hours)",
 	"director_approval_days": "Director approval above this many days (0 disables)",
 	"allow_negative_paid_leave": "Allow paid leave in advance of accrual", "apply_to_unpaid": "Apply automatic attendance to unsalaried staff",
-	"attendance_based_payroll": "Require HR review of attendance for monthly payroll",
+	"attendance_based_payroll": "Pay monthly salary by attendance",
 	"half_day_hours": "Minimum hours for a half working day", "calendar_day_payroll": "Divide monthly salary by calendar days",
 	"medical_certificate_days": "Medical certificate required after consecutive days", "medical_notice_days": "Days allowed to inform manager of sudden illness",
 	"maternity_weeks": "Maternity entitlement (weeks)", "paternity_days": "Paternity entitlement (working days)", "paternity_window_months": "Paternity leave window after childbirth (months)",
@@ -111,8 +117,8 @@ def clean_policy(raw):
 		frappe.throw(_("Unsupported HR policy fields."))
 	values = {**DEFAULTS, **raw}
 	limits = {"weekly_off_day": (0, 6), "swap_off_day": (0, 6), "swap_notice_weekday": (0, 6),
-		"work_log_days": (0, 31), "full_day_hours": (0.25, 24), "comp_hours": (0.25, 24),
-		"comp_valid_months": (1, 12), "comp_half_day_enabled": (0, 1), "monthly_leave": (0, 10),
+		"work_log_days": (0, 31), "full_day_hours": (0.25, 24), "comp_hours": (0, 24),
+		"comp_valid_months": (1, 12), "comp_half_day_enabled": (0, 1), "monthly_leave": (0, 10), "earned_leave_days": (0, 60), "casual_leave_days": (0, 60),
 		"carry_forward_days": (0, 120), "leave_year_start_month": (1, 12), "short_leave_days": (1, 30),
 		"extended_notice_days": (0, 90), "emergency_max_days": (1, 31),
 		"emergency_regularize_hours": (0, 720), "director_approval_days": (0, 365),
@@ -128,16 +134,25 @@ def clean_policy(raw):
 		except (ValueError, TypeError): frappe.throw(_("Enter a number for {0}.").format(LABELS[key]))
 		if not math.isfinite(number) or not minimum <= number <= maximum:
 			frappe.throw(_("{0} must be between {1} and {2}.").format(LABELS[key], minimum, maximum))
-		if key not in {"full_day_hours", "half_day_hours", "comp_hours", "monthly_leave", "carry_forward_days", "pf_employee_rate", "pf_employer_rate"} and number != int(number):
+		if key not in FRACTIONS and number != int(number):
 			frappe.throw(_("{0} must be a whole number.").format(LABELS[key]))
-		values[key] = number if key in {"full_day_hours", "half_day_hours", "comp_hours", "monthly_leave", "carry_forward_days", "pf_employee_rate", "pf_employer_rate"} else int(number)
+		values[key] = number if key in FRACTIONS else int(number)
 	if values["half_day_hours"] >= values["full_day_hours"]: frappe.throw(_("Half-day hours must be below full-day hours."))
 	if values["pt_male_lower"] > values["pt_male_upper"]: frappe.throw(_("The PT lower threshold must not exceed the upper threshold."))
 	if values["weekly_off_day"] == values["swap_off_day"]:
 		frappe.throw(_("The alternative weekly off must be a different day."))
 	if any(values[key] * 4 != round(values[key] * 4) for key in ("monthly_leave", "carry_forward_days")):
 		frappe.throw(_("Monthly leave and carry-forward must use quarter-day increments, for example 2.5 or 2.75."))
+	if values["earned_leave_days"] * 2 % 1:
+		frappe.throw(_("Yearly earned leave must be in whole or half days."))
+	if fixed_credits(values) and values["monthly_leave"]:
+		frappe.throw(_("Leave is credited either every month or on fixed dates. Set the monthly leave to 0 to use the yearly amounts."))
 	return values
+
+
+def fixed_credits(policy):
+	"""True when earned and casual leave are credited on fixed dates instead of every month."""
+	return bool(policy.get("earned_leave_days") or policy.get("casual_leave_days"))
 
 
 def legacy_policy():
@@ -215,6 +230,17 @@ def ensure_policy_defaults():
 	if not frappe.db.count("HR Policy Revision"):
 		_create_revision(DEFAULTS, min(getdate(nowdate()), date(2026, 11, 30)), "Initial team policy: calendar-year leave, Sunday off and HR-authorised exceptions.")
 	ensure_december_charter()
+	ensure_leave_policy_2027()
+
+
+def ensure_leave_policy_2027():
+	key, start = "leave-policy-2027-01-01", "2027-01-01"
+	if not frappe.get_meta("HR Policy Revision").has_field("policy_key") or frappe.db.exists("HR Policy Revision", {"policy_key": key}): return
+	values = {k: policy_on(start)[k] for k in DEFAULTS}
+	values.update(earned_leave_days=20, casual_leave_days=10, monthly_leave=0, carry_forward_days=45,
+		allow_negative_paid_leave=0, optional_holidays=0, comp_hours=0)
+	doc = _create_revision(clean_policy(values), start, "Leave policy effective 1 January 2027: 10 casual and 20 earned days a year on fixed dates, up to 45 earned days carried forward, and no optional holidays.")
+	doc.db_set("policy_key", key)
 
 
 def ensure_december_charter():
@@ -238,11 +264,15 @@ def _create_revision(values, effective_from, reason):
 @frappe.whitelist(methods=["POST"])
 def get_hr_policy_workspace():
 	require_policy_manager()
+	history = frappe.get_all("HR Policy Revision",
+		fields=["name", "effective_from", "published_by", "published_on", "reason", "settings"],
+		order_by="effective_from desc, creation desc", limit=100)
+	for row in history:
+		# Older revisions lack rules added later; those applied with their defaults.
+		row.settings = frappe.as_json({**DEFAULTS, **frappe.parse_json(row.settings)})
 	return {"policy": {key: policy_on()[key] for key in DEFAULTS}, "revision": policy_on().get("_revision"),
 		"publication_revision": frappe.db.get_value("HR Policy Revision", {}, "name", order_by="creation desc"),
-		"labels": LABELS, "today": nowdate(), "history": frappe.get_all("HR Policy Revision",
-			fields=["name", "effective_from", "published_by", "published_on", "reason", "settings"],
-			order_by="effective_from desc, creation desc", limit=100)}
+		"labels": LABELS, "today": nowdate(), "history": history}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -265,9 +295,11 @@ def publish_hr_policy(values, effective_from, reason, expected_revision=None, ex
 			frappe.throw(_("Unsupported fields for this HR policy section."))
 		changes = {**{key: scheduled[key] for key in DEFAULTS}, **changes}
 	elif isinstance(changes, dict):
-		# Older clients can publish a full policy without company deduction switches.
-		changes = {**{key: scheduled[key] for key in PAYROLL_DEDUCTION_SWITCHES}, **changes}
+		# Older clients can publish a full policy without fields added later.
+		changes = {**{key: scheduled[key] for key in PAYROLL_DEDUCTION_SWITCHES | {"earned_leave_days", "casual_leave_days"}}, **changes}
 	values = clean_policy(changes)
+	if fixed_credits(values) != fixed_credits(scheduled) and effective_from != leave_year(effective_from, values)[0]:
+		frappe.throw(_("The way leave is credited can only change on the first day of a leave year."))
 	if any(values[key] != scheduled[key] for key in ("weekly_off_day", "swap_off_day", "leave_year_start_month")):
 		if frappe.db.exists("Leave Application", {"status": ["in", ["Open", "Approved"]], "docstatus": ["<", 2], "to_date": [">=", effective_from]}):
 			frappe.throw(_("Resolve open or approved future leave before changing the working week or leave year. This protects already agreed leave counts."))

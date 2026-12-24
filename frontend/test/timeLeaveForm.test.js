@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { timeLeaveHasCategory, timeLeaveCategory } from "../src/lib/timeLeaveForm.js";
 
 test("ordinary leave keeps its medical category", () => {
-  for (const type of ["Privilege Leave", "Compensatory Leave", "Leave Without Pay"]) {
+  for (const type of ["Privilege Leave", "Casual Leave", "Compensatory Leave", "Leave Without Pay"]) {
     assert.equal(timeLeaveHasCategory(type), true);
     assert.equal(timeLeaveCategory(type, "Medical"), "Medical");
   }

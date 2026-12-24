@@ -214,9 +214,12 @@ def _slip_details(slip):
 	details.update({key: slip.get(key) for key in (
 		"posting_date", "payment_days", "gross_pay", "total_deduction", "total_loan_repayment",
 	)})
+	review = attendance_review(slip) if can_recalculate and reviews_attendance(slip, policy_on(slip.end_date)) else None
 	details.update(
 		calculation=_calculation_details(slip),
-		attendance_review=attendance_review(slip) if can_recalculate and reviews_attendance(slip, policy_on(slip.end_date)) else None,
+		attendance_review=review,
+		# Attendance or a day's pay changed after this draft was worked out.
+		needs_recalculation=bool(review and abs(sum(row["unpaid_days"] for row in review) - flt(slip.absent_days)) > 0.005),
 		can_recalculate=can_recalculate,
 		needs_calendar_recalculation=bool(can_recalculate and flt(slip.total_working_days) != _calendar_month_days(slip)),
 		modified=cstr(slip.modified),
@@ -265,7 +268,7 @@ def _recalculate(employee, name, expected_modified, decisions):
 		require_unprocessed_salary(employee, slip.start_date, slip.end_date)
 		if decisions is not None:
 			if not reviews_attendance(slip, policy_on(slip.end_date)):
-				frappe.throw(_("Attendance review is disabled for this payroll period."))
+				frappe.throw(_("Attendance does not decide pay for this payroll period."))
 			save_decisions(slip, decisions)
 		slip.save()
 	return _slip_details(slip)

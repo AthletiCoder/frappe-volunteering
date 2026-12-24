@@ -16,7 +16,7 @@ class SevamritaLeaveAdjustment(LeaveAdjustment):
 		self.validate_non_zero_adjustment()
 		# Policy-bound credits are already checked by the service; explicit HR
 		# adjustments may grant or remove days beyond normal annual accrual.
-		if posting.source not in {"HR adjustment", "Year adoption", "Carry forward", "Carry correction"}:
+		if posting.source not in {"HR adjustment", "Year adoption", "Carry forward", "Carry correction", "Opening balance", "Policy start"}:
 			self.validate_leave_balance()
 
 	def before_cancel(self):

@@ -29,7 +29,9 @@ def validate_leave_application(doc, method=None):
 	today = getdate(nowdate())
 	from_date = getdate(doc.from_date)
 	category = get_leave_category(doc)
-	leave_days = get_application_leave_days(doc)
+	# A request split into paid and unpaid parts keeps the notice period of the whole absence.
+	whole = doc.flags.get("whole_absence") or {}
+	leave_days = whole.get("days") or get_application_leave_days(doc)
 	policy = policy_on(from_date, revision=doc.get("sf_policy_revision"))
 	exception = override_reason(doc)
 
@@ -132,7 +134,7 @@ def _validate_no_self_leave_approval(doc):
 def ensure_leave_type(doc, settings):
 	expected_leave_type = settings.get("default_leave_type") or "Privilege Leave"
 	lwp = settings.get("leave_without_pay_type") or "Leave Without Pay"
-	if doc.leave_type and doc.leave_type not in (expected_leave_type, lwp, "Compensatory Leave", "Maternity Leave", "Paternity Leave", "Optional Holiday"):
+	if doc.leave_type and doc.leave_type not in (expected_leave_type, lwp, "Casual Leave", "Compensatory Leave", "Maternity Leave", "Paternity Leave", "Optional Holiday"):
 		frappe.throw(
 			_("Paid leave must use leave type {0}. Use {1} for unpaid leave.").format(
 				expected_leave_type, lwp
@@ -181,7 +183,8 @@ def validate_emergency_leave(doc, from_date, today, leave_days, settings):
 	policy = policy_on(from_date, revision=doc.get("sf_policy_revision"))
 	max_days = policy["emergency_max_days"]
 	to_date = getdate(doc.to_date or doc.from_date)
-	calendar_days = date_diff(to_date, from_date) + 1
+	whole = doc.flags.get("whole_absence") or {"start": from_date, "end": to_date}
+	calendar_days = date_diff(whole["end"], whole["start"]) + 1
 	if calendar_days > max_days:
 		frappe.throw(
 			_(

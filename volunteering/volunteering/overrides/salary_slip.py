@@ -23,7 +23,30 @@ def _unpaid_leave(method, **values):
     return method(**values)
 
 
+def _pay_figures(slip):
+    figures = {key: flt(slip.get(key), 2) for key in ("payment_days", "gross_pay", "total_deduction", "total_loan_repayment", "net_pay")}
+    for table in ("earnings", "deductions", "employer_contributions"):
+        for row in slip.get(table) or []:
+            if flt(row.amount, 2):
+                key = (table, row.salary_component)
+                figures[key] = flt(figures.get(key, 0) + flt(row.amount), 2)
+    return figures
+
+
 class SevamritaSalarySlip(SalarySlip):
+    def before_submit(self):
+        """Submitting works the salary out again. Stop if that is not the pay the approver was shown."""
+        shown = self.get_doc_before_save()
+        # Slips in a payroll run are approved together, not one by one.
+        if self.payroll_entry or not shown or _pay_figures(shown) == _pay_figures(self):
+            return
+        if flt(shown.net_pay, 2) != flt(self.net_pay, 2):
+            change = _("Take-home pay was {0} and is now {1}.").format(
+                *(frappe.format_value(value, {"fieldtype": "Currency"}, currency=self.currency) for value in (shown.net_pay, self.net_pay)))
+        else:
+            change = _("The payable days, earnings or deductions are different.")
+        frappe.throw(_("The pay on this draft is out of date, so it was not submitted. {0} Recalculate the draft, check it and submit it again.").format(change))
+
     def on_cancel(self):
         from volunteering.volunteering.salary_accounting import cancel_posting
 
@@ -116,13 +139,18 @@ class SevamritaSalarySlip(SalarySlip):
         self.leave_without_pay = 0
         if not for_preview:
             holidays = calendar_days(self.employee, start.year)
-            workdays = [day for day in (add_days(start, offset) for offset in range(paid_days)) if day not in holidays]
+            review = attendance_review(self) if reviews_attendance(self, policy) else []
+            # HR's own decision covers the whole day, including any leave without pay on it.
+            decided = {row["date"] for row in review if row["decided"]}
+            workdays = [
+                day for day in (add_days(start, offset) for offset in range(paid_days))
+                if day not in holidays and day not in decided
+            ]
             self.leave_without_pay = _unpaid_leave(
                 self.calculate_lwp_or_ppl_based_on_leave_application, holidays=holidays,
                 working_days_list=workdays, daily_wages_fraction_for_half_day=0.5,
             )
-            if reviews_attendance(self, policy):
-                self.absent_days = sum(row["unpaid_days"] for row in attendance_review(self))
+            self.absent_days = sum(row["unpaid_days"] for row in review)
         self.payment_days = max(0, paid_days - flt(self.leave_without_pay) - flt(self.absent_days))
 
     def apply_regional_deductions(self):

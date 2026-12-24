@@ -4,7 +4,7 @@ from datetime import date
 
 import frappe
 from frappe import _
-from frappe.utils import cstr, getdate, nowdate
+from frappe.utils import cstr, get_last_day, getdate, nowdate
 
 from volunteering.volunteering.attendance_service import (
 	ensure_attendance,
@@ -13,9 +13,11 @@ from volunteering.volunteering.attendance_service import (
 	get_submitted_work_log_hours,
 )
 from volunteering.volunteering.expense_claim_requests import _retry_snapshot_conflict
-from volunteering.volunteering.hr_leave_balances import lock_employee, require_unprocessed_salary
+from volunteering.volunteering.hr_leave_balances import leave_type_label, lock_employee, require_unprocessed_salary
 from volunteering.volunteering.hr_policy import require_policy_manager, reason_text
+from volunteering.volunteering.payroll_attendance import follow_attendance, pay_by_day, save_decisions
 from volunteering.volunteering.people_management import SEVAMRITA_COMPANY
+from volunteering.volunteering.salary_slips_portal import can_manage_slips
 from volunteering.volunteering.work_log_portal import get_work_log_calendar
 
 ATTENDANCE_STATES = ("Present", "Half Day", "Absent", "Work From Home")
@@ -86,17 +88,21 @@ def get_attendance_calendar(employee: str, month: str = ""):
 		"employee": employee, "docstatus": 1, "status": "Approved",
 		"from_date": ["<=", last], "to_date": [">=", first],
 	}, fields=["from_date", "to_date", "leave_type"])
+	pay = pay_by_day(employee, first, last)
+	manages_pay = can_manage_slips("write") and not _is_own_record(person)
 	for row in calendar["days"]:
 		day = getdate(row["date"])
+		row["pay"] = pay.get(day)
 		row["attendance"] = attendance.get(day)
 		row["in_employment"] = _employed(person, day)
 		row["payroll_submitted"] = any(slip.start_date <= day <= slip.end_date for slip in payroll)
-		row["approved_leave"] = next((leave.leave_type for leave in approved_leaves if leave.from_date <= day <= leave.to_date), "")
+		row["approved_leave"] = next((leave_type_label(leave.leave_type, day) for leave in approved_leaves if leave.from_date <= day <= leave.to_date), "")
 		row["can_add_log"] = bool(row["can_open"] and not row["name"] and not row["logging_off"] and not row["payroll_submitted"])
 		row["can_correct"] = bool(
 			day <= today and row["in_employment"] and not _is_own_record(person)
 			and not row["payroll_submitted"] and not row["approved_leave"]
 		)
+		row["can_change_pay"] = bool(row["pay"] and manages_pay and not row["payroll_submitted"])
 	return {
 		"today": calendar["today"], "month": calendar["month"],
 		"days": calendar["days"], "is_own_record": _is_own_record(person),
@@ -139,9 +145,39 @@ def _correct(employee, day, status, reason, expected_version):
 		frappe.throw(_("The attendance record could not be updated."))
 	attendance = frappe.get_doc("Attendance", name)
 	attendance.db_set("custom_regularized", 1)
+	follow_attendance(employee, day)
 	attendance.add_comment("Info", _("HR attendance correction from {0} to {1}. {2}").format(
 		frappe.utils.escape_html(existing.status if existing else _("No attendance recorded")),
 		frappe.utils.escape_html(status),
 		frappe.utils.escape_html(reason),
 	))
 	return _attendance_summary(attendance)
+
+
+@frappe.whitelist(methods=["POST"])
+def set_day_pay(employee: str, work_date: str, decision: str, reason: str, unpaid_days: float | str | None = None):
+	"""Pay a day, or not, whatever its attendance says. The attendance itself is left as it is."""
+	require_policy_manager()
+	if not can_manage_slips("write"):
+		frappe.throw(_("Only authorised HR payroll managers can change how a day is paid."), frappe.PermissionError)
+	try:
+		day = date.fromisoformat(work_date)
+	except (TypeError, ValueError):
+		frappe.throw(_("Choose a valid date."))
+	return _retry_snapshot_conflict(lambda: _set_day_pay(employee, day, decision, unpaid_days, reason))
+
+
+def _set_day_pay(employee, day, decision, unpaid_days, reason):
+	lock_employee(employee)
+	person = _employee(employee)
+	if _is_own_record(person):
+		frappe.throw(_("Another HR Manager must change how your day is paid."), frappe.PermissionError)
+	require_unprocessed_salary(employee, day, day)
+	# A salary slip follows the rules in force at the end of its month, so a single day must too.
+	month_end = get_last_day(day)
+	if day not in pay_by_day(employee, day, month_end):
+		frappe.throw(_("Attendance does not decide this employee’s pay on this date."))
+	save_decisions(frappe._dict(employee=employee, actual_start_date=day, actual_end_date=day), [
+		{"date": str(day), "decision": decision, "unpaid_days": unpaid_days, "reason": reason},
+	])
+	return pay_by_day(employee, day, month_end)[day]

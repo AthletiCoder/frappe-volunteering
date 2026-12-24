@@ -8,7 +8,7 @@ import frappe
 from frappe import _
 from frappe.utils import cstr, flt, getdate, nowdate, now_datetime
 from volunteering.volunteering import payroll_rows
-from volunteering.volunteering.hr_policy import is_policy_manager, require_policy_manager, reason_text, policy_on
+from volunteering.volunteering.hr_policy import fixed_credits, is_policy_manager, require_policy_manager, reason_text, policy_on
 from volunteering.volunteering.supporting_documents import parse_proof_documents
 
 PAYROLL_REVISION_DOCTYPE = 'HR Payroll Profile Revision'
@@ -88,6 +88,14 @@ def submitted_salary_slips(employee):
   order_by='end_date desc', limit=24)
 
 
+def _coming_leave_policy():
+ from volunteering.volunteering.hr_leave_opening import policy_start
+ start=policy_start()
+ if not start or getdate(nowdate())>=start:return None
+ policy=policy_on(start)
+ return {'from':str(start),**{key:policy[key] for key in ['earned_leave_days','casual_leave_days','carry_forward_days','optional_holidays']}}
+
+
 @frappe.whitelist(methods=['POST'])
 def get_people_centre(year=None):
  from volunteering.volunteering.time_leave_portal import access
@@ -112,6 +120,7 @@ def get_people_centre(year=None):
   'current_policy':{k:current[k] for k in ['work_log_days','half_day_hours','full_day_hours','comp_valid_months','medical_certificate_days','maternity_weeks','paternity_days','paternity_window_months','charter_enabled']},
   'revised_policy':{k:upcoming[k] for k in ['work_log_days','half_day_hours','full_day_hours','comp_valid_months']},
   'guide_policy':{k:v for k,v in (current if current['charter_enabled'] else upcoming).items() if not k.startswith('_')},
+  'coming_leave_policy':_coming_leave_policy(),
   'reporting_manager':frappe.db.get_value('Employee',manager,'employee_name') if manager else '',
   'payroll_profile':profile,'salary_slips':submitted_salary_slips(own)}
 
@@ -120,31 +129,49 @@ def get_people_centre(year=None):
 def save_holiday(details, reason, expected_modified=None):
  require_policy_manager();reason=reason_text(reason);raw=frappe.parse_json(details)
  if not isinstance(raw,dict):frappe.throw(_('Enter holiday details.'))
+ frappe.db.get_value('Company','Sevamrita Foundation','name',for_update=True)
+ doc=store_holiday(raw,reason,expected_modified)
+ refresh_calendars()
+ return get_people_centre(doc.holiday_date.year)
+
+
+def refresh_calendars():
+ from volunteering.volunteering.employee_calendars import clear_calendar_cache
+ clear_calendar_cache()
+ frappe.enqueue('volunteering.volunteering.employee_calendars.sync_all_calendars',enqueue_after_commit=True)
+
+
+def store_holiday(raw, reason, expected_modified=None):
+ """Save one holiday. The caller checks access and holds the company lock."""
  if not raw.get('holiday_date') or not cstr(raw.get('holiday_name')).strip():frappe.throw(_('Holiday name and date are required.'))
- day=getdate(raw['holiday_date']);kind=raw.get('kind')
+ day=getdate(raw['holiday_date']);kind=raw.get('kind');policy=policy_on(day)
  if kind not in {'Fixed','Optional'}:frappe.throw(_('Choose a fixed or optional holiday.'))
- if day<getdate(nowdate()):frappe.throw(_('Use today or a future holiday date; historical calendars retain their records.'))
+ enabled=int(bool(raw.get('enabled',True)))
+ if enabled and kind=='Optional' and not policy['optional_holidays']:frappe.throw(_('Optional holidays are not part of the leave policy on this date.'))
  company='Sevamrita Foundation'
- frappe.db.get_value('Company',company,'name',for_update=True)
  if raw.get('name'):
   doc=frappe.get_doc('HR Holiday',raw['name'],for_update=True)
   if str(doc.modified)!=cstr(expected_modified):frappe.throw(_('This holiday changed. Reload the calendar.'))
- else:doc=frappe.new_doc('HR Holiday')
- for affected in {day, getdate(doc.holiday_date) if doc.holiday_date else day}:
-  if frappe.db.exists('Leave Application',{'company':company,'status':['in',['Open','Approved']],'docstatus':['<',2],'from_date':['<=',affected],'to_date':['>=',affected]}):frappe.throw(_('Resolve leave requests on this date before changing the calendar.'))
+ else:
+  # A holiday that was removed can be added again on the same date.
+  removed=frappe.db.get_value('HR Holiday',{'unique_key':f'{company}:{day}','enabled':0},'name')
+  doc=frappe.get_doc('HR Holiday',removed,for_update=True) if removed else frappe.new_doc('HR Holiday')
+ taken=frappe.db.get_value('HR Holiday',{'unique_key':f'{company}:{day}','name':['!=',doc.name or '']},['holiday_name','enabled'],as_dict=True)
+ if taken:frappe.throw(_('{0} already has a holiday: {1}.').format(frappe.format(day),taken.holiday_name) if taken.enabled else _('A removed holiday used {0}. Add this holiday as a new entry instead of moving it.').format(frappe.format(day)))
+ affected_days={day, getdate(doc.holiday_date) if doc.holiday_date else day}
+ if min(affected_days)<getdate(nowdate()):frappe.throw(_('Use today or a future holiday date; historical calendars retain their records.'))
+ for affected in affected_days:
+  leave=frappe.db.get_value('Leave Application',{'company':company,'status':['in',['Open','Approved']],'docstatus':['<',2],'from_date':['<=',affected],'to_date':['>=',affected]},'employee_name')
+  if leave:frappe.throw(_('Resolve leave requests on this date before changing the calendar. {0} has leave on {1}.').format(leave,frappe.format(affected)))
   if frappe.db.exists('Salary Slip',{'company':company,'docstatus':1,'start_date':['<=',affected],'end_date':['>=',affected]}):frappe.throw(_('Payroll is already submitted for this date. Keep the historical holiday calendar unchanged.'))
- enabled=int(bool(raw.get('enabled',True)))
- if enabled and kind=='Fixed':
+ if enabled and kind=='Fixed' and not fixed_credits(policy):
   count=frappe.db.count('HR Holiday',{'company':company,'kind':'Fixed','enabled':1,'holiday_date':['between',[day.replace(month=1,day=1),day.replace(month=12,day=31)]],'name':['!=',doc.name or '']})
   if count>=12:frappe.throw(_('This year already has twelve fixed holidays. Disable or correct an existing entry.'))
  doc.update({'company':company,'holiday_date':day,'holiday_name':cstr(raw['holiday_name']).strip()[:140],'kind':kind,'enabled':enabled,'change_reason':reason,
   'unique_key':f'{company}:{day}'})
  doc.flags.hr_resource_service=True;doc.save(ignore_permissions=True)
  doc.add_comment('Info',frappe.utils.escape_html(reason))
- from volunteering.volunteering.employee_calendars import clear_calendar_cache
- clear_calendar_cache()
- frappe.enqueue('volunteering.volunteering.employee_calendars.sync_all_calendars',enqueue_after_commit=True)
- return get_people_centre(day.year)
+ return doc
 
 
 @frappe.whitelist(methods=['POST'])

@@ -419,6 +419,12 @@ select:not([multiple]):not([size]) {
 		background-color: var(--navy-50);
 		border-color: var(--navy-200);
 	}
+	/* Frappe's page styles would turn the focused button of a dialog grey, as if it were disabled. */
+	dialog button.btn-secondary:focus {
+		color: var(--ink);
+		background-color: var(--navy-50);
+		border-color: var(--navy-200);
+	}
 	.btn-primary:active:not(:disabled),
 	.btn-secondary:active:not(:disabled) {
 		transform: scale(0.98);

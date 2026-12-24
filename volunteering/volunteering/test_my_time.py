@@ -5,6 +5,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import getdate, nowdate
 
+from volunteering.volunteering.hr_leave_balances import leave_type_label
 from volunteering.volunteering import my_time
 from volunteering.volunteering.accounting_test_utils import get_or_create_department, get_or_create_employee, get_or_create_user
 from volunteering.volunteering.people_management import SEVAMRITA_COMPANY
@@ -68,7 +69,7 @@ class IntegrationTestMyTime(IntegrationTestCase):
 		leave, off = self.today + timedelta(days=40), self.today + timedelta(days=41)
 		self.insert("Leave Application", leave_type="Privilege Leave", status="Approved", docstatus=1, from_date=leave, to_date=leave)
 		row = self.day(leave)
-		self.assertEqual((row["status"], row["leave"], row["holiday"], row["can_log"]), ("Future", "Privilege Leave", "", False))
+		self.assertEqual((row["status"], row["leave"], row["holiday"], row["can_log"]), ("Future", leave_type_label("Privilege Leave", leave), "", False))
 		self.assertEqual(self.day(off, holidays={off})["holiday"], "Off")
 
 	def test_logging_off_days_stay_open_so_the_screen_can_explain(self):

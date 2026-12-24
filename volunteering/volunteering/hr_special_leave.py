@@ -42,6 +42,7 @@ def prepare_special(employee, type, start, end, raw):
         if not frappe.db.exists('HR Holiday',{'company':company,'holiday_date':start,'kind':'Optional','enabled':1}):frappe.throw(_('Choose a published optional holiday.'))
         if holiday_on(employee,start):frappe.throw(_('This date is already a weekly off or fixed holiday.'))
         quota=policy['optional_holidays']
+        if not quota:frappe.throw(_('Optional holidays are not part of the leave policy on this date.'))
         if optional_units(employee,start,raw.get("name"))>=quota:frappe.throw(_('The optional-holiday allowance for this year is already used or reserved.'))
         period_start,period_end=start.replace(month=1,day=1),start.replace(month=12,day=31)
         amount=quota
@@ -69,6 +70,22 @@ def prepare_special(employee, type, start, end, raw):
     elif getdate(allocation.to_date)<end:frappe.throw(_('An existing entitlement covers a different childbirth period. HR must resolve it first.'))
 
 
+def medical_absence_days(doc):
+    """Consecutive days away, counting medical requests on either side, such as the unpaid part of a split request."""
+    from volunteering.volunteering.employee_calendars import holiday_on
+    start,end=getdate(doc.from_date),getdate(doc.to_date)
+    others=frappe.get_all('Leave Application',filters={'employee':doc.employee,'name':['!=',doc.name or ''],'leave_category':'Medical','status':['in',['Open','Approved']],'docstatus':['<',2],
+        'from_date':['<=',add_days(end,60)],'to_date':['>=',add_days(start,-60)]},fields=['from_date','to_date'],order_by='from_date')
+    def follows(first,second):
+        between=(getdate(second)-getdate(first)).days
+        return 0<between<=10 and all(holiday_on(doc.employee,add_days(first,offset)) for offset in range(1,between))
+    for row in others:
+        if follows(end,row.from_date):end=getdate(row.to_date)
+    for row in reversed(others):
+        if follows(row.to_date,start):start=getdate(row.from_date)
+    return (end-start).days+1
+
+
 def validate_details(doc, exception=''):
     policy=policy_on(doc.from_date,revision=doc.get('sf_policy_revision'))
     if doc.get('leave_category')=='Medical':
@@ -79,7 +96,7 @@ def validate_details(doc, exception=''):
         if informed>getdate(nowdate()):frappe.throw(_('The notification date cannot be in the future.'))
         if informed>getdate(add_days(doc.from_date,policy['medical_notice_days'])) and not exception:
             frappe.throw(_('Sudden illness must be reported to the manager the same day. HR can record an exception.'))
-        if doc.status=='Approved' and (getdate(doc.to_date)-getdate(doc.from_date)).days+1>policy['medical_certificate_days']:
+        if doc.status=='Approved' and medical_absence_days(doc)>policy['medical_certificate_days']:
             if not doc.get('sf_medical_certificate') and not exception:frappe.throw(_('Attach a medical certificate before approval for more than two consecutive days.'))
     previous = doc.get_doc_before_save()
     verification_changed = any(
@@ -126,8 +143,13 @@ def upload_certificate(filename, content):
     return {'file_url':file.file_url,'filename':file.file_name}
 
 
-def bind_certificate(doc, url):
+def bind_certificate(doc, url, copy=False):
     if not url:return
+    if copy:
+        # The second part of a split request needs its own private copy of the same certificate.
+        source=frappe.db.get_value('File',{'file_url':url,'is_private':1,'owner':frappe.session.user,'attached_to_doctype':'Leave Application'},'file_name')
+        if not source:frappe.throw(_('Choose a private certificate uploaded by your account for this request.'),frappe.PermissionError)
+        frappe.get_doc({'doctype':'File','file_name':source,'file_url':url,'is_private':1}).insert(ignore_permissions=True)
     files=frappe.get_all('File',filters={'file_url':url,'is_private':1,'owner':frappe.session.user},fields=['name','owner','attached_to_doctype','attached_to_name'])
     file=next((row for row in files if not row.attached_to_name or row.attached_to_name==doc.name),None)
     if not file:

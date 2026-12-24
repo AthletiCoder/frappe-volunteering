@@ -5,12 +5,23 @@
       <p id="leave-off-text" class="mt-2 text-sm text-muted">{{ workspace.leave_off_message }}</p>
       <form method="dialog" class="mt-4 flex justify-end"><button class="btn-primary" autofocus>OK</button></form>
     </dialog>
+    <dialog ref="splitDialog" class="leave-off-dialog" aria-labelledby="split-title" aria-describedby="split-text">
+      <template v-if="split">
+        <h2 id="split-title" class="text-base font-semibold text-ink">{{ noneCovered ? 'No paid leave for these days' : 'Not enough paid leave' }}</h2>
+        <p id="split-text" class="mt-2 text-sm text-muted">{{ noneCovered ? `The ${split.labels[form.type]} balance does not cover these days. The request would be unpaid.` : `The ${split.labels[form.type]} balance covers part of this request. The rest would be unpaid.` }}</p>
+        <ul class="mt-3 divide-y divide-line border-y border-line text-sm">
+          <li v-for="part in split.split" :key="part.from_date" class="flex justify-between gap-3 py-2"><span class="text-ink">{{ splitDates(part) }}</span><strong class="shrink-0 text-ink">{{ part.days }} {{ part.days === 1 ? 'day' : 'days' }} {{ part.type === form.type ? 'paid' : 'unpaid' }}</strong></li>
+        </ul>
+        <p v-if="split.other_covers" class="mt-3 text-sm text-muted">The {{ split.labels[split.other_covers] }} balance covers all of these days. Go back and choose it to stay fully paid.</p>
+      </template>
+      <div class="mt-4 flex flex-wrap justify-end gap-3"><button type="button" class="btn-secondary" autofocus @click="splitDialog.close()">Go back</button><button type="button" class="btn-primary" :disabled="busy" @click="sendSplit">{{ noneCovered ? 'Send as unpaid' : 'Send both parts' }}</button></div>
+    </dialog>
     <section v-if="open" ref="card" class="form-card request-card space-y-4" aria-labelledby="request-form-title">
       <div class="flex items-center justify-between gap-3"><h2 id="request-form-title" class="form-title">{{ onBehalf ? 'Request for an employee' : 'New request' }}</h2><button type="button" class="request-close" aria-label="Close form" :disabled="busy" @click="emit('close')">×</button></div>
           <form @submit.prevent="submit" class="request-form space-y-4">
             <div class="form-grid">
               <label v-if="onBehalf" class="field-label">Employee<select v-model="form.employee" required aria-label="Employee" class="field-input"><option value="">Choose employee</option><option v-for="person in others" :key="person.name" :value="person.name">{{ person.employee_name }}</option></select></label>
-              <label class="field-label">Request type<select aria-label="Request type" v-model="form.type" class="field-input" @change="typeChanged"><option v-for="type in requestTypes" :key="type">{{ type }}</option></select></label>
+              <label class="field-label">Request type<select aria-label="Request type" v-model="form.type" class="field-input" @change="typeChanged"><option v-for="type in requestTypes" :key="type" :value="type">{{ workspace.type_labels?.[type] || type }}</option></select></label>
               <label v-if="timeLeaveHasCategory(form.type)" class="field-label">Leave category<select aria-label="Leave category" v-model="form.category" class="field-input"><option>Normal</option><option>Emergency</option><option v-if="workspace.special_effective_from">Medical</option></select></label>
               <div class="request-date-row">
                 <label class="field-label">{{ form.type === 'Weekly Off Swap' ? 'Usual off to work on' : form.type === 'Compensatory Credit' ? 'Day worked' : 'From date' }}<input v-model="form.from_date" type="date" required class="field-input" /></label>
@@ -26,7 +37,7 @@
               <label class="field-label sm:col-span-2">Reason<textarea v-model.trim="form.reason" minlength="10" maxlength="2000" rows="3" required class="field-input" placeholder="Explain the request so your manager can decide."></textarea></label>
             </div>
             <p v-if="['Maternity Leave','Paternity Leave','Optional Holiday'].includes(form.type) || form.category === 'Medical'" class="text-sm text-muted">Revised entitlement rules apply to dates from {{workspace.special_effective_from}}.</p>
-            <p v-if="form.type === 'Compensatory Credit'" class="text-sm text-muted">The server checks your submitted work log. At least {{ workspace.policy?.comp_hours }} hours earns one day; shorter work goes to HR. Credit expires after {{ workspace.policy?.comp_valid_months }} month(s).</p>
+            <p v-if="form.type === 'Compensatory Credit'" class="text-sm text-muted">The server checks your submitted work log. {{ workspace.policy?.comp_hours ? `At least ${workspace.policy.comp_hours} hours earns one day; shorter work goes to HR.` : 'Any submitted hours earn one day.' }} Credit expires after {{ workspace.policy?.comp_valid_months }} month(s).</p>
             <label v-if="onBehalf" class="field-label">HR exception reason<textarea v-model.trim="form.hr_exception_reason" rows="2" minlength="10" maxlength="2000" required class="field-input" placeholder="Why you are submitting this for the employee."></textarea></label>
             <details v-else-if="workspace.can_override" class="rounded-xl border border-line p-4"><summary class="font-medium text-ink cursor-pointer">HR exception</summary><label class="field-label mt-3">Exception reason<textarea v-model.trim="form.hr_exception_reason" rows="2" minlength="10" maxlength="2000" class="field-input" placeholder="Required for late requests."></textarea></label></details>
             <div class="flex items-center justify-end gap-3"><button type="button" class="btn-secondary" :disabled="busy" @click="emit('close')">Cancel</button><button class="btn-primary" :disabled="busy">{{ busy ? 'Saving request…' : 'Submit request' }}</button></div>
@@ -39,7 +50,7 @@
 import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 import { call } from '../lib/frappe';
 import { timeLeaveCategory, timeLeaveHasCategory } from '../lib/timeLeaveForm.js';
-import { uploadCertificate } from '../lib/timeRequests.js';
+import { timeDate, uploadCertificate } from '../lib/timeRequests.js';
 
 // One request for leave, work from home, a day-off swap or an attendance fix.
 // People ask for themselves in My time; HR Managers ask for someone else in Team time.
@@ -47,9 +58,12 @@ const props = defineProps({ workspace: { type: Object, required: true }, type: {
 const busy = defineModel('busy', { type: Boolean, default: false });
 const emit = defineEmits(['close', 'saved', 'error']);
 const attendanceStatuses = ['Present', 'Half Day', 'Absent', 'Holiday', 'Work From Home'];
-const LEAVE = ['Privilege Leave', 'Compensatory Leave', 'Leave Without Pay', 'Maternity Leave', 'Paternity Leave', 'Optional Holiday'];
+const LEAVE = ['Privilege Leave', 'Casual Leave', 'Compensatory Leave', 'Leave Without Pay', 'Maternity Leave', 'Paternity Leave', 'Optional Holiday'];
 const SINGLE_DAY = ['Compensatory Credit', 'Attendance Correction'];
 const form = reactive({}), open = ref(false), card = ref(null), leaveOffDialog = ref(null);
+const splitDialog = ref(null), split = ref(null);
+const noneCovered = computed(() => !split.value?.split.some((part) => part.type === form.type));
+const splitDates = (part) => part.from_date === part.to_date ? timeDate(part.from_date) : `${timeDate(part.from_date)} – ${timeDate(part.to_date)}`;
 const requestTypes = computed(() => props.workspace.request_types || []);
 const others = computed(() => (props.workspace.people || []).filter((person) => person.name !== props.workspace.employee?.name));
 const isLeave = computed(() => LEAVE.includes(form.type));
@@ -88,11 +102,18 @@ async function operation(fn) {
   catch (err) { emit('error', err.message); }
   finally { busy.value = false; }
 }
-async function submit() {
+const sendSplit = () => { splitDialog.value.close(); return submit(split.value.split); };
+async function submit(parts) {
   let saved;
   await operation(async () => {
     const details = { ...form };
     if (SINGLE_DAY.includes(details.type)) details.to_date = details.from_date;
+    if (Array.isArray(parts)) details.split = parts;
+    else if (['Privilege Leave', 'Casual Leave'].includes(details.type)) {
+      // Days the balance does not cover can only be unpaid, and only if the person agrees.
+      split.value = await call('volunteering.volunteering.time_leave_portal.check_leave_balance', { details });
+      if (split.value.split) { splitDialog.value.showModal(); return; }
+    }
     saved = await call('volunteering.volunteering.time_leave_portal.submit_time_request', { details, request_key: requestKey });
   });
   if (saved) emit('saved', saved);

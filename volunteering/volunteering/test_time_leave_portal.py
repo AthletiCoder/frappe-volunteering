@@ -528,19 +528,19 @@ class IntegrationTestTimeLeave(IntegrationTestCase):
             current = policy.get_hr_policy_workspace()
             effective = str(self.today + timedelta(days=50))
             revised = policy.publish_hr_policy(
-                {"monthly_leave": 3.75}, effective, "Approved future change to monthly leave",
+                {"short_leave_days": 5}, effective, "Approved future change to short leave",
                 current["revision"], current["publication_revision"], section="time_leave",
             )
             with self.assertRaises(frappe.ValidationError):
                 policy.publish_hr_policy(
-                    {"monthly_leave": 4}, effective, "Invalid change from the payroll editor",
+                    {"short_leave_days": 4}, effective, "Invalid change from the payroll editor",
                     revised["revision"], revised["publication_revision"], section="payroll",
                 )
             revised = policy.publish_hr_policy(
                 {"pf_employee_rate": 11.5, "pf_enabled": 0, "pt_enabled": 0}, effective, "Approved future update to the payroll deduction rules",
                 revised["revision"], revised["publication_revision"], section="payroll",
             )
-            self.assertEqual(policy.policy_on(effective)["monthly_leave"], 3.75)
+            self.assertEqual(policy.policy_on(effective)["short_leave_days"], 5)
             revised = policy.publish_hr_policy(
                 {"work_log_days": 5}, effective, "Approved work logging window for the same date",
                 revised["revision"], revised["publication_revision"], section="time_leave",

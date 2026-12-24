@@ -15,6 +15,7 @@
 			<KeepAlive>
 				<EmployeeLists v-if="tab === 'lists'" key="lists" @grades-changed="gradesVersion++" />
 				<HrPolicyEditor v-else-if="tab === 'leave'" key="leave" v-model:workspace="policy" section="time_leave" />
+				<OpeningBalances v-else-if="tab === 'opening'" key="opening" />
 				<HrPolicyEditor v-else-if="tab === 'payroll'" key="payroll" v-model:workspace="policy" section="payroll" />
 				<HolidaySettings v-else-if="tab === 'holidays'" key="holidays" />
 				<GuideSettings v-else-if="tab === 'guide'" key="guide" :opens-records="opensEmployeeRecords(homePayload)" />
@@ -34,6 +35,7 @@ import EmployeeLists from "../components/setup/EmployeeLists.vue";
 import GuideSettings from "../components/setup/GuideSettings.vue";
 import HolidaySettings from "../components/setup/HolidaySettings.vue";
 import HrPolicyEditor from "../components/setup/HrPolicyEditor.vue";
+import OpeningBalances from "../components/setup/OpeningBalances.vue";
 import { homePayload, loadHomePayload } from "../lib/home";
 import { opensEmployeeRecords, setupTabs } from "../lib/hrSetup.js";
 

@@ -12,6 +12,24 @@ class SevamritaLeaveApplication(LeaveApplication):
 		with hr_leave_validation_access():
 			return super().validate()
 
+	def validate_balance_leaves(self):
+		from volunteering.volunteering.hr_leave_balances import CASUAL, PAID, ensure_allocation, leave_type_label, paid_days
+		from volunteering.volunteering.hr_policy import fixed_credits, leave_year, policy_on
+		from volunteering.volunteering.time_leave_portal import leave_units
+		if self.leave_type not in (PAID, CASUAL) or not self.from_date or not self.to_date or not fixed_credits(policy_on(leave_year(self.from_date)[0])):
+			return super().validate_balance_leaves()
+		days = leave_units(self.employee, self.from_date, self.to_date, self.half_day, self.half_day_date)
+		self.total_leave_days = sum(units for day, units in days)
+		if not days:
+			frappe.throw(_("The day(s) on which you are applying for leave are holidays. You need not apply for leave."))
+		if self.status not in ("Open", "Approved"): return
+		ensure_allocation(self.employee, self.leave_type, self.from_date)
+		# An open request also counts the employee's other open requests; an approval counts only agreed leave.
+		covered = paid_days(self.employee, self.leave_type, days, exclude=self.name, include_open=self.status == "Open")
+		if len(covered) < len(days):
+			frappe.throw(_("{0} covers {1} of these {2} working days. Ask for the other days as Leave Without Pay.").format(
+				leave_type_label(self.leave_type, self.from_date), len(covered), len(days)))
+
 	def validate_attendance(self):
 		from volunteering.volunteering.hr_policy import override_reason
 		from volunteering.volunteering.hr_leave_balances import require_unprocessed_salary

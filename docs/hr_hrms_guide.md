@@ -54,11 +54,34 @@ leave. Accounts Managers can also maintain payroll profiles and ledger mappings.
 The migration seeds the December revision once. Earlier policy snapshots and
 attendance are retained. The revised rules allow four days for work logging,
 count 3 to under 6 logged hours as half a day, require 6 hours for a full day,
-and extend compensatory credit to two months. Under three hours is unpaid
-unless approved leave or a documented HR correction covers the absence.
+and extend compensatory credit to two months. Under three hours counts as
+absent, but the hours logged are paid in proportion to a six-hour day (2 hours
+is a third of a day). HR can mark any such day fully paid, paid for the hours
+worked, or unpaid. A day HR itself marks Absent is unpaid.
 Automatic attendance and leave rules apply to salaried staff; work logging
-remains available to volunteers. Annual leave uses January–December, accrues
-2.5 days per month and allows up to 15 carried-forward days.
+remains available to volunteers. Annual leave uses January–December. Until
+31 December 2026 it accrues 2.5 days per month.
+
+### Leave from 1 January 2027
+
+- **Earned leave:** 20 days a year, 10 on 1 January and 10 on 1 July. Up to 45
+  days carry into the next year. The system still stores it as "Privilege
+  Leave", the name the installed Android app uses.
+- **Casual leave:** 10 days a year, 2.5 each quarter. It ends with the year.
+- **Joiners:** both are given on the joining date for the months left, counting
+  the joining month in full and rounding part days up. Casual leave is at least
+  2 days.
+- **Not enough balance:** nobody can take more paid leave than they have. The
+  request form offers to split it into paid and unpaid parts, which are sent as
+  separate requests. Credits due by the date of the leave are counted.
+- **Optional holidays** stop.
+
+**Before 1 January**, open **HR setup → Opening balances** and enter the leave
+each person has left. It can be changed until 1 January and is then added once.
+Days above 45 are paid out at the average daily rate HR enters; add that amount
+as a one-time earning in the person's Salary setup. Someone without an entry
+starts with only the new credits; HR can still enter the balance later.
+Another HR Manager or a System Manager enters an HR Manager's own balance.
 
 All revised leave and weekly-off swaps route to the direct reporting manager.
 Medical requests waive advance notice and record when the manager was informed.
@@ -79,10 +102,10 @@ statutory eligibility from an employee name or designation.
 
 **HR management → HR setup** has a tab for each of these. Items 1–3 are for HR and System Managers.
 
-1. **Holidays:** publish the twelve fixed holidays and designated optional dates
-   for each calendar year. Employees can reserve at most two optional days,
-   including requests awaiting approval. The supplied deck does not contain its
-   referenced 2027 date appendix, so festival dates are intentionally unseeded.
+1. **Holidays:** choose a year, add its national holidays and festivals, and save
+   the list together. Last year's festival names can be copied; HR enters their
+   dates. After the year starts, future dates can change with a reason and past
+   dates are locked. Optional holidays apply only until 31 December 2026.
    Existing leave and submitted payroll protect affected dates against edits.
    From the charter effective date, these published fixed dates replace inherited
    non-weekly holidays; they are not added on top of an older holiday list. Weekly
@@ -102,6 +125,11 @@ statutory eligibility from an employee name or designation.
    take-home after selected deductions. Configure PF and PT liability ledgers before submitting salaries.
    HR and System Managers publish dated changes to payroll rules in the **Payroll rules** tab of HR setup.
    **HR management → Payroll** has salary slips and ledger mappings.
+   Attendance decides how each day of a monthly salary is paid: present is paid, absent is unpaid and a half day
+   without leave is half paid. Leave, days off and people whose work logging is off follow their own rules. HR can
+   change how any day is paid, on the draft slip or in Team time, without changing its attendance; Home asks for
+   confirmation when that goes against the attendance. Marking the attendance again makes pay follow it once more.
+   A draft whose pay has changed since it was worked out cannot be submitted until it is recalculated.
    Submitting a salary slip there also records it in the accounts, in one step: earnings are debited to their
    ledgers, deductions are credited to theirs, and the amount to pay is credited to the payroll payable ledger.
    The entry is dated the last day of the salary period and names the employee, so the payroll payable ledger's

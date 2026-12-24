@@ -471,12 +471,13 @@ class IntegrationTestTeamCharter(IntegrationTestCase):
   account=frappe.get_doc({'doctype':'Account','account_name':'Charter payroll deductions '+uuid.uuid4().hex[:8],'parent_account':parent,'company':company,'is_group':0}).insert(ignore_permissions=True).name
   self.assertTrue(resources.configure_payroll_ledgers(account,account,'Verified employee PF and PT payable mappings')['configured'])
   self.assertEqual(frappe.db.get_value('Salary Component Account',{'parent':'SF Employee PF','company':company},'account'),account)
- def test_monthly_home_payroll_counts_only_hr_confirmed_absence(self):
+ def test_monthly_home_payroll_takes_unpaid_days_from_the_review(self):
   start, end = date(self.today.year, 11, 1), date(self.today.year, 11, 30)
   slip = frappe.get_doc({'doctype': 'Salary Slip', 'employee': self.emp, 'company': 'Sevamrita Foundation',
    'payroll_frequency': 'Monthly', 'start_date': start, 'end_date': end, 'joining_date': start})
-  review = [{'pending': False, 'unpaid_days': 1}, {'pending': False, 'unpaid_days': 0.5},
-   {'pending': False, 'unpaid_days': 0}, {'pending': True, 'unpaid_days': 0}]
+  decided = date(self.today.year, 11, 9)
+  review = [{'date': start, 'decided': False, 'unpaid_days': 1}, {'date': decided, 'decided': True, 'unpaid_days': 0.5},
+   {'date': date(self.today.year, 11, 10), 'decided': False, 'unpaid_days': 0}]
   with (
    patch('volunteering.volunteering.overrides.salary_slip.policy_on', return_value={**self.rules, 'calendar_day_payroll': 0}),
    patch('volunteering.volunteering.overrides.salary_slip.calendar_days', return_value={date(self.today.year, 11, 8): {}}),
@@ -485,6 +486,7 @@ class IntegrationTestTeamCharter(IntegrationTestCase):
   ):
    slip.get_working_days_details(lwp=5)
   self.assertNotIn(date(self.today.year, 11, 8), leave_days.call_args.kwargs['working_days_list'])
+  self.assertNotIn(decided, leave_days.call_args.kwargs['working_days_list'], 'A day HR decided is not counted again as unpaid leave.')
   self.assertEqual((slip.total_working_days, slip.absent_days, slip.leave_without_pay, slip.payment_days), (30, 1.5, 1, 27.5))
 
  def test_unpaid_leave_works_with_the_installed_and_both_known_hrms_versions(self):
@@ -533,18 +535,19 @@ class IntegrationTestTeamCharter(IntegrationTestCase):
     'work_logs': 'Disabled', 'personal_leave': 'Applicable'}).insert(ignore_permissions=True)
    ensure_attendance(self.emp, absent_day, 'Absent')
    rows = {row['date']: row for row in payroll_attendance.attendance_review(slip)}
-   self.assertNotIn(off_day, rows)
+   self.assertEqual((rows[off_day]['day_off'], rows[off_day]['day_unpaid'], rows[off_day]['pending']), (True, 0, False))
    self.assertFalse(rows[plain_day]['pending'])
    self.assertTrue(rows[plain_day]['present_by_default'])
    self.assertEqual(rows[plain_day]['unpaid_days'], 0)
-   self.assertTrue(rows[absent_day]['pending'], 'An absence HR recorded still needs a decision.')
+   self.assertEqual((rows[absent_day]['pending'], rows[absent_day]['day_unpaid']), (False, 1), 'An absence HR recorded is unpaid.')
    self.assertFalse(rows[absent_day]['present_by_default'])
 
    payroll_attendance.save_decisions(slip, [{'date': str(plain_day), 'decision': 'Unpaid', 'unpaid_days': 1,
     'reason': 'Verified absence reported by the project lead'}])
    rows = {row['date']: row for row in payroll_attendance.attendance_review(slip)}
    self.assertEqual(rows[plain_day]['unpaid_days'], 1)
-   self.assertEqual([day for day, row in rows.items() if row['pending']], [absent_day])
+   self.assertTrue(rows[plain_day]['changed_by_hr'])
+   self.assertFalse([day for day, row in rows.items() if row['pending']])
 
  def test_weekly_payroll_requires_attendance_when_work_logging_is_off(self):
   from volunteering.volunteering import employee_calendars

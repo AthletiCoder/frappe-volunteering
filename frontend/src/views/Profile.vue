@@ -184,7 +184,7 @@ const salaryGuide = computed(() => {
 	const enrolment = payroll.value?.enrolment;
 	const items = [
 		field("Pay calculation", [rules.calendar_day_payroll ? "Uses the actual calendar days in the month." : "Uses the configured payroll calendar.",
-			rules.attendance_based_payroll ? "Approved attendance and unpaid leave affect pay." : "Unpaid leave affects pay."].join(" ")),
+			rules.attendance_based_payroll ? "Absent days and unpaid leave reduce pay." : "Unpaid leave affects pay."].join(" ")),
 	];
 	if (rules.pf_enabled === 0) {
 		items.push(field("Provident Fund", "Automatic PF deductions and employer contributions are off in the company payroll rules."));

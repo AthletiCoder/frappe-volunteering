@@ -42,7 +42,8 @@
 			<p v-else-if="loadingBalance" class="text-sm text-muted" role="status">Loading balance…</p>
 			<template v-else-if="balance">
 				<div class="space-y-1 rounded-xl bg-soft p-4 text-sm">
-					<p>Current balance: <strong>{{ number(balance.balance) }} days</strong></p>
+					<p v-for="item in balances" :key="item.leave_type">{{ item.label }}: <strong>{{ number(item.balance) }} days</strong><span v-if="item.next_credit" class="text-muted"> · {{ number(item.next_credit.days) }} more on {{ timeDate(item.next_credit.date) }}</span></p>
+					<p v-if="balance.opening_due">The balance from {{ timeDate(balance.opening_due) }} is entered in <RouterLink :to="{ path: '/hr-setup', query: { tab: 'opening' } }" class="font-medium text-accent hover:underline">HR setup, Opening balances</RouterLink>.</p>
 					<p v-if="balance.allocation">Current allocation: {{ timeDate(balance.allocation.from_date) }} – {{ timeDate(balance.allocation.to_date) }}</p>
 					<p v-if="balance.needs_adoption && balance.has_future_leave" class="text-warn">Resolve open or future approved leave before adopting a different year.</p>
 				</div>
@@ -51,6 +52,7 @@
 					<div class="mt-4 space-y-4">
 						<label class="field-label">Reason<textarea v-model.trim="reason" rows="2" minlength="10" maxlength="2000" class="field-input"></textarea></label>
 						<div class="form-grid">
+							<label v-if="balances.length > 1" class="field-label">Leave<select v-model="leaveType" class="field-input"><option v-for="item in balances" :key="item.leave_type" :value="item.leave_type">{{ item.label }}</option></select></label>
 							<label class="field-label">Adjust by days <span class="font-normal">Use a negative number to reduce</span><input v-model.number="adjustment" type="number" step="0.25" class="field-input" /></label>
 							<div class="flex items-end"><button type="button" class="btn-primary" :disabled="busy || reason.length < 10 || !adjustment" @click="adjust">Post balance adjustment</button></div>
 						</div>
@@ -68,7 +70,8 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
+import { RouterLink } from "vue-router";
 import { call } from "../../lib/frappe";
 import { timeDate } from "../../lib/timeRequests.js";
 
@@ -79,6 +82,8 @@ const employee = props.person.name;
 const error = ref(""), notice = ref(""), busy = ref(false);
 const fromDate = ref(`${props.today.slice(0, 4)}-01-01`), toDate = ref(props.today), report = ref(null), loadingTaken = ref(false);
 const balance = ref(null), loadingBalance = ref(false), adjustment = ref(0), opening = ref(0), reason = ref(""), confirmed = ref(false);
+const leaveType = ref("Privilege Leave");
+const balances = computed(() => (balance.value.balances?.length ? balance.value.balances : [{ leave_type: "Privilege Leave", label: "Current balance", balance: balance.value.balance }]));
 const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, "0")).join("");
 // The same key is kept until a change succeeds, so a retry cannot post it twice.
 let adjustKey = newKey(), adoptKey = newKey();
@@ -130,7 +135,7 @@ async function change(work, message) {
 }
 
 const adjust = () => change(async () => {
-	await call(`${BALANCE}adjust_leave_balance`, { employee, days: adjustment.value, reason: reason.value, request_key: adjustKey });
+	await call(`${BALANCE}adjust_leave_balance`, { employee, days: adjustment.value, leave_type: leaveType.value, reason: reason.value, request_key: adjustKey });
 	adjustKey = newKey();
 	adjustment.value = 0;
 	return call(`${BALANCE}preview_leave_adoption`, { employee });
