@@ -1,5 +1,6 @@
 """Dated calendar-day payroll and explicitly enrolled employee deductions."""
 import calendar
+import inspect
 import frappe
 from frappe import _
 from frappe.utils import add_days, flt, getdate
@@ -9,6 +10,17 @@ from volunteering.volunteering.payroll_attendance import attendance_review, cale
 from volunteering.volunteering.employee_calendars import calendar_days
 from volunteering.volunteering.payroll_rows import rows_for_slip
 from volunteering.volunteering.salary_slips_portal import HOME_BASIC, HOME_STRUCTURE
+
+
+def _unpaid_leave(method, **values):
+    """Call an HRMS leave calculation by name; HRMS 16.51 added half-day holidays to them.
+
+    Calendar-day salary counts every holiday in full, so none is passed as a half day,
+    as HRMS itself does when holidays are part of the working days.
+    """
+    if "half_day_holidays" in inspect.signature(method).parameters:
+        values["half_day_holidays"] = []
+    return method(**values)
 
 
 class SevamritaSalarySlip(SalarySlip):
@@ -69,13 +81,19 @@ class SevamritaSalarySlip(SalarySlip):
         settings=frappe.get_single('Payroll Settings')
         fraction=0.5
         if policy['attendance_based_payroll']:
-            actual_lwp,absent=self.calculate_lwp_ppl_and_absent_days_based_on_attendance(holidays,fraction,False)
+            actual_lwp,absent=_unpaid_leave(
+                self.calculate_lwp_ppl_and_absent_days_based_on_attendance, holidays=holidays,
+                daily_wages_fraction_for_half_day=fraction, consider_marked_attendance_on_holidays=False,
+            )
             half=self.get_half_absent_days(False,holidays)*fraction
             # Missing work becomes unpaid only after the dated logging window;
             # submission validation prevents finalising a still-open window.
             absent+=half
         else:
-            actual_lwp=self.calculate_lwp_or_ppl_based_on_leave_application(holidays,[add_days(start,i) for i in range((end-start).days+1)],fraction)
+            actual_lwp=_unpaid_leave(
+                self.calculate_lwp_or_ppl_based_on_leave_application, holidays=holidays,
+                working_days_list=[add_days(start,i) for i in range((end-start).days+1)], daily_wages_fraction_for_half_day=fraction,
+            )
             absent=0
         self.leave_without_pay=flt(actual_lwp if lwp is None else lwp)
         self.total_working_days=total;self.absent_days=absent
@@ -93,7 +111,10 @@ class SevamritaSalarySlip(SalarySlip):
         if not for_preview:
             holidays = calendar_days(self.employee, start.year)
             workdays = [day for day in (add_days(start, offset) for offset in range(paid_days)) if day not in holidays]
-            self.leave_without_pay = self.calculate_lwp_or_ppl_based_on_leave_application(holidays, workdays, 0.5)
+            self.leave_without_pay = _unpaid_leave(
+                self.calculate_lwp_or_ppl_based_on_leave_application, holidays=holidays,
+                working_days_list=workdays, daily_wages_fraction_for_half_day=0.5,
+            )
             if reviews_attendance(self, policy):
                 self.absent_days = sum(row["unpaid_days"] for row in attendance_review(self))
         self.payment_days = max(0, paid_days - flt(self.leave_without_pay) - flt(self.absent_days))

@@ -482,9 +482,34 @@ class IntegrationTestTeamCharter(IntegrationTestCase):
    patch.object(type(slip), 'calculate_lwp_or_ppl_based_on_leave_application', return_value=1) as leave_days,
   ):
    slip.get_working_days_details(lwp=5)
-  self.assertNotIn(date(self.today.year, 11, 8), leave_days.call_args.args[1])
+  self.assertNotIn(date(self.today.year, 11, 8), leave_days.call_args.kwargs['working_days_list'])
   self.assertEqual((slip.total_working_days, slip.absent_days, slip.leave_without_pay, slip.payment_days), (30, 1.5, 1, 27.5))
 
+ def test_unpaid_leave_works_with_the_installed_and_both_known_hrms_versions(self):
+  from volunteering.volunteering.overrides.salary_slip import _unpaid_leave
+  def older(holidays, working_days_list, daily_wages_fraction_for_half_day):
+   return holidays, working_days_list, daily_wages_fraction_for_half_day
+  def newer(holidays, half_day_holidays, working_days_list, daily_wages_fraction_for_half_day):
+   self.assertEqual(half_day_holidays, [])
+   return holidays, working_days_list, daily_wages_fraction_for_half_day
+  for method in (older, newer):
+   self.assertEqual(_unpaid_leave(method, holidays=['h'], working_days_list=['d'], daily_wages_fraction_for_half_day=0.5), (['h'], ['d'], 0.5))
+  # The real HRMS calculations, for each way Home can work out payable days.
+  start = date(self.today.year, 11, 1)
+  for rules in ({'calendar_day_payroll': 0}, {'calendar_day_payroll': 1, 'attendance_based_payroll': 0}, {'calendar_day_payroll': 1, 'attendance_based_payroll': 1}):
+   for monthly in (True, False):
+    slip = frappe.get_doc({'doctype': 'Salary Slip', 'employee': self.emp, 'company': 'Sevamrita Foundation',
+     'payroll_frequency': 'Monthly', 'start_date': start, 'end_date': date(self.today.year, 11, 30)})
+    with (self.subTest(rules=rules, monthly=monthly),
+     patch('volunteering.volunteering.overrides.salary_slip.policy_on', return_value={**self.rules, **rules}),
+     patch('volunteering.volunteering.overrides.salary_slip.calendar_payroll', return_value=monthly),
+     patch('volunteering.volunteering.overrides.salary_slip.reviews_attendance', return_value=False),
+     patch('volunteering.volunteering.overrides.salary_slip.calendar_days', return_value={}),
+     patch.object(type(slip), 'get_holidays_for_employee', return_value=[]),
+    ):
+     if monthly or rules['calendar_day_payroll']:
+      slip.get_working_days_details()
+      self.assertEqual(slip.total_working_days, 30)
  def test_work_logging_off_counts_unmarked_days_as_present(self):
   from volunteering.volunteering import payroll_attendance
   from volunteering.volunteering.attendance_service import ensure_attendance
