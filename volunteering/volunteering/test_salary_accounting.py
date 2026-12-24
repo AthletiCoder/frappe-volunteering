@@ -256,11 +256,11 @@ class TestSalaryPayments(SalaryCase):
 		writer.write(out)
 		return out.getvalue()
 
-	def approve_bank(self):
+	def approve_bank(self, account_number="550011229999"):
 		frappe.set_user(self.hr)
 		return enter_bank_details_for_employee(self.employee, {
 			"account_holder_name": "Salary Accounting", "bank_name": "Salary Test Bank", "account_type": "Savings",
-			"account_number": "550011229999", "account_number_confirmation": "550011229999", "ifsc": "DEMO0123456",
+			"account_number": account_number, "account_number_confirmation": account_number, "ifsc": "DEMO0123456",
 			"ownership_confirmed": True, "proof_filename": "proof.pdf",
 			"proof_content": base64.b64encode(self.proof()).decode(),
 		}, "Bank details for the salary payment test")
@@ -284,7 +284,8 @@ class TestSalaryPayments(SalaryCase):
 		row = self.row(slip)
 		self.assertEqual((row["owed"], row["bank"]["account_number"]), (20000, "550011229999"))
 		before = payments.salaries_to_pay()
-		done = self.pay(slip)
+		done = self.pay(slip, party_bank_account=row["bank"]["bank_account"])
+		self.assertEqual(frappe.db.get_value("Payment Entry", done["payment_entry"], "party_bank_account"), row["bank"]["bank_account"])
 		self.assertIsNone(self.row(slip, done["workspace"]))
 		self.assertEqual(payments.salaries_to_pay(), before - 1)
 		made = next(row for row in done["workspace"]["payments"] if row["name"] == done["payment_entry"])
@@ -299,16 +300,16 @@ class TestSalaryPayments(SalaryCase):
 		self.assertEqual(slips.get_salary_slip(self.employee, slip["name"])["accounting"]["owed"], 0)
 
 	def test_a_salary_cannot_be_paid_twice_or_too_much(self):
-		self.approve_bank()
+		bank_account = self.approve_bank()["bank_account"]
 		slip = self.owed_salary()
 		for amount in (0, -5, 20000.01, 10.005, float("nan")):
 			with self.assertRaises(frappe.ValidationError):
 				self.pay(slip, amount=amount)
-		done = self.pay(slip, amount=12000)
+		done = self.pay(slip, amount=12000, party_bank_account=bank_account)
 		self.assertEqual(self.row(slip, done["workspace"])["owed"], 8000)
 		with self.assertRaises(frappe.TimestampMismatchError):
 			self.pay(slip, amount=5000)
-		self.pay(slip, owed=8000)
+		self.pay(slip, owed=8000, party_bank_account=bank_account)
 		with self.assertRaisesRegex(frappe.ValidationError, "already paid"):
 			self.pay(slip)
 
@@ -325,6 +326,22 @@ class TestSalaryPayments(SalaryCase):
 		frappe.set_user(self.accounts)
 		with self.assertRaisesRegex(frappe.ValidationError, "reference"):
 			self.pay(slip, reference_no=" ")
+		with self.assertRaisesRegex(frappe.ValidationError, "bank details"):
+			self.pay(slip)
+
+	def test_payment_rejects_a_destination_replaced_after_opening_the_form(self):
+		self.approve_bank()
+		slip = self.owed_salary()
+		opened = self.row(slip)
+		replacement = self.approve_bank("550011338888")["bank_account"]
+		frappe.set_user(self.accounts)
+
+		with self.assertRaisesRegex(frappe.ValidationError, "differs from the employee's currently approved bank account"):
+			self.pay(slip, owed=opened["owed"], party_bank_account=opened["bank"]["bank_account"])
+		refreshed = self.row(slip)
+		self.assertEqual((refreshed["owed"], refreshed["bank"]["bank_account"]), (opened["owed"], replacement))
+		done = self.pay(slip, owed=refreshed["owed"], party_bank_account=refreshed["bank"]["bank_account"])
+		self.assertEqual(frappe.db.get_value("Payment Entry", done["payment_entry"], "party_bank_account"), replacement)
 
 	def test_cash_needs_no_bank_details(self):
 		slip = self.owed_salary()

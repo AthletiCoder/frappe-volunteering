@@ -1,14 +1,16 @@
 """Historical transaction capture, retry handling and evidence permissions."""
 
 import base64
+from unittest.mock import patch
 from uuid import uuid4
 
 import frappe
 from frappe.tests import IntegrationTestCase
-from frappe.utils import add_days, nowdate
+from frappe.utils import add_days, CallbackManager, nowdate
 
 from volunteering.volunteering import legacy_transactions as portal, project_documents
 from volunteering.volunteering.accounting_test_utils import get_or_create_user
+from volunteering.volunteering.doctype.historical_transaction.historical_transaction import HistoricalTransaction
 
 
 class IntegrationTestLegacyTransactions(IntegrationTestCase):
@@ -138,6 +140,30 @@ class IntegrationTestLegacyTransactions(IntegrationTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			portal.delete_transaction(saved["name"], saved["modified"])
 		frappe.set_user(self.manager)
-		self.assertTrue(portal.delete_transaction(saved["name"], saved["modified"])["deleted"])
+		file = frappe.get_doc("File", saved["bills"][0].name)
+		callbacks = CallbackManager()
+		with patch.object(frappe.db, "after_commit", callbacks):
+			self.assertTrue(portal.delete_transaction(saved["name"], saved["modified"])["deleted"])
 		self.assertFalse(frappe.db.exists(portal.DOCTYPE, saved["name"]))
-		self.assertFalse(frappe.db.exists("File", saved["bills"][0].name))
+		self.assertFalse(frappe.db.exists("File", file.name))
+		self.assertTrue(file.exists_on_disk())
+		callbacks.run()
+		self.assertFalse(file.exists_on_disk())
+
+	def test_failed_delete_keeps_the_bill_after_rollback(self):
+		frappe.set_user(self.manager)
+		saved = portal.save_transaction(self.details(attachments=[self.bill()]), uuid4().hex)["transaction"]
+		file = frappe.get_doc("File", saved["bills"][0].name)
+		content = file.get_content()
+		callbacks = CallbackManager()
+		frappe.db.savepoint("before_historical_delete")
+		with (
+			patch.object(frappe.db, "after_commit", callbacks),
+			patch.object(HistoricalTransaction, "delete", side_effect=frappe.LinkExistsError("Linked transaction")),
+		):
+			with self.assertRaises(frappe.LinkExistsError):
+				portal.delete_transaction(saved["name"], saved["modified"])
+		frappe.db.rollback(save_point="before_historical_delete")
+		callbacks.run()
+		self.assertTrue(frappe.db.exists(portal.DOCTYPE, saved["name"]))
+		self.assertEqual(frappe.get_doc("File", file.name).get_content(), content)

@@ -156,10 +156,12 @@ function setUp() {
 
 function pay() {
 	return run(async () => {
-		const { employee_name, slip, owed } = selected.value;
+		const { employee_name, slip, owed, bank } = selected.value;
 		const { reference_no, ...rest } = form;
 		const result = await call(API + "pay_salary", {
-			slip, expected_owed: owed, payment: { ...rest, ...(fromBank.value ? { reference_no, reference_date: form.posting_date } : {}) },
+			slip, expected_owed: owed, payment: { ...rest, ...(fromBank.value ? {
+				reference_no, reference_date: form.posting_date, party_bank_account: bank?.bank_account,
+			} : {}) },
 		});
 		workspace.value = result.workspace;
 		selected.value = null;

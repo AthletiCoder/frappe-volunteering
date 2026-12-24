@@ -513,17 +513,17 @@ def validate_employee_payment_bank(doc, method=None):
 	# Keep approval/replacement and payment submission for one employee atomic.
 	frappe.db.sql("SELECT name FROM `tabEmployee` WHERE name=%s FOR UPDATE", doc.party)
 	approved_name = frappe.db.get_value(
-		REQUEST_DOCTYPE, {"employee": doc.party, "request_status": APPROVED}, "name"
+		REQUEST_DOCTYPE, {"employee": doc.party, "request_status": APPROVED}, "name", for_update=True,
 	)
 	if not approved_name:
 		frappe.throw(
 			_("An Accounts Manager must approve this employee's bank details before bank reimbursement.")
 		)
-	request = frappe.get_doc(REQUEST_DOCTYPE, approved_name)
+	request = frappe.get_doc(REQUEST_DOCTYPE, approved_name, for_update=True)
+	if doc.party_bank_account and doc.party_bank_account != request.bank_account:
+		frappe.throw(_("The payment destination differs from the employee's currently approved bank account. Refresh and verify the bank transfer before recording it."))
 	if not _matches_approved_account(request):
 		frappe.throw(_("The employee's approved bank details are unavailable or changed."))
-	if doc.party_bank_account and doc.party_bank_account != request.bank_account:
-		frappe.throw(_("Select the employee's currently approved reimbursement bank account."))
 	doc.party_bank_account = request.bank_account
 
 

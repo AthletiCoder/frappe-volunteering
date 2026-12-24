@@ -208,18 +208,35 @@ class ProjectAwareFile(File):
 	def _delete_file_on_disk(self):
 		from volunteering.volunteering.employee_bank_accounts import scoped_file
 
+		if self.flags.defer_historical_bill_removal:
+			frappe.db.after_commit.add(self._remove_committed_historical_bill)
+			return
 		# Bank proofs saved before they had their own copy keep a hash and may share the stored file.
 		own_bank_proof = scoped_file(self) and not self.content_hash
 		if payroll_profile_proof(self) or historical_bill(self) or own_bank_proof:
 			return self.delete_file_data_content()
 		return super()._delete_file_on_disk()
 
+	def _remove_committed_historical_bill(self):
+		try:
+			# Savepoint rollbacks can restore the File row without clearing commit callbacks.
+			if not frappe.db.exists("File", self.name):
+				self.delete_file_data_content()
+		except Exception:
+			frappe.logger().exception("Could not remove historical bill file %s", self.name)
+
 	def on_trash(self):
 		if payroll_profile_proof(self):
 			frappe.throw(_("Supporting documents are retained with their payroll change."), frappe.PermissionError)
-		if historical_bill(self) and not (self.flags.historical_transaction_attachment and legacy_transactions.can_access()):
+		if not historical_bill(self):
+			return super().on_trash()
+		if not (self.flags.historical_transaction_attachment and legacy_transactions.can_access()):
 			frappe.throw(_("Remove bills by editing their historical transaction."), frappe.PermissionError)
-		return super().on_trash()
+		self.flags.defer_historical_bill_removal = True
+		try:
+			return super().on_trash()
+		finally:
+			self.flags.pop("defer_historical_bill_removal", None)
 
 	def get_content(self, encodings=None):
 		from volunteering.volunteering.employee_bank_accounts import scoped_file

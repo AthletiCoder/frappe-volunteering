@@ -20,7 +20,7 @@ from volunteering.volunteering.payroll_rows import COMPANY
 from volunteering.volunteering.salary_accounting import NET_PAY, owed_by_entry, payable_setup
 
 ROUTE = "/volunteering/salary-payments"
-PAYMENT_FIELDS = {"amount", "paid_from", "mode_of_payment", "posting_date", "reference_no", "reference_date"}
+PAYMENT_FIELDS = {"amount", "paid_from", "mode_of_payment", "posting_date", "reference_no", "reference_date", "party_bank_account"}
 
 
 def _require_access():
@@ -89,7 +89,7 @@ def _bank_details(employees):
 	for employee, row in _current_by_employee(reveal=True).items():
 		if employee in employees:
 			details[employee] = {
-				key: row[key] for key in ("account_holder_name", "bank_name", "branch", "account_type", "account_number", "ifsc")
+				key: row[key] for key in ("bank_account", "account_holder_name", "bank_name", "branch", "account_type", "account_number", "ifsc")
 			} if _matches_approved_account(frappe.get_doc(REQUEST_DOCTYPE, row["name"])) else None
 	return details
 
@@ -199,6 +199,10 @@ def _pay(name, expected_owed, data):
 		entry.reference_date = getdate(data.get("reference_date") or posting_date)
 		if not entry.reference_no:
 			frappe.throw(_("Enter the bank's transaction reference number."))
+		# The employee payment validator checks this exact destination under the employee lock.
+		entry.party_bank_account = cstr(data.get("party_bank_account")).strip()
+		if not entry.party_bank_account:
+			frappe.throw(_("Refresh Salary payments and verify the employee's approved bank details before recording the payment."))
 	entry.append("references", {
 		"reference_doctype": "Journal Entry", "reference_name": salary.journal_entry, "allocated_amount": amount,
 	})

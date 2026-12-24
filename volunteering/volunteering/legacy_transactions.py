@@ -199,7 +199,7 @@ def update_transaction(name, expected_modified, details, allow_duplicate=0):
 	doc.update(values)
 	doc.save(ignore_permissions=True, ignore_version=False)
 	_attach(doc.name, bills)
-	# Last, because removing a file from disk cannot be rolled back.
+	# The File controller defers physical removal until this change commits.
 	_remove_bills(dict.fromkeys(removed))
 	return _saved(doc.name)
 
