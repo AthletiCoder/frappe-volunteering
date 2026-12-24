@@ -7,7 +7,7 @@ const ACTION_ICONS = {
 	invoice_expense_claim: "invoice-claim", advance: "coins", bank_account: "bank",
 	log_work: "clock", wfh: "home", leave: "calendar-away", fix_attendance: "calendar-check",
 	my_team: "people", donations: "coins", chart_of_accounts: "chart", opening_balances: "bank",
-	legacy_transactions: "document-history",
+	legacy_transactions: "document-history", salary_payments: "money-out",
 	project_account_mapping: "folder", manage_employees: "user-plus", manage_users: "user-shield",
 	payroll: "wallet", hr_setup: "clipboard-check", leave_taken: "calendar-away", hr_attendance: "calendar-check",
 	fiscal_years: "calendar-check", payment_setup: "wallet",

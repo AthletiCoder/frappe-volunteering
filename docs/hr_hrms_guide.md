@@ -102,6 +102,17 @@ statutory eligibility from an employee name or designation.
    take-home after selected deductions. Configure PF and PT liability ledgers before submitting salaries.
    HR and System Managers publish dated changes to payroll rules in the **Payroll rules** tab of HR setup.
    **HR management → Payroll** has salary slips and ledger mappings.
+   Submitting a salary slip there also records it in the accounts, in one step: earnings are debited to their
+   ledgers, deductions are credited to theirs, and the amount to pay is credited to the payroll payable ledger.
+   The entry is dated the last day of the salary period and names the employee, so the payroll payable ledger's
+   type must be Payable. An Accounts Manager sets that with one button in Accounts → Salary payments.
+   The draft shows the entry first and lists any ledger still to be chosen. Cancelling the slip in Desk cancels
+   the entry. Slips submitted in Desk are still posted only through a Payroll Entry. Do not record a slip
+   submitted in Home again by hand.
+   **Accounts → Salary payments** lists what each employee is still owed, with their approved bank details. An
+   Accounts Manager pays from the bank, then records the payment there, in full or in part. This credits the bank or
+   cash account and clears the payroll payable ledger. Home does not send money. To undo a payment, cancel its
+   Payment Entry in Desk; a paid slip cannot be cancelled until then.
    Company-wide switches can pause automatic PF and Professional Tax independently.
    Pausing PF covers both employee deductions and employer contributions. Individual
    payroll profiles retain their settings when either company switch is off.

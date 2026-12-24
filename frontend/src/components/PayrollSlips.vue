@@ -132,17 +132,45 @@
 					</dl>
 					<p v-else class="text-sm text-muted">None for this period.</p>
 				</section>
+				<section v-if="slip.accounting" class="space-y-3 rounded-xl border border-line p-4" aria-labelledby="accounting-heading">
+					<h3 id="accounting-heading" class="font-semibold text-ink">Accounts</h3>
+					<template v-if="slip.accounting.status === 'planned'">
+						<div v-if="slip.accounting.problems.length" class="space-y-1 text-sm text-ink">
+							<p class="font-medium">Set these up before submitting:</p>
+							<ul class="list-disc space-y-1 pl-5"><li v-for="problem in slip.accounting.problems" :key="problem">{{ problem }}</li></ul>
+						</div>
+						<template v-else-if="slip.accounting.rows.length">
+							<p class="text-sm text-muted">Recorded when you submit, dated {{ day(slip.accounting.posting_date) }}.</p>
+							<table class="w-full text-sm">
+								<thead><tr class="text-left text-xs text-muted"><th class="pb-1 font-medium">Ledger</th><th class="pb-1 text-right font-medium">Debit</th><th class="pb-1 text-right font-medium">Credit</th></tr></thead>
+								<tbody class="divide-y divide-line">
+									<tr v-for="(row, index) in slip.accounting.rows" :key="index">
+										<td class="min-w-0 break-words py-2 pr-2 text-ink">{{ row.ledger }}</td>
+										<td class="py-2 pl-2 text-right tabular-nums text-ink">{{ row.debit ? money(row.debit) : '' }}</td>
+										<td class="py-2 pl-2 text-right tabular-nums text-ink">{{ row.credit ? money(row.credit) : '' }}</td>
+									</tr>
+								</tbody>
+							</table>
+							<p v-if="slip.employer_contributions.length" class="text-xs text-muted">Employer contributions are not included. Accounts records those separately.</p>
+						</template>
+						<p v-else class="text-sm text-muted">Nothing to record, as there is no pay on this slip.</p>
+					</template>
+					<p v-else-if="slip.accounting.status === 'posted'" class="text-sm text-muted">Recorded on {{ day(slip.accounting.posting_date) }} as {{ slip.accounting.journal_entry }}.<template v-if="slip.accounting.owed != null"> {{ slip.accounting.owed > 0 ? `${money(slip.accounting.owed)} is still to be paid by Accounts.` : 'Paid.' }}</template></p>
+					<p v-else-if="slip.accounting.status === 'missing'" class="text-sm text-ink">This salary is not linked to an entry in the accounts. Ask Accounts whether it was recorded separately.</p>
+					<p v-else class="text-sm text-muted">Nothing to record, as there is no pay on this slip.</p>
+				</section>
 				<footer v-if="slip.docstatus === 0 && (slip.can_submit || slip.in_payroll_run || slip.can_recalculate)" class="flex flex-wrap items-center gap-3 border-t border-line pt-4">
 					<button v-if="slip.can_recalculate" type="button" class="btn-secondary" :disabled="busy" @click="recalculate()">Recalculate draft</button>
 					<p v-if="slip.in_payroll_run" class="text-sm text-muted">This slip is submitted with its payroll run.</p>
 					<template v-else-if="slip.can_submit">
-						<button type="button" class="btn-primary" :disabled="busy || !!pendingDates.length || slip.needs_calendar_recalculation" @click="submitDialog.showModal()">Submit salary slip</button>
+						<button type="button" class="btn-primary" :disabled="busy || !!pendingDates.length || slip.needs_calendar_recalculation || !!slip.accounting?.problems.length" @click="submitDialog.showModal()">Submit salary slip</button>
 						<p v-if="pendingDates.length" class="basis-full text-sm text-muted">Resolve the pending work dates before submitting.</p>
 						<dialog ref="submitDialog" role="alertdialog" aria-labelledby="submit-slip-title" aria-describedby="submit-slip-details" class="form-card m-auto w-11/12 max-w-md space-y-4 text-ink backdrop:bg-black/50">
 							<h2 id="submit-slip-title" class="form-title">Submit salary slip?</h2>
 							<div id="submit-slip-details" class="space-y-2 text-sm text-muted">
 								<p>{{ slip.employee_name }} · {{ period(slip.start_date, slip.end_date) }}</p>
 								<p>Submitting finalises this slip and makes it available to the employee under My payslips.</p>
+								<p v-if="slip.accounting?.rows.length">It also records the salary in the accounts, dated {{ day(slip.accounting.posting_date) }}, with {{ money(slip.net_pay) }} to pay the employee.</p>
 								<p v-if="slip.emails_on_submit">Payroll settings also send a copy to the employee’s preferred email address, if set.</p>
 							</div>
 							<form class="flex flex-wrap justify-end gap-2" @submit.prevent="submit">
@@ -159,7 +187,7 @@
 			<summary class="cursor-pointer font-medium text-ink">Home payroll ledgers</summary>
 			<p v-if="ledgerError" role="alert" class="message-error mt-3">{{ ledgerError }}</p>
 			<form v-if="ledgers" class="mt-4 space-y-3" @submit.prevent="saveLedgers">
-				<p class="text-sm text-muted">Used when Home sets up payroll from a saved employee profile.</p>
+				<p class="text-sm text-muted">When a slip is submitted, Basic pay is recorded in the expense ledger and the amount to pay in the payable ledger.</p>
 				<div class="grid gap-3 sm:grid-cols-2">
 					<label class="field-label">Salary expense ledger
 						<select v-model="ledgers.expense" aria-label="Salary expense ledger" class="field-input" required>
@@ -307,7 +335,7 @@ async function submit() {
 			employee: employee.value, name: slip.value.name, expected_modified: slip.value.modified,
 		});
 		setUpdatedSlip(result);
-		notice.value = 'Salary slip submitted.';
+		notice.value = result.accounting?.status === 'posted' ? 'Salary slip submitted and recorded in the accounts.' : 'Salary slip submitted.';
 	});
 }
 
@@ -354,6 +382,7 @@ async function saveLedgers() {
 		const { expense, payable } = ledgers.value;
 		await call(api + 'save_home_payroll_ledgers', { expense, payable, reason: ledgerReason.value });
 		ledgerReason.value = '';
+		if (slip.value) await view(slip.value.name);
 		notice.value = 'Home payroll ledgers saved.';
 	} catch (err) {
 		ledgerError.value = err.message;

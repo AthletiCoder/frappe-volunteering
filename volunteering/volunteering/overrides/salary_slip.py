@@ -24,6 +24,12 @@ def _unpaid_leave(method, **values):
 
 
 class SevamritaSalarySlip(SalarySlip):
+    def on_cancel(self):
+        from volunteering.volunteering.salary_accounting import cancel_posting
+
+        super().on_cancel()
+        cancel_posting(self)
+
     def calculate_net_pay(self, skip_tax_breakup_computation=False):
         for field in ("earnings", "deductions"):
             rows = self.get(field) or []

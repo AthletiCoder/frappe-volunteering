@@ -19,6 +19,7 @@ from volunteering.volunteering.expense_claim_portal import can_file_expense_clai
 from volunteering.volunteering.employee_requirements import LEAVE_OFF_MESSAGE, leave_applies
 from volunteering.volunteering.home_access import classify_home_access
 from volunteering.volunteering.home_cutover import home_project_filter, is_home_advance, is_home_project
+from volunteering.volunteering.salary_payments_portal import ROUTE as SALARY_PAYMENTS_ROUTE, salaries_to_pay
 from volunteering.volunteering.legacy_transactions import ROUTE as LEGACY_TRANSACTIONS_ROUTE, can_access as can_open_legacy
 from volunteering.volunteering.workspace_setup import get_latest_ngo_event
 
@@ -448,6 +449,12 @@ def _accounts_actions(user):
 			"label": _("Register donations"),
 			"hint": _("Save donors, post received donations and issue signed acknowledgement receipts."),
 			"route": "/volunteering/donations",
+		},
+		{
+			"id": "salary_payments",
+			"label": _("Salary payments"),
+			"hint": _("See the salaries still to be paid and record each payment."),
+			"route": SALARY_PAYMENTS_ROUTE,
 		},
 		_expense_claim_limits_action(),
 		{
@@ -1041,6 +1048,9 @@ def _accounts_queues():
 					"route": "/volunteering/bank-account?queue=1",
 				}
 			)
+		salaries = salaries_to_pay()
+		if salaries:
+			queues.append({"id": "salary_pay", "label": _("Salaries to pay"), "count": salaries, "route": SALARY_PAYMENTS_ROUTE})
 	reimburse = _safe_count(
 		"Expense Claim",
 		{"docstatus": 1, "approval_status": "Approved", "status": "Unpaid"},

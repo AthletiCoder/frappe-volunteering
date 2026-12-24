@@ -388,6 +388,8 @@ class IntegrationTestTeamCharter(IntegrationTestCase):
   self.assertEqual(submitted['net_pay'], 18250)
   self.assertFalse(submitted['can_submit'])
   self.assertEqual(retried['modified'], submitted['modified'])
+  self.assertEqual(submitted['accounting']['status'], 'posted')
+  self.assertEqual(retried['accounting'], submitted['accounting'])
   self.assertEqual(slips.get_salary_slip(self.emp, slip_name)['docstatus'], 1)
   frappe.set_user(self.staff)
   self.assertIn(slip_name, [row.name for row in get_my_payroll()['slips']])

@@ -12,6 +12,7 @@ from volunteering.volunteering.hr_leave_balances import lock_employee
 from volunteering.volunteering.hr_policy import hr_leave_validation_access, is_policy_manager, reason_text
 from volunteering.volunteering.payroll_attendance import attendance_review, calendar_payroll, reviews_attendance, save_decisions
 from volunteering.volunteering.payroll_rows import COMPANY, HOME_BASIC, valid_ledger
+from volunteering.volunteering.salary_accounting import accounting_details, post_salary
 from volunteering.volunteering.work_log_portal import _month
 
 HOME_STRUCTURE = "Sevamrita Home Monthly"
@@ -221,6 +222,7 @@ def _slip_details(slip):
 		modified=cstr(slip.modified),
 		can_submit=can_submit,
 		in_payroll_run=bool(slip.payroll_entry),
+		accounting=accounting_details(slip, can_submit),
 		emails_on_submit=bool(can_submit and cint(frappe.db.get_single_value("Payroll Settings", "email_salary_slip_to_employee"))),
 	)
 	return details
@@ -297,6 +299,7 @@ def _submit(employee, name, expected_modified):
 		if calendar_payroll(slip) and flt(slip.total_working_days) != _calendar_month_days(slip):
 			frappe.throw(_("Recalculate the draft to include paid weekly offs before submitting it."))
 		slip.submit()
+		post_salary(slip)
 	return _slip_details(slip)
 
 

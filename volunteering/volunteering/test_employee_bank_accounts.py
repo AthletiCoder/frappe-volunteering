@@ -102,6 +102,7 @@ class UnitTestEmployeeBankDetails(UnitTestCase):
 					"chart_of_accounts",
 					"payment_setup",
 					"donations",
+					"salary_payments",
 					"expense_approval_limits",
 					"opening_balances",
 					"bank_account",

@@ -157,8 +157,10 @@ def validate_payment_entry(doc, method=None):
 				frappe.throw(_("Payment not allowed. Purchase Order {0} must be submitted.").format(po.name))
 
 	if doc.party_type == "Employee":
+		from volunteering.volunteering.salary_accounting import is_salary_owed_to
+
 		if not refs:
-			frappe.throw(_("Employee payments must be linked to an Expense Claim or Employee Advance."))
+			frappe.throw(_("Employee payments must be linked to an Expense Claim, an Employee Advance or a salary."))
 
 		for ref in refs:
 			if ref.reference_doctype == "Expense Claim":
@@ -176,10 +178,12 @@ def validate_payment_entry(doc, method=None):
 					)
 				_validate_advance_payment_account(doc, ea)
 				_warn_prior_advance_residuals(ea)
+			elif ref.reference_doctype == "Journal Entry" and is_salary_owed_to(ref.reference_name, doc.party):
+				continue
 			else:
 				frappe.throw(
 					_(
-						"Employee payments must only reference Expense Claims or Employee Advances "
+						"Employee payments must only reference Expense Claims, Employee Advances or a salary recorded from Home "
 						"(found {0})."
 					).format(ref.reference_doctype)
 				)

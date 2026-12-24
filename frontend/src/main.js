@@ -25,6 +25,7 @@ const Profile = () => import("./views/Profile.vue");
 const ProjectAccountMapping = () => import("./views/ProjectAccountMapping.vue");
 const People = () => import("./views/People.vue");
 const Payroll = () => import("./views/Payroll.vue");
+const SalaryPayments = () => import("./views/SalaryPayments.vue");
 const TeamTime = () => import("./views/TeamTime.vue");
 const SystemManagement = () => import("./views/SystemManagement.vue");
 const ChartOfAccounts = () => import("./views/ChartOfAccounts.vue");
@@ -54,6 +55,7 @@ const router = createRouter({
 		{ path: "/purchase-accounts", component: VendorPurchases, name: "PurchaseAccounts", props: { workspaceView: "accounts" } },
 		{ path: "/approved-requests/:kind(expenses|advances|purchases)", component: ApprovalHistory, name: "ApprovalHistory" },
 		{ path: "/donations", component: Donations, name: "Donations" },
+		{ path: "/salary-payments", component: SalaryPayments, name: "SalaryPayments" },
 		{ path: "/opening-balances", component: OpeningBalances, name: "OpeningBalances" },
 		{ path: "/legacy-transactions", component: LegacyTransactions, name: "LegacyTransactions" },
 		{ path: "/fiscal-years", component: FiscalYears, name: "FiscalYears" },
