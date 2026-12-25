@@ -9,7 +9,7 @@ export const DAY_KINDS = {
 	home: { mark: "H", label: "Work from home" },
 	half: { mark: "½", label: "Half day" },
 	absent: { mark: "A", label: "Absent" },
-	logged: { mark: "✓", label: "Work log reviewed" },
+	logged: { mark: "✓", label: "Work logged" },
 	open: { mark: "·", label: "Nothing recorded" },
 	none: { mark: "", label: "Not applicable" },
 };
@@ -18,12 +18,20 @@ const ATTENDANCE = { Present: "present", "Work From Home": "home", "Half Day": "
 export function dayKind(day) {
 	if (["Future", "Outside employment"].includes(day.status)) return "none";
 	if (day.missing) return "missing";
-	if (day.status === "Submitted") return "review";
+	if (day.to_review) return "review";
 	if (day.status === "Draft") return "draft";
 	if (day.status === "On leave") return "leave";
 	if (ATTENDANCE[day.attendance]) return ATTENDANCE[day.attendance];
 	if (day.status === "Holiday") return "off";
-	return day.status === "Reviewed" ? "logged" : "open";
+	return ["Submitted", "Reviewed"].includes(day.status) ? "logged" : "open";
+}
+
+// The grid shows the hours of a submitted log. A letter stays where there are no hours to show.
+export function dayMark(day) {
+	const kind = dayKind(day);
+	if (kind === "leave" || day.missing) return DAY_KINDS[kind].mark;
+	if (["Submitted", "Reviewed"].includes(day.status) && day.hours != null) return Number(day.hours).toLocaleString("en-IN", { maximumFractionDigits: 1 });
+	return kind === "absent" && day.status !== "Draft" ? "0" : DAY_KINDS[kind].mark;
 }
 
 // Requests are listed for everyone HR may decide; "my direct reports" narrows them to the same people as the grid.

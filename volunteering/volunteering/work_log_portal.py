@@ -16,6 +16,8 @@ from volunteering.volunteering.doctype.daily_work_log.daily_work_log import get_
 from volunteering.volunteering.employee_requirements import LEAVE_OFF_MESSAGE, leave_applies, requirements_by_employee, work_logs_disabled
 from volunteering.volunteering.home_cutover import is_home_project
 
+# Work logs for earlier days are settled: nobody is asked to review them.
+REVIEW_FROM = date_type(2026, 12, 1)
 LOGGING_OFF_MESSAGE = "Your work logging is turned off. Contact HR if this is a mistake."
 
 
@@ -112,6 +114,10 @@ def _calendar_employee(access, employee):
 	return person
 
 
+def awaits_review(status, day):
+	return status == "Submitted" and getdate(day) >= REVIEW_FROM
+
+
 def in_employment(person, day):
 	return (not person.date_of_joining or day >= getdate(person.date_of_joining)) and (not person.relieving_date or day <= getdate(person.relieving_date))
 
@@ -158,7 +164,7 @@ def get_work_log_calendar(month="", employee=""):
 		by_date.setdefault(getdate(row.date), row)
 	leaves = frappe.get_all("Leave Application", filters={"employee": person.name, "docstatus": 1, "status": "Approved", "from_date": ["<=", last], "to_date": [">=", first]}, fields=["leave_type", "from_date", "to_date", "half_day", "half_day_date"])
 	requirements = requirements_by_employee([person.name], last)
-	days, summary = [], {"Not filled": 0, "Draft": 0, "Submitted": 0, "Reviewed": 0, "total_hours": 0}
+	days, summary = [], {"Not filled": 0, "Draft": 0, "Submitted": 0, "Reviewed": 0, "awaiting_review": 0, "total_hours": 0}
 	for offset in range((last - first).days + 1):
 		day = first + timedelta(days=offset)
 		disabled = work_logs_disabled(person.name, day, requirements)
@@ -174,13 +180,13 @@ def get_work_log_calendar(month="", employee=""):
 		if status in summary:
 			summary[status] += 1
 			summary["total_hours"] += hours or 0
+		summary["awaiting_review"] += awaits_review(status, day)
 		days.append({"date": str(day), "status": status, "total_hours": hours,
 			"day_note": (holiday.get("description") if holiday else "") or (("Half-day " if half else "") + leave.leave_type if leave else ""),
 			"name": row.name if row else "", "cancelled": bool(row and not active),
 			"can_open": day <= today and bool(row or opens_new),
 			"logging_off": bool(disabled and not active)})
 	summary["submitted_total"] = summary["Submitted"] + summary["Reviewed"]
-	summary["awaiting_review"] = summary["Submitted"]
 	return {**options, "month": first.strftime("%Y-%m"), "calendar_employee": person,
 		"days": days, "summary": summary, "is_own": own}
 
@@ -199,10 +205,11 @@ def get_work_log_team(month="", query="", page=1):
 	names = [row.name for row in people[:30]]
 	counts = {name: {"submitted": 0, "draft": 0, "reviewed": 0, "total_hours": 0} for name in names}
 	if names:
-		for row in frappe.get_all("Daily Work Log", filters={"employee": ["in", names], "date": ["between", [first, min(last, getdate(nowdate()))]], "docstatus": ["<", 2]}, fields=["employee", "status", "total_hours"], limit_page_length=0):
+		for row in frappe.get_all("Daily Work Log", filters={"employee": ["in", names], "date": ["between", [first, min(last, getdate(nowdate()))]], "docstatus": ["<", 2]}, fields=["employee", "date", "status", "total_hours"], limit_page_length=0):
 			count = counts[row.employee]
 			key = row.status.lower()
-			if key in count:
+			# The app shows "submitted" as the number awaiting review.
+			if key in count and (key != "submitted" or awaits_review(row.status, row.date)):
 				count[key] += 1
 			count["total_hours"] += row.total_hours or 0
 	for person in people[:30]:

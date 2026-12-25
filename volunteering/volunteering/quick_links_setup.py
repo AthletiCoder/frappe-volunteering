@@ -15,6 +15,7 @@ LEGACY_SIDEBAR_NAMES = ("Quick Links", "Staff Hub", "Employee Hub")
 DWL_PENDING_FILTER = (
 	'[["Daily Work Log","employee","=",frappe.boot.employee],'
 	'["Daily Work Log","docstatus","=",1],'
+	'["Daily Work Log","date",">=","2026-12-01"],'
 	'["Daily Work Log","status","!=","Reviewed"]]'
 )
 AR_SELF_FILTER = (

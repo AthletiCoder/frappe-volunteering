@@ -101,7 +101,7 @@
 								<th scope="row" class="name-cell"><button type="button" class="block w-full truncate text-left font-semibold text-ink hover:underline" @click="setQuery({ employee: row.employee, date: undefined, of: undefined })">{{ row.employee_name }}</button><span v-if="row.missing" class="text-[11px] font-medium text-bad">{{ row.missing }} missing</span></th>
 								<td v-for="entry in row.days" :key="entry.date">
 									<button v-if="dayKind(entry) !== 'none'" type="button" class="team-cell" :class="['kind-' + dayKind(entry), { 'day-open': isOpen(row, entry) }]"
-										:data-date="entry.date" :data-employee="row.employee" :aria-label="cellLabel(row, entry)" :title="cellLabel(row, entry)" :aria-pressed="isOpen(row, entry)" :disabled="busy" @click="chooseDay(row, entry)">{{ DAY_KINDS[dayKind(entry)].mark }}</button>
+										:data-date="entry.date" :data-employee="row.employee" :aria-label="cellLabel(row, entry)" :title="cellLabel(row, entry)" :aria-pressed="isOpen(row, entry)" :disabled="busy" @click="chooseDay(row, entry)">{{ dayMark(entry) }}</button>
 								</td>
 							</tr>
 						</tbody>
@@ -110,7 +110,8 @@
 				<p v-else class="py-8 text-center text-sm text-muted">{{ onlyMissing ? "No work logs are missing this month." : "No employees to show." }}</p>
 
 				<ul v-if="!person" class="flex flex-wrap gap-x-4 gap-y-2 border-t border-line pt-3 text-xs text-muted" aria-label="Key">
-					<li v-for="kind in legend" :key="kind" class="inline-flex items-center gap-1.5"><span class="day-key" :class="'kind-' + kind" aria-hidden="true">{{ DAY_KINDS[kind].mark }}</span>{{ DAY_KINDS[kind].label }}</li>
+					<li class="w-full">Numbers are hours worked. The colour shows how the day counts.</li>
+					<li v-for="item in legend" :key="item.kind" class="inline-flex items-center gap-1.5"><span class="day-key" :class="'kind-' + item.kind" aria-hidden="true">{{ item.mark }}</span>{{ DAY_KINDS[item.kind].label }}</li>
 				</ul>
 			</section>
 
@@ -125,7 +126,7 @@
 					<div v-if="day.leave"><dt class="text-xs text-muted">Approved leave</dt><dd class="font-semibold text-ink">{{ day.leave }}{{ day.half_day ? " · half day" : "" }}</dd></div>
 					<div v-if="day.holiday"><dt class="text-xs text-muted">Day off</dt><dd class="font-semibold text-ink">{{ day.holiday }}</dd></div>
 				</dl>
-				<RouterLink v-if="day.log" :to="logLink(dayOwner.employee, day.date, day.log)" class="btn-secondary">{{ day.status === "Submitted" ? "Review work log" : "Open work log" }}</RouterLink>
+				<RouterLink v-if="day.log" :to="logLink(dayOwner.employee, day.date, day.log)" class="btn-secondary">{{ day.to_review ? "Review work log" : "Open work log" }}</RouterLink>
 				<RouterLink v-else-if="detail?.can_add_log" :to="logLink(dayOwner.employee, day.date)" class="btn-secondary">Add work log</RouterLink>
 				<template v-if="month.can_correct">
 					<p v-if="detailLoading" role="status" class="text-sm text-muted">Loading attendance details…</p>
@@ -166,7 +167,7 @@ import TimeRequestForm from "../components/TimeRequestForm.vue";
 import "../dayKinds.css";
 import { payText } from "../lib/dayPay.js";
 import { call } from "../lib/frappe";
-import { DAY_KINDS, dayKind, waitingItems } from "../lib/teamTime.js";
+import { DAY_KINDS, dayKind, dayMark, waitingItems } from "../lib/teamTime.js";
 import { timeDate, timeRequestDates, timeStatusTone } from "../lib/timeRequests.js";
 import { durationLabel, hoursLabel, offsetMonth } from "../lib/workLogCalendar";
 
@@ -211,8 +212,10 @@ const person = computed(() => month.value?.people.find((row) => row.employee ===
 const personEntries = computed(() => person.value.days.map((entry) => ({ date: entry.date, kind: dayKind(entry), hours: entry.hours, label: cellLabel(person.value, entry) })));
 const rows = computed(() => (month.value?.people || []).filter((row) => !onlyMissing.value || row.missing));
 const legend = computed(() => {
-	const used = new Set(rows.value.flatMap((row) => row.days.map(dayKind)));
-	return Object.keys(DAY_KINDS).filter((kind) => kind !== "none" && used.has(kind));
+	// A kind that only appears as hours has no letter to explain.
+	const days = rows.value.flatMap((row) => row.days.map((entry) => ({ kind: dayKind(entry), mark: dayMark(entry) })));
+	return Object.keys(DAY_KINDS).filter((kind) => kind !== "none" && days.some((entry) => entry.kind === kind))
+		.map((kind) => ({ kind, mark: days.some((entry) => entry.kind === kind && entry.mark === DAY_KINDS[kind].mark) ? DAY_KINDS[kind].mark : "" }));
 });
 const missingSummary = computed(() => {
 	const source = person.value ? [person.value] : month.value.people;
@@ -337,7 +340,10 @@ async function savePay(details) {
 .team-grid .name-cell { position: sticky; left: 0; z-index: 1; width: 10rem; min-width: 10rem; max-width: 10rem; padding: 0.375rem 0.75rem; text-align: left; background: var(--surface); }
 @media (min-width: 1024px) { .team-grid .name-cell { width: 13rem; min-width: 13rem; max-width: 13rem; } }
 @media (max-width: 640px) { .team-grid .name-cell { width: 7rem; min-width: 7rem; max-width: 7rem; padding-inline: 0.5rem; } }
-.team-cell { display: flex; width: 100%; min-width: 1.625rem; height: 1.875rem; align-items: center; justify-content: center; border-radius: 0.375rem; font-size: 0.75rem; font-weight: 600; }
+.team-cell { display: flex; width: 100%; min-width: 1.625rem; height: 1.875rem; align-items: center; justify-content: center; border-radius: 0.375rem; font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Half days share this colour, so a log to review also carries a dot. */
+.team-cell.kind-review, .day-key.kind-review { position: relative; }
+.team-cell.kind-review::after, .day-key.kind-review::after { position: absolute; top: 2px; right: 2px; width: 5px; height: 5px; border-radius: 999px; background: var(--warn); content: ""; }
 .team-cell:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--navy-200); }
 .team-cell.day-open { box-shadow: inset 0 0 0 2px var(--navy-900); }
 </style>

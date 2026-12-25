@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dayKind, waitingItems } from "../src/lib/teamTime.js";
+import { dayKind, dayMark, waitingItems } from "../src/lib/teamTime.js";
 
 const day = (values) => dayKind({ status: "Reviewed", attendance: "", missing: false, ...values });
 
 test("days that need action win over recorded attendance", () => {
 	assert.equal(day({ status: "Not filled", missing: true, attendance: "Absent" }), "missing");
-	assert.equal(day({ status: "Submitted", attendance: "Present" }), "review");
+	assert.equal(day({ status: "Submitted", to_review: true, attendance: "Present" }), "review");
 	assert.equal(day({ status: "Draft", attendance: "Absent" }), "draft");
 });
 
@@ -18,9 +18,26 @@ test("settled days show attendance, then leave, offs and logs", () => {
 	assert.equal(day({ status: "Holiday" }), "off");
 	assert.equal(day({ status: "Holiday", attendance: "Present" }), "present");
 	assert.equal(day({}), "logged");
+	assert.equal(day({ status: "Submitted", to_review: false }), "logged");
+	assert.equal(day({ status: "Submitted", to_review: false, attendance: "Present" }), "present");
 	assert.equal(day({ status: "Not filled" }), "open");
 	assert.equal(day({ status: "Future" }), "none");
 	assert.equal(day({ status: "Outside employment", attendance: "Present" }), "none");
+});
+
+test("the grid shows hours worked, and letters where there are none", () => {
+	const mark = (values) => dayMark({ status: "Reviewed", attendance: "", missing: false, hours: null, ...values });
+	assert.equal(mark({ attendance: "Present", hours: 6.5 }), "6.5");
+	assert.equal(mark({ attendance: "Half Day", hours: 4 }), "4");
+	assert.equal(mark({ attendance: "Absent", hours: 2.25 }), "2.3");
+	assert.equal(mark({ status: "Submitted", to_review: true, hours: 7 }), "7");
+	assert.equal(mark({ status: "Not filled", attendance: "Absent" }), "0");
+	assert.equal(mark({ status: "Not filled", attendance: "Present" }), "P");
+	assert.equal(mark({ status: "On leave" }), "L");
+	assert.equal(mark({ attendance: "On Leave", hours: 3 }), "L");
+	assert.equal(mark({ status: "Draft", hours: 5 }), "D");
+	assert.equal(mark({ status: "Not filled", missing: true, attendance: "Absent" }), "M");
+	assert.equal(mark({ status: "Holiday" }), "–");
 });
 
 test("the waiting list follows the chosen people", () => {

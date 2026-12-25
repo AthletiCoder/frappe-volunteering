@@ -45,7 +45,7 @@ export function monthSummary(days) {
 	return {
 		hours: days.reduce((sum, day) => sum + (Number(day.hours) || 0), 0),
 		toLog: days.filter((day) => day.status === "Not filled" && day.can_log).length,
-		waiting: days.filter((day) => day.status === "Submitted").length,
+		waiting: days.filter((day) => day.to_review).length,
 		missing: days.filter((day) => day.missing && !day.can_log).length,
 	};
 }

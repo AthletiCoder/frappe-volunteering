@@ -10,7 +10,7 @@ const ids = (...args) => dayActions(...args).map((action) => action.id);
 test("own days show what can still be logged and what is coming up", () => {
 	assert.equal(myDayKind(day({ can_log: true, attendance: "Present" })), "tolog");
 	assert.equal(myDayKind(day({ missing: true })), "missing");
-	assert.equal(myDayKind(day({ status: "Submitted" })), "review");
+	assert.equal(myDayKind(day({ status: "Submitted", to_review: true })), "review");
 	assert.equal(myDayKind(day({ status: "Future" })), "coming");
 	assert.equal(myDayKind(day({ status: "Future", leave: "Privilege Leave" })), "leave");
 	assert.equal(myDayKind(day({ status: "Future", leave: "Privilege Leave", half_day: true })), "coming");
@@ -39,7 +39,7 @@ test("each day offers only what fits it", () => {
 });
 
 test("the month adds up hours and days that need attention", () => {
-	assert.deepEqual(monthSummary([day({ can_log: true }), day({ missing: true }), day({ status: "Submitted", hours: 6 }), day({ status: "Reviewed", hours: 1.5 })]),
+	assert.deepEqual(monthSummary([day({ can_log: true }), day({ missing: true }), day({ status: "Submitted", to_review: true, hours: 5 }), day({ status: "Submitted", to_review: false, hours: 1 }), day({ status: "Reviewed", hours: 1.5 })]),
 		{ hours: 7.5, toLog: 1, waiting: 1, missing: 1 });
 });
 

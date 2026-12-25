@@ -8,7 +8,7 @@ from frappe.utils import getdate
 from volunteering.volunteering import team_time
 from volunteering.volunteering.accounting_test_utils import get_or_create_department, get_or_create_employee, get_or_create_user
 from volunteering.volunteering.people_management import SEVAMRITA_COMPANY
-from volunteering.volunteering.work_log_portal import get_work_log_calendar
+from volunteering.volunteering.work_log_portal import get_work_log_calendar, get_work_log_team
 
 HOLIDAYS = "volunteering.volunteering.attendance_service.get_holiday_info"
 
@@ -118,6 +118,23 @@ class IntegrationTestTeamTime(IntegrationTestCase):
 		queue = team_time.get_logs_to_review()
 		self.assertEqual(([row["name"] for row in queue["rows"]], queue["total"], queue["employees"]), ([waiting], 1, [self.employee]))
 		self.assertTrue(queue["can_review_requests"])
+
+	def test_logs_before_december_are_settled_not_waiting(self):
+		old, first = getdate("2026-11-30"), getdate("2026-12-01")
+		self.insert("Daily Work Log", date=old, status="Submitted", docstatus=1, total_hours=2)
+		waiting = self.insert("Daily Work Log", date=first, status="Submitted", docstatus=1, total_hours=3)
+		frappe.db.set_value("Employee", self.employee, "date_of_joining", "2026-10-01")
+		frappe.set_user(self.manager)
+		queue = team_time.get_logs_to_review()
+		self.assertEqual(([row["name"] for row in queue["rows"]], queue["total"]), ([waiting], 1))
+		for month, day, expected, hours in (("2026-11", old, 0, 2), ("2026-12", first, 1, 3)):
+			row = next(row for row in team_time.get_team_month(month)["people"] if row["employee"] == self.employee)
+			entry = next(entry for entry in row["days"] if entry["date"] == str(day))
+			self.assertEqual((entry["status"], entry["to_review"]), ("Submitted", bool(expected)))
+			summary = get_work_log_calendar(month=month, employee=self.employee)["summary"]
+			self.assertEqual((summary["submitted_total"], summary["awaiting_review"]), (1, expected))
+			person = next(person for person in get_work_log_team(month=month)["people"] if person.name == self.employee)
+			self.assertEqual((person.submitted, person.total_hours), (expected, hours))
 
 	def test_an_approver_without_a_team_still_gets_requests(self):
 		access = {"can_review_team": False, "can_open_time_leave": True, "employee": None, "is_hr": False}

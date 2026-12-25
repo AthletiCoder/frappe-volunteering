@@ -15,7 +15,7 @@ from volunteering.volunteering.attendance_service import get_holiday_info, is_gr
 from volunteering.volunteering.employee_requirements import requirements_by_employee, work_logs_disabled
 from volunteering.volunteering.hr_policy import is_policy_manager
 from volunteering.volunteering.people_management import SEVAMRITA_COMPANY
-from volunteering.volunteering.work_log_portal import _month, day_status, in_employment, leave_on, work_logging_access
+from volunteering.volunteering.work_log_portal import REVIEW_FROM, _month, awaits_review, day_status, in_employment, leave_on, work_logging_access
 
 SCOPES = ("everyone", "reports")
 QUEUE_LIMIT = 200
@@ -87,7 +87,7 @@ def month_days(people, first, last, shows_attendance, all_days_off=False):
 			look = status == "Holiday" or ((active or all_days_off) and in_employment(person, day))
 			holiday = get_holiday_info(person.name, day) if look else None
 			days.append({
-				"date": day.isoformat(), "status": status, "missing": status == "Not filled" and day <= closed,
+				"date": day.isoformat(), "status": status, "to_review": awaits_review(status, day), "missing": status == "Not filled" and day <= closed,
 				"attendance": attendance.get((person.name, day), ""),
 				"log": log.name if active else "", "hours": log.total_hours if active else None,
 				"cancelled": log.name if log and not active else "",
@@ -121,7 +121,7 @@ def get_team_month(month: str = "", scope: str = ""):
 
 @frappe.whitelist(methods=["POST"])
 def get_logs_to_review(scope: str = ""):
-	"""Submitted work logs nobody has reviewed, oldest first."""
+	"""Submitted work logs nobody has reviewed, oldest first, from the day reviews began."""
 	from volunteering.volunteering.time_leave_portal import access as request_access
 
 	access = work_logging_access()
@@ -131,7 +131,7 @@ def get_logs_to_review(scope: str = ""):
 		return {"scope": "", "scopes": [], "can_review_requests": True, "employees": [], "rows": [], "total": 0}
 	options, filters = _access(scope)
 	names = frappe.get_all("Employee", filters=filters, pluck="name", limit_page_length=0)
-	waiting = {"employee": ["in", names or ["__none__"]], "docstatus": 1, "status": "Submitted"}
+	waiting = {"employee": ["in", names or ["__none__"]], "docstatus": 1, "status": "Submitted", "date": [">=", REVIEW_FROM]}
 	rows = frappe.get_all(
 		"Daily Work Log", filters=waiting, fields=["name", "employee", "employee_name", "date", "total_hours", "modified"],
 		order_by="date asc, employee_name asc", limit_page_length=QUEUE_LIMIT,
