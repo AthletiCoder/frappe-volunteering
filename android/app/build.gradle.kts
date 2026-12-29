@@ -28,8 +28,8 @@ android {
         applicationId = if (erpApp) "org.sevamrita.erp" else "org.sevamrita.mobile"
         minSdk = 26
         targetSdk = 35
-        versionCode = if (erpApp) 1 else 33
-        versionName = if (erpApp) "0.1.0" else "0.6.9"
+        versionCode = if (erpApp) 1 else 34
+        versionName = if (erpApp) "0.1.0" else "0.7.0"
         manifestPlaceholders["appLabel"] = appName
         manifestPlaceholders["appIcon"] = "@drawable/ic_launcher"
         buildConfigField("String", "APP_NAME", "\"$appName\"")

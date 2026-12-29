@@ -1,10 +1,10 @@
 {
   "package_name": "org.sevamrita.mobile",
-  "version_code": 33,
-  "version_name": "0.6.9",
+  "version_code": 34,
+  "version_name": "0.7.0",
   "min_sdk": 26,
-  "size_bytes": 2497138,
-  "sha256": "b36b2ca40b2999619b7d19ec58276c9e3a5bc317b8e33f9b6ab21122dfa9f6e4",
-  "apk_url": "https://sevamrita.m.frappe.cloud/assets/volunteering/android_updates/SF-Tasks-0.6.9.apk",
-  "release_notes": "# SF Tasks 0.6.9\n\n- Work logs: monthly calendars, compact hour/minute entry, and reporting-manager team review.\n- Time and leave: employee requests, remaining paid and compensatory leave, HR policy controls, holidays and payroll guidance.\n- People centre Guide: policy headings and bullet points, with organisation and work-location sections removed.\n- Trackers: add and edit stages between existing stages without losing the current workflow position.\n\nThe work-log and time/leave services require the matching ERP backend changes. Building or installing this APK does not deploy the backend."
+  "size_bytes": 2513522,
+  "sha256": "a7a1f87e053837f7300a0e543d28cdc1d72c85b891377b59380749356ac20230",
+  "apk_url": "https://sevamrita.m.frappe.cloud/assets/volunteering/android_updates/SF-Tasks-0.7.0.apk",
+  "release_notes": "# SF Tasks 0.7.0\n\n- Leave follows the policy from 1 January 2027: earned leave and casual leave, each with its balance and next credit.\n- If your balance does not cover a request, the app shows which days would be unpaid before you send it.\n- A warning appears if working on a day off, or swapping one, would mean more than 10 days in a row without a full day off.\n- Managers see that warning on the request, and are told when earned leave they refuse stays on record.\n- The staff guide has the 2027 rules for leave, work on days off and payment for unused leave.\n- If HR has turned leave or work logging off for you, the app says so.\n\nChat, tasks, trackers and the way you log work have not changed. The live site must be updated first."
 }
