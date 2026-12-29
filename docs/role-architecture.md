@@ -45,9 +45,9 @@ These are removed / migrated away — authority is Grade + Employee fields:
 
 `volunteering.patches.migrate_authority_to_grade` copies authority onto
 `Employee.grade` and leaves the roles in place; `volunteering/authority.py` still
-accepts them as a fallback. Enable
-`volunteering.patches.remove_obsolete_board_roles` in `patches.txt` to delete the
-roles, after which grade and `department_head` are the only sources of authority.
+accepts them as a fallback. `volunteering.patches.remove_obsolete_board_roles`
+then deletes the roles, after which grade and `department_head` are the only
+sources of authority.
 
 The limits child table keeps the fieldname `designation` (to avoid a DB rename);
 its values are Employee Grades and the field is labelled **Grade**.
