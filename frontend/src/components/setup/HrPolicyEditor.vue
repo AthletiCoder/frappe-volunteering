@@ -94,7 +94,7 @@ const weekdayKeys = new Set(['weekly_off_day', 'swap_off_day', 'swap_notice_week
 const booleanKeys = new Set(['comp_half_day_enabled', 'allow_negative_paid_leave', 'apply_to_unpaid', 'attendance_based_payroll', 'calendar_day_payroll', 'pf_enabled', 'pt_enabled']);
 const laterPolicy = computed(() => (workspace.value?.history || []).map(row => row.effective_from).filter(day => day > effectiveFrom.value).sort()[0]);
 const quarterKeys = new Set(['monthly_leave', 'carry_forward_days', 'full_day_hours', 'half_day_hours', 'comp_hours']);
-const stepFor = key => key === 'earned_leave_days' ? '0.5' : quarterKeys.has(key) ? '0.25' : key === 'pf_employee_rate' || key === 'pf_employer_rate' ? '0.01' : '1';
+const stepFor = key => quarterKeys.has(key) ? '0.25' : key === 'pf_employee_rate' || key === 'pf_employer_rate' ? '0.01' : '1';
 const formatDate = value => new Date(`${value}T12:00:00`).toLocaleDateString('en-IN', { dateStyle: 'medium' });
 const api = 'volunteering.volunteering.hr_policy.';
 const editor = ref(null), form = reactive({});

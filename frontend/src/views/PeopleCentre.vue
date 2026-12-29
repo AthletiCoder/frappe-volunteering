@@ -38,9 +38,9 @@ const dateLabel=value=>new Date(`${value}T12:00:00`).toLocaleDateString('en-IN',
 const monthLabel=value=>new Date(2000,Number(value)-1,1).toLocaleDateString('en-IN',{month:'long'});
 // Leave credited on fixed dates (from January 2027) or every month (before that).
 const leavePoints=p=>p.earned_leave_days||p.casual_leave_days?[
-   {label:'Earned leave',text:`${p.earned_leave_days} days a year: half on 1 January and half on 1 July. Up to ${p.carry_forward_days} days carry into the next year.`},
+   {label:'Earned leave',text:`${p.earned_leave_days} days a year, a quarter every three months from 1 January. Up to ${p.carry_forward_days} days carry into the next year.`},
    {label:'Casual leave',text:`${p.casual_leave_days} days a year, a quarter every three months from 1 January. Unused days end with the year.`},
-   {label:'Joining during the year',text:'Both are given on your joining date for the months left, counting the joining month in full.'},
+   {label:'Joining during the year',text:'On your joining date you get both for the months left in that quarter, counting the joining month in full. Regular credits start with the next quarter.'},
    {label:'More than your balance',text:'Extra days can only be taken as unpaid leave.'}]:[
    {label:'Leave earned',text:`${p.monthly_leave??2.5} days each month (${Number(p.monthly_leave??2.5)*12} days a year).`},
    {label:'Carry-forward',text:`Up to ${p.carry_forward_days??15} days into the next leave year.`}];

@@ -74,7 +74,7 @@ def _workspace():
 			"balance_changed": bool(row and flt(row.previous_balance, 3) != now),
 		})
 	return {"start": str(start), "before": str(add_days(start, -1)), "started": getdate(nowdate()) >= start, "limit": policy["carry_forward_days"],
-		"first_credits": {"earned": policy["earned_leave_days"] / 2, "casual": policy["casual_leave_days"] / 4}, "rows": rows}
+		"first_credits": {"earned": policy["earned_leave_days"] / 4, "casual": policy["casual_leave_days"] / 4}, "rows": rows}
 
 
 @frappe.whitelist(methods=["POST"])

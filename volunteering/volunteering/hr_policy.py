@@ -36,7 +36,7 @@ DEFAULTS = {
 	"pt_middle_rate": 175, "pt_regular_rate": 200, "pt_february_rate": 300,
 }
 FRACTIONS = frozenset({
-	"full_day_hours", "half_day_hours", "comp_hours", "monthly_leave", "carry_forward_days", "earned_leave_days",
+	"full_day_hours", "half_day_hours", "comp_hours", "monthly_leave", "carry_forward_days",
 	"pf_employee_rate", "pf_employer_rate",
 })
 LABELS = {
@@ -44,7 +44,7 @@ LABELS = {
 	"swap_notice_weekday": "Swap request deadline", "work_log_days": "Days allowed to log work",
 	"full_day_hours": "Hours for a full working day", "comp_hours": "Hours for a compensatory day",
 	"comp_valid_months": "Compensatory leave validity (months)", "comp_half_day_enabled": "Allow half-day compensatory credit automatically",
-	"earned_leave_days": "Earned leave a year (half on 1 January, half on 1 July)", "casual_leave_days": "Casual leave a year (a quarter every three months)",
+	"earned_leave_days": "Earned leave a year (a quarter every three months)", "casual_leave_days": "Casual leave a year (a quarter every three months)",
 	"monthly_leave": "Paid leave earned each month", "carry_forward_days": "Maximum carry-forward days",
 	"leave_year_start_month": "First month of leave year", "short_leave_days": "Short leave limit (days)",
 	"extended_notice_days": "Notice for extended leave (days)", "emergency_max_days": "Emergency leave limit (days)",
@@ -143,8 +143,6 @@ def clean_policy(raw):
 		frappe.throw(_("The alternative weekly off must be a different day."))
 	if any(values[key] * 4 != round(values[key] * 4) for key in ("monthly_leave", "carry_forward_days")):
 		frappe.throw(_("Monthly leave and carry-forward must use quarter-day increments, for example 2.5 or 2.75."))
-	if values["earned_leave_days"] * 2 % 1:
-		frappe.throw(_("Yearly earned leave must be in whole or half days."))
 	if fixed_credits(values) and values["monthly_leave"]:
 		frappe.throw(_("Leave is credited either every month or on fixed dates. Set the monthly leave to 0 to use the yearly amounts."))
 	return values

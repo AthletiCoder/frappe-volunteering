@@ -165,7 +165,7 @@ To apply for leave, open a [Leave Application](/app/leave-application/new). Choo
 
 | Type | Use it for |
 |------|-----------|
-| **Earned Leave** (shown as Privilege Leave in some screens) | Normal paid leave. From 1 January 2027: 20 days a year, half on 1 January and half on 1 July. |
+| **Earned Leave** (shown as Privilege Leave in some screens) | Normal paid leave. From 1 January 2027: 20 days a year, 5 every three months. |
 | **Casual Leave** | From 1 January 2027: 10 days a year, 2.5 every three months. Unused days end with the year. |
 | **Leave Without Pay** | Time off with no pay. |
 

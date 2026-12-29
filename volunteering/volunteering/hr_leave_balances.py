@@ -178,18 +178,17 @@ def scheduled_credits(employee, start):
 	rows = []
 	if first > 11: return rows
 	policy = policy_on(max(start, joined))
+	quarters = range(0, 12, 3)
 	if joined >= start:
-		# The joining month counts in full and a part day is rounded up. Casual leave is given once in this year.
-		rows.append((joined, PAID, math.ceil(round(policy["earned_leave_days"] / 2 * (6 - first % 6) / 6, 6))))
-		if policy["casual_leave_days"]:
-			rows.append((joined, CASUAL, max(2, math.ceil(round(policy["casual_leave_days"] * (12 - first) / 12, 6)))))
-		halves, quarters = range(first // 6 * 6 + 6, 12, 6), ()
-	else:
-		halves, quarters = range(0, 12, 6), range(0, 12, 3)
-	for leave_type, months, field in ((PAID, halves, "earned_leave_days"), (CASUAL, quarters, "casual_leave_days")):
-		for month in months:
+		# Joiners get the months left in their quarter, the joining month in full, rounded up. Casual leave is at least 2 days.
+		left, quarters = 3 - first % 3, range(first // 3 * 3 + 3, 12, 3)
+		for leave_type, field, least in ((PAID, "earned_leave_days", 0), (CASUAL, "casual_leave_days", 2)):
+			quarter = flt(policy[field]) / 4
+			rows.append((joined, leave_type, min(quarter, max(least, math.ceil(round(quarter * left / 3, 6))))))
+	for leave_type, field in ((PAID, "earned_leave_days"), (CASUAL, "casual_leave_days")):
+		for month in quarters:
 			day = getdate(add_months(start, month))
-			rows.append((day, leave_type, flt(policy_on(day)[field]) / (2 if leave_type == PAID else 4)))
+			rows.append((day, leave_type, flt(policy_on(day)[field]) / 4))
 	return [row for row in rows if row[2]]
 
 
@@ -217,11 +216,15 @@ def _ensure_scheduled_balance(employee, day, start):
 		_carry_forward(employee, PAID, allocation, day)
 	comp = current_allocation(employee, COMP, day)
 	if comp: _carry_forward(employee, COMP, frappe.get_doc("Leave Allocation", comp.name), day)
-	posted = set(frappe.get_all("HR Leave Posting", filters={"employee": employee, "source": "Scheduled credit"}, pluck="unique_key"))
+	posted = {row.unique_key: flt(row.days) for row in frappe.get_all("HR Leave Posting", filters={"employee": employee,
+		"source": ["in", ["Scheduled credit", "Policy start"]]}, fields=["unique_key", "days"])}
 	for credit_day, leave_type, days in scheduled_credits(employee, start):
 		key = _credit_key(employee, leave_type, credit_day)
 		if credit_day <= day and key not in posted and leave_applies(employee, credit_day):
 			post_leave(employee, leave_type, days, credit_day, "Earned leave" if leave_type == PAID else "Casual leave", "Scheduled credit", str(credit_day), key)
+		elif key in posted and is_policy_start(start) and posted[key] != days and f"{key}:quarterly" not in posted:
+			# The first version of this policy credited earned leave every half-year and joiners for more than their quarter.
+			post_leave(employee, leave_type, days - posted[key], credit_day, "Changed to the quarterly credit", "Policy start", str(credit_day), f"{key}:quarterly")
 
 
 def _movements(employee, leave_type, start, end, exclude=None, include_open=False):

@@ -104,33 +104,35 @@ class TestLeavePolicy2027(IntegrationTestCase):
 		self.assertEqual(opening.policy_start(), START)
 
 	def test_credits_follow_the_fixed_dates_and_are_given_once(self):
-		self.assertEqual(self.credit("2027-01-01"), (10, 2.5))
-		self.assertEqual(self.credit("2027-03-31"), (10, 2.5))
+		self.assertEqual(self.credit("2027-01-01"), (5, 2.5))
+		self.assertEqual(self.credit("2027-03-31"), (5, 2.5))
 		self.assertEqual(self.credit("2027-04-01"), (10, 5))
-		self.assertEqual(self.credit("2027-07-01"), (20, 7.5))
+		self.assertEqual(self.credit("2027-07-01"), (15, 7.5))
+		self.assertEqual(self.credit("2027-10-01"), (20, 10))
 		balances.ensure_current_balance(self.employee)
 		self.assertEqual(self.credit("2027-12-31"), (20, 10))
-		self.assertEqual(self.credit("2028-01-01"), (30, 2.5), "Earned leave carries over and casual leave does not.")
+		self.assertEqual(self.credit("2028-01-01"), (25, 2.5), "Earned leave carries over and casual leave does not.")
 
 	def test_carry_forward_stops_at_45(self):
 		self.on("2027-12-31")
 		self.enter(40)
 		self.assertEqual(self.credit("2027-12-31")[0], 60)
-		self.assertEqual(self.credit("2028-01-01")[0], 55)
+		self.assertEqual(self.credit("2028-01-01")[0], 50)
 		self.assertIn("15 days above the 45-day limit", frappe.db.get_value("HR Leave Posting", {"employee": self.employee, "source": "Carry forward", "leave_type": EARNED}, "reason"))
 
 	def test_new_joiners_match_the_policy_examples(self):
-		for joined, casual, earned in (("2027-01-15", 10, 10), ("2027-03-20", 9, 7), ("2027-06-25", 6, 2), ("2027-07-15", 5, 10),
-			("2027-08-20", 5, 9), ("2027-10-15", 3, 5), ("2027-12-25", 2, 2)):
+		for joined, casual, earned in (("2027-01-15", 2.5, 5), ("2027-02-28", 2, 4), ("2027-03-20", 2, 2), ("2027-04-01", 2.5, 5),
+			("2027-08-20", 2, 4), ("2027-10-15", 2.5, 5), ("2027-12-25", 2, 2)):
 			self.join(joined)
 			rows = balances.scheduled_credits(self.employee, START)
 			with self.subTest(joined):
-				self.assertEqual([(str(day), days) for day, kind, days in rows if kind == CASUAL], [(joined, casual)])
-				self.assertEqual([(str(day), days) for day, kind, days in rows if kind == EARNED],
-					[(joined, earned)] + ([("2027-07-01", 10)] if joined < "2027-07" else []))
+				later = [day for day in ("2027-04-01", "2027-07-01", "2027-10-01") if day > joined]
+				self.assertEqual([(str(day), days) for day, kind, days in rows if kind == CASUAL], [(joined, casual), *((day, 2.5) for day in later)])
+				self.assertEqual([(str(day), days) for day, kind, days in rows if kind == EARNED], [(joined, earned), *((day, 5) for day in later)])
 		self.join("2027-03-20")
-		self.assertEqual(self.credit("2027-03-20"), (7, 9))
-		self.assertEqual(self.credit("2028-01-01"), (27, 2.5))
+		self.assertEqual(self.credit("2027-03-20"), (2, 2))
+		self.assertEqual(self.credit("2027-04-01"), (7, 4.5))
+		self.assertEqual(self.credit("2028-01-01"), (22, 2.5))
 
 	def test_hr_opening_replaces_the_old_balance(self):
 		self.on("2026-12-24")
@@ -140,26 +142,26 @@ class TestLeavePolicy2027(IntegrationTestCase):
 		self.assertEqual((row["current_balance"], row["added"], row["balance_changed"]), (old, False, False))
 		self.assertEqual(self.earned("2026-12-24"), old, "Nothing changes before 1 January.")
 		self.assertEqual(self.enter(14)["opening"]["days"], 14, "HR can change it until then.")
-		self.assertEqual(self.credit("2027-01-01"), (24, 2.5))
+		self.assertEqual(self.credit("2027-01-01"), (19, 2.5))
 		balances.ensure_current_balance(self.employee)
-		self.assertEqual(self.earned("2027-01-01"), 24)
+		self.assertEqual(self.earned("2027-01-01"), 19)
 		with self.assertRaisesRegex(frappe.ValidationError, "already in use"):
 			self.enter(20)
 		frappe.set_user(self.hr)
 		balances.adjust_leave_balance(self.employee, -1, REASON, uuid.uuid4().hex)
 		balances.adjust_leave_balance(self.employee, 1, REASON, uuid.uuid4().hex, CASUAL)
-		self.assertEqual((self.earned("2027-01-01"), self.casual("2027-01-01")), (23, 3.5))
+		self.assertEqual((self.earned("2027-01-01"), self.casual("2027-01-01")), (18, 3.5))
 
 	def test_opening_after_the_start_minus_balances_and_payout(self):
-		self.assertEqual(self.credit("2027-01-05"), (10, 2.5))
+		self.assertEqual(self.credit("2027-01-05"), (5, 2.5))
 		self.assertTrue(self.enter(-2)["added"])
-		self.assertEqual(self.earned("2027-01-05"), 8)
+		self.assertEqual(self.earned("2027-01-05"), 3)
 
 	def test_leave_above_45_is_paid_out_at_the_rate_hr_enters(self):
 		self.on("2026-12-24")
 		row = self.enter(52.5, 1100)["opening"]
 		self.assertEqual((row["days"], row["paid_out_days"], row["payout_amount"]), (45, 7.5, 8250))
-		self.assertEqual(self.credit("2027-01-01")[0], 55)
+		self.assertEqual(self.credit("2027-01-01")[0], 50)
 
 	def test_an_older_allocation_that_runs_past_january_is_closed(self):
 		self.on("2026-12-24")
@@ -168,7 +170,7 @@ class TestLeavePolicy2027(IntegrationTestCase):
 		doc.submit()
 		self.assertEqual(self.credit("2026-12-24")[0], 18)
 		self.enter(6)
-		self.assertEqual(self.credit("2027-01-01"), (16, 2.5))
+		self.assertEqual(self.credit("2027-01-01"), (11, 2.5))
 		self.assertEqual(getdate(frappe.db.get_value("Leave Allocation", doc.name, "to_date")), date(2026, 12, 31))
 		self.assertEqual(self.earned("2026-12-31"), 18)
 
@@ -176,7 +178,35 @@ class TestLeavePolicy2027(IntegrationTestCase):
 		self.on("2027-01-03")
 		balances.ensure_allocation(self.employee, EARNED, START)
 		balances.post_leave(self.employee, EARNED, 2.5, START, "Monthly earned leave", "Monthly accrual", "x", f"monthly:{self.employee}:2027-01")
-		self.assertEqual(self.credit("2027-01-03"), (10, 2.5))
+		self.assertEqual(self.credit("2027-01-03"), (5, 2.5))
+
+	def test_half_yearly_credits_already_given_are_corrected_once(self):
+		def given(day, joined, earned, casual):
+			self.join(joined)
+			self.on(day)
+			with patch.object(balances, "scheduled_credits", return_value=[(getdate(max(joined, "2027-01-01")), EARNED, earned), (getdate(max(joined, "2027-01-01")), CASUAL, casual)]):
+				balances.ensure_current_balance(self.employee)
+			self.assertEqual((self.earned(day), self.casual(day)), (earned, casual))
+		given("2027-01-02", "2025-06-01", 10, 2.5)
+		# Eight days already approved: the correction still goes through and shows what is owed.
+		self.insert_leave("2027-01-04", "2027-01-12", 8)
+		self.assertEqual(self.credit("2027-01-14"), (-3, 2.5))
+		self.assertEqual(self.credit("2027-01-15"), (-3, 2.5))
+		self.assertEqual(self.credit("2027-04-01"), (2, 5))
+		for doctype in ("Leave Application", "Leave Allocation", "Leave Adjustment", "Leave Ledger Entry", "HR Leave Posting"):
+			frappe.db.delete(doctype, {"employee": self.employee})
+		given("2027-01-15", "2027-01-11", 10, 10)
+		self.assertEqual(self.credit("2027-01-16"), (5, 2.5))
+		self.assertEqual(self.credit("2027-04-01"), (10, 5))
+
+	def insert_leave(self, first, last, days):
+		frappe.set_user("Administrator")
+		doc = frappe.get_doc({"doctype": "Leave Application", "employee": self.employee, "leave_type": EARNED, "from_date": first, "to_date": last,
+			"status": "Approved", "total_leave_days": days, "company": "Sevamrita Foundation", "posting_date": first})
+		doc.name = frappe.generate_hash(length=12)
+		doc.docstatus = 1
+		doc.db_insert()
+		doc.create_leave_ledger_entry()
 
 	def test_only_hr_enters_openings_and_not_their_own(self):
 		self.on("2026-12-24")
@@ -192,6 +222,8 @@ class TestLeavePolicy2027(IntegrationTestCase):
 				self.enter(days)
 
 	def test_a_request_beyond_the_balance_is_split_with_the_notice_of_the_whole_absence(self):
+		self.on("2027-01-04")
+		self.enter(5)
 		self.credit("2027-01-04")
 		details, result = self.ask("2027-01-25", "2027-02-06")
 		self.assertEqual([(row["type"], row["from_date"], row["to_date"], row["days"]) for row in result["split"]],
@@ -217,7 +249,7 @@ class TestLeavePolicy2027(IntegrationTestCase):
 
 	def test_splitting_does_not_shorten_the_notice(self):
 		self.on("2027-01-04")
-		self.enter(-8)
+		self.enter(-3)
 		self.credit("2027-01-04")
 		details, result = self.ask("2027-01-11", "2027-01-15")
 		self.assertEqual([row["days"] for row in result["split"]], [2, 3])
@@ -240,9 +272,9 @@ class TestLeavePolicy2027(IntegrationTestCase):
 		self.assertIn(CASUAL, portal.request_types())
 		self.assertIn("Optional Holiday", portal.request_types())
 		self.assertIsNone(self.ask("2027-01-12", "2027-01-13", CASUAL)[1]["split"])
-		self.assertEqual([row["days"] for row in self.ask("2027-01-18", "2027-01-30")[1]["split"]], [10, 2])
+		self.assertEqual([row["days"] for row in self.ask("2027-01-18", "2027-01-30")[1]["split"]], [5, 7])
 		frappe.set_user("Administrator")
-		self.enter(5)
+		self.enter(7)
 		self.assertIsNone(self.ask("2027-01-18", "2027-01-30")[1]["split"])
 		with self.assertRaisesRegex(frappe.ValidationError, "Casual leave starts"):
 			portal.submit_time_request({"type": CASUAL, "from_date": "2026-12-29", "to_date": "2026-12-29", "reason": REASON}, uuid.uuid4().hex)
@@ -251,7 +283,7 @@ class TestLeavePolicy2027(IntegrationTestCase):
 
 	def test_january_leave_approved_in_december_comes_out_of_the_new_balance(self):
 		self.on("2026-12-24")
-		self.enter(5)
+		self.enter(10)
 		details, _result = self.ask("2027-01-18", "2027-01-20")
 		row = portal.submit_time_request(details, uuid.uuid4().hex)
 		frappe.set_user(self.manager)
@@ -264,7 +296,7 @@ class TestLeavePolicy2027(IntegrationTestCase):
 
 	def test_an_ill_person_cannot_avoid_the_certificate_through_a_split(self):
 		self.on("2027-01-04")
-		self.enter(-9)
+		self.enter(-4)
 		self.credit("2027-01-06")
 		details, result = self.ask("2027-01-06", "2027-01-08", category="Medical", manager_notified_on="2027-01-06")
 		self.assertEqual([row["days"] for row in result["split"]], [1, 2])

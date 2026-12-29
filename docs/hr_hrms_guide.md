@@ -64,13 +64,16 @@ remains available to volunteers. Annual leave uses January–December. Until
 
 ### Leave from 1 January 2027
 
-- **Earned leave:** 20 days a year, 10 on 1 January and 10 on 1 July. Up to 45
-  days carry into the next year. The system still stores it as "Privilege
-  Leave", the name the installed Android app uses.
+- **Earned leave:** 20 days a year, 5 on 1 January, 1 April, 1 July and
+  1 October. Up to 45 days carry into the next year. The system still stores it
+  as "Privilege Leave", the name the installed Android app uses.
 - **Casual leave:** 10 days a year, 2.5 each quarter. It ends with the year.
-- **Joiners:** both are given on the joining date for the months left, counting
-  the joining month in full and rounding part days up. Casual leave is at least
-  2 days.
+- **Joiners:** on the joining date they get both for the months left in that
+  quarter only, counting the joining month in full: 5, 4 or 2 earned days and
+  2.5, 2 or 2 casual days for joining in its first, second or third month. The
+  regular credits start with the next quarter.
+- **If the site was updated late:** credits already given under the earlier
+  half-yearly version are corrected once, automatically.
 - **Not enough balance:** nobody can take more paid leave than they have. The
   request form offers to split it into paid and unpaid parts, which are sent as
   separate requests. Credits due by the date of the leave are counted.
