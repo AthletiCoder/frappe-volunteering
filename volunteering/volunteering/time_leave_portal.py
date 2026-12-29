@@ -121,7 +121,7 @@ def _normal_row(doc):
 		"can_decide": doc.status == "Open" and _can_decide_doc(doc),
 		"can_cancel": doc.status == "Open" and (is_policy_manager() or frappe.db.get_value("Employee", doc.employee, "user_id") == frappe.session.user),
 		"can_reverse": doc.status == "Approved" and is_policy_manager(),
-		"hr_exception_reason": doc.get("hr_exception_reason"), "decision_reason": doc.get("decision_reason"),
+		"hr_exception_reason": doc.get("hr_exception_reason"), "decision_reason": doc.get("sf_decision_reason" if leave else "decision_reason"),
 		"decision_by": doc.get("decision_by"), "decision_on": doc.get("decision_on"), "requires_hr": bool(doc.get("requires_hr")),
 		"requested_status": doc.get("requested_status"), "certificate_url": doc.get("sf_medical_certificate"),
         "manager_notified_on":doc.get("sf_manager_notified_on"),"childbirth_date":doc.get("sf_childbirth_date"),"parental_case":doc.get("sf_parental_case"),
@@ -406,6 +406,7 @@ def _decide_request(doctype, name, action, expected_modified, reason="", overrid
 			doc.flags.hr_exception_reason = override; doc.flags.decision_reason = reason
 			doc.status = "Approved" if action == "approve" else "Rejected"
 			doc.flags.ignore_permissions = True; doc.save(ignore_permissions=True); doc.submit()
+		doc.db_set("sf_decision_reason", reason or override, update_modified=False)
 		if action != "approve":
 			from volunteering.volunteering.attendance_service import process_employee_attendance
 			for offset in range((getdate(doc.to_date)-getdate(doc.from_date)).days+1):

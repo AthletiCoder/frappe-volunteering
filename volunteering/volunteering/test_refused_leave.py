@@ -51,6 +51,10 @@ class TestRefusedLeave(payout_tests.PayoutCase):
 		self.assertEqual((record.days, str(record.applied_on)[:4], str(record.refused_on), record.refused_by, record.reason, record.counted),
 			(3, str(record.applied_on)[:4], "2027-01-04", self.manager, BUSY, 1))
 		self.assertEqual(self.earned("2027-02-28"), 25, "Refused leave is not used.")
+		frappe.set_user(self.staff)
+		shown = next(item for item in portal.get_time_workspace()["requests"] if item["name"] == row["name"])
+		self.assertEqual((shown["status"], shown["decision_reason"]), ("Rejected", BUSY), "The employee sees why.")
+		frappe.set_user("Administrator")
 		mine = next(item for item in balances.balances_on(self.employee) if item["leave_type"] == EARNED)
 		self.assertEqual(mine["refused_days"], 3)
 		self.refuse("2027-01-05", "2027-02-08", "2027-02-08", CASUAL)

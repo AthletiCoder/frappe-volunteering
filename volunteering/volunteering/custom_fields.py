@@ -20,6 +20,7 @@ CUSTOM_FIELDS = {
 		{"fieldname": "sf_eligibility_verified_by", "label": "Eligibility verified by HR", "fieldtype": "Link", "options": "User", "read_only": 1},
 		{"fieldname": "sf_eligibility_reason", "label": "Eligibility verification notes", "fieldtype": "Small Text", "read_only": 1},
 		{"fieldname": "sf_policy_revision", "label": "HR policy", "fieldtype": "Link", "options": "HR Policy Revision", "read_only": 1, "no_copy": 1},
+		{"fieldname": "sf_decision_reason", "label": "Decision reason", "fieldtype": "Small Text", "read_only": 1, "no_copy": 1},
 		{"fieldname": "sf_request_key", "label": "Portal request reference", "fieldtype": "Data", "hidden": 1, "no_copy": 1},
 		{"fieldname": "sf_request_fingerprint", "label": "Request fingerprint", "fieldtype": "Data", "hidden": 1, "no_copy": 1},
 		{"fieldname": "hr_exception_reason", "label": "HR exception reason", "fieldtype": "Small Text", "insert_after": "description"},
