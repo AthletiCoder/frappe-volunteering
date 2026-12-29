@@ -9,6 +9,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, cstr, now_datetime
 
+from volunteering.volunteering import budget_periods
 from volunteering.volunteering import project_workspace as workspace
 from volunteering.volunteering.home_cutover import home_project_names, require_home_project
 
@@ -50,6 +51,7 @@ def validate_request_mutation(doc):
 def project_values(doc):
 	return {
 		**{field: doc.get(field) or "" for field in workspace.DETAIL_FIELDS + workspace.FINANCIAL_FIELDS},
+		"budget_period": budget_periods.period_of(doc),
 		"participants": [
 			{"user": row.user, "access_level": row.get("access_level") or "Basic"}
 			for row in doc.get("project_participants") or []
@@ -60,6 +62,7 @@ def project_values(doc):
 				"employee_label": row.employee_label or "",
 				"approved_amount": row.approved_amount or 0,
 				"is_active": cint(row.is_active),
+				**budget_periods.row_periods(doc, row.budget_key),
 			}
 			for row in doc.get("account_budgets") or []
 		],
@@ -170,8 +173,11 @@ def _data(data, project=None):
 				"employee_label",
 				"approved_amount",
 				"is_active",
+				"periods",
 			}:
 				frappe.throw(_("Project proposals contain expense labels and budgets, not ledger accounts."))
+			if "periods" in row:
+				row["periods"] = budget_periods.clean_periods(row["periods"])
 			if not row.get("budget_key"):
 				row["budget_key"] = frappe.generate_hash(length=20)
 			elif frappe.db.exists(
@@ -235,7 +241,8 @@ def _normalise_expense_breakup(project):
 	if primary:
 		primary.employee_label = OTHERS_LABEL
 		primary.approved_amount = float(remainder)
-		primary.is_active = int(remainder > 0)
+		# With period budgets, the remainder is money not yet allotted to a period.
+		primary.is_active = int(remainder > 0 and not budget_periods.is_periodic(project))
 	for duplicate in others[1:]:
 		project.remove(duplicate)
 	return project
@@ -418,6 +425,7 @@ def save_proposal(data, proposal=None, project=None, modified=None, reason="", a
 			},
 			**patch,
 		}
+	patch = budget_periods.keep_unseen_periods(patch, before, project_doc)
 	if not doc:
 		doc = frappe.new_doc("Project Proposal")
 		doc.update(
@@ -506,9 +514,7 @@ def _candidate(doc):
 	if "participants" in data:
 		project.set("project_participants", data["participants"])
 	if "account_budgets" in data:
-		from volunteering.volunteering.project_account_mapping import resolve_budget_rows
-
-		project.set("account_budgets", resolve_budget_rows(project, data["account_budgets"]))
+		budget_periods.apply_budget_rows(project, data["account_budgets"])
 	if "financial_closed" in data:
 		project.budget_status = "Closed" if cint(data["financial_closed"]) else "Active"
 	project.project_setup_version = 1
@@ -550,6 +556,9 @@ def review_proposal(proposal, action, modified, comments="", data=None):
 			data, frappe.get_doc("Project", doc.project) if doc.request_kind == "Project Change" else None
 		)
 		before = json.loads(doc.proposal_data or "{}")
+		patch = budget_periods.keep_unseen_periods(
+			patch, before, frappe.get_doc("Project", doc.project) if doc.request_kind == "Project Change" else None
+		)
 		doc.proposal_data = json.dumps(patch, sort_keys=True)
 		doc.title = patch.get("project_name") or doc.title
 		if before != patch:
@@ -573,7 +582,11 @@ def review_proposal(proposal, action, modified, comments="", data=None):
 		candidate = _validate_candidate(doc)
 		normalised = project_values(candidate)
 		stored = json.loads(doc.proposal_data)
-		stored["account_budgets"] = normalised["account_budgets"]
+		# Carried-over money stays on the project; it is not part of a proposal.
+		stored["account_budgets"] = [
+			{key: value for key, value in row.items() if key != "carried"}
+			for row in normalised["account_budgets"]
+		]
 		doc.proposal_data = json.dumps(stored, sort_keys=True)
 		patch = json.loads(doc.proposal_data)
 		if (

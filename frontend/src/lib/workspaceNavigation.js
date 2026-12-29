@@ -114,7 +114,10 @@ export function buildSidebarItems(payload) {
 		if (actions.accounts.some((action) => action.id === "expense_approval_limits"))
 			accounts.unshift({ href: "/volunteering/expense-claim-workflow?view=classification", label: "Classify expense claims", icon: "receipt" });
 	}
-	if (nav.budget_health) accounts.push({ href: "/volunteering/budget-health", label: "Budget health", icon: "chart" });
+	// A Projects Manager without accounts work finds it beside the projects instead.
+	const budgetHealth = nav.budget_health ? [{ href: "/volunteering/budget-health", label: "Budget health", icon: "chart" }] : [];
+	const budgetInProjects = !actions.accounts?.length && (actions.projects || []).some((action) => action.id === "review_project_proposals");
+	if (!budgetInProjects) accounts.push(...budgetHealth);
 	for (const link of payload?.admin || []) accounts.push({ href: link.route, label: link.label, icon: "chart" });
 	addGroup(workspaces, "accounts", "Accounts", "bank", accounts);
 	addGroup(workspaces, "hr", "HR management", "user-plus", hrLinks([...hrPeople, ...hr, ...hrSetup, ...(isHr ? teamTime : []), ...(payload?.people || [])]));
@@ -127,6 +130,7 @@ export function buildSidebarItems(payload) {
 		: [];
 	const projects = actionLinks(actions.projects || []);
 	if (nav.projects && !projects.length) projects.push({ href: "/volunteering/projects?view=approved", label: "Approved projects", icon: "folder-check" });
+	if (budgetInProjects) projects.push(...budgetHealth);
 	addGroup(browse, "projects", "Projects", "folder", projects);
 	// Any future money action remains discoverable even before Home chooses to highlight it.
 	addGroup(browse, "expenses", "Expenses & invoices", "receipt", [

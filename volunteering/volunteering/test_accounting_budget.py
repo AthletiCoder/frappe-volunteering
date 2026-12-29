@@ -307,6 +307,49 @@ class IntegrationTestAccountingBudget(IntegrationTestCase):
 			apply_workflow(frappe.get_doc("Expense Claim", claim.name), "Approve")
 		self.assertEqual(get_account_consumed_amount(self.project, self.expense_account), before + 500)
 
+	def test_monthly_budget_stops_approval_in_a_month_without_enough_money(self):
+		frappe.set_user("Administrator")
+		set_project_budget(
+			self.project,
+			100000,
+			project_control="No Control",
+			account_control="Strict",
+			account_budgets=[(self.expense_account, 1200)],
+		)
+		project = frappe.get_doc("Project", self.project)
+		row = next(row for row in project.account_budgets if row.expense_account == self.expense_account)
+		for other in project.account_budgets:
+			if other != row:
+				other.approved_amount = 0
+		project.budget_period = "Monthly"
+		month = frappe.utils.get_first_day(frappe.utils.nowdate())
+		project.set("period_budgets", [{"budget_key": row.budget_key, "period_start": month, "amount": 1200}])
+		save_test_project(project)
+		self.addCleanup(self._back_to_whole_project)
+
+		def submitted(day):
+			frappe.set_user(self.employee_email)
+			claim = make_expense_claim(self.employee, self.project, amount=700, owner=self.employee_email)
+			claim.expenses[0].expense_date = day
+			claim.save(ignore_permissions=True)
+			apply_workflow(claim, "Submit")
+			claim = self._review_claim(claim)
+			frappe.set_user(self.manager_email)
+			return frappe.get_doc("Expense Claim", claim.name)
+
+		with self.assertRaisesRegex(frappe.ValidationError, "no budget is allotted for"):
+			apply_workflow(submitted(frappe.utils.add_days(month, -1)), "Approve")
+		claim = submitted(month)
+		apply_workflow(claim, "Approve")
+		self.assertEqual(claim.workflow_state, "Pending Accounts Classification")
+		with self.assertRaisesRegex(frappe.ValidationError, "over by"):
+			apply_workflow(submitted(month), "Approve")
+
+	def _back_to_whole_project(self):
+		project = frappe.get_doc("Project", self.project)
+		project.budget_period = "Whole project"
+		save_test_project(project)
+
 	def test_form_has_approval_tab_and_budget_exceedance_label(self):
 		meta = frappe.get_meta("Expense Claim")
 		self.assertTrue(meta.has_field("approval_routing_tab"))

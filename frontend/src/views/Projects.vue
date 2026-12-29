@@ -526,6 +526,17 @@
 							<option v-for="mode in modes" :key="mode">{{ mode }}</option>
 						</select></label
 					>
+					<label class="field-label sm:col-span-2"
+						>Budget period *<select
+							:value="form.budget_period"
+							class="field-input"
+							@change="changePeriod($event.target.value)"
+						>
+							<option v-for="option in PERIOD_OPTIONS" :key="option">
+								{{ option }}
+							</option></select
+						><span class="field-help">{{ periodHelp }}</span></label
+					>
 				</fieldset>
 				<div class="grid sm:grid-cols-3 gap-2 my-4">
 					<div
@@ -587,7 +598,9 @@
 										:value="label"
 									/></datalist
 							></label>
-							<label v-if="row.approved_amount !== undefined" class="field-label"
+							<label
+								v-if="!periodic && row.approved_amount !== undefined"
+								class="field-label"
 								>Budget allocation ({{ companyCurrency }})<input
 									v-model.number="row.approved_amount"
 									type="number"
@@ -603,9 +616,62 @@
 								employee claims</label
 							>
 						</div>
+						<div v-if="periodic" class="mt-3">
+							<BudgetPeriodEditor
+								v-model="row.periods"
+								:period="form.budget_period"
+								:years="budgetYearList"
+								:from="form.expected_start_date || ''"
+								:to="form.expected_end_date || ''"
+								:open-year="currentYear"
+								:disabled="!budgetEditable"
+								:currency="currency"
+							/>
+							<p class="text-sm mt-3">
+								Total for this label:
+								<strong>{{ currency(rowAmount(row)) }}</strong>
+							</p>
+							<p
+								v-for="(amount, start) in row.carried || {}"
+								:key="start"
+								class="field-help mt-1"
+							>
+								Plus {{ currency(amount) }} unspent money carried over into
+								{{ yearLabel(start) }}.
+							</p>
+						</div>
 					</fieldset>
+					<div
+						v-if="periodic && budgetEditable"
+						class="flex flex-wrap items-center gap-3 text-sm"
+					>
+						<button type="button" class="btn-secondary text-sm" @click="addYear">
+							Add {{ yearLabel(addMonths(budgetYearList.at(-1), 12)) }}
+						</button>
+					</div>
+					<div
+						v-if="periodic"
+						class="rounded-xl border border-line bg-accent-soft p-3 text-sm space-y-1"
+					>
+						<div
+							v-for="year in budgetYearList"
+							:key="year"
+							class="flex justify-between gap-3"
+						>
+							<span>{{ yearLabel(year) }}, all labels</span>
+							<strong>{{ currency(yearAllotted(year)) }}</strong>
+						</div>
+						<div class="flex justify-between gap-3">
+							<span>Not yet allotted to a period</span>
+							<strong>{{ currency(breakupRemainder) }}</strong>
+						</div>
+						<p v-if="breakupRemainder > 0" class="field-help">
+							Employees cannot claim this money until you allot it to a label and
+							period.
+						</p>
+					</div>
 					<fieldset
-						v-if="breakupRemainder > 0 || othersBudgetKey"
+						v-else-if="breakupRemainder > 0 || othersBudgetKey"
 						disabled
 						class="rounded-xl border border-line bg-accent-soft p-3"
 					>
@@ -629,7 +695,7 @@
 					Expense break up exceeds the total project budget by
 					{{ currency(breakupOverBy) }}.
 				</p>
-				<p v-else class="field-help mt-3">
+				<p v-else-if="!periodic" class="field-help mt-3">
 					Expense break up total: {{ currency(allocatedTotal) }}. Any unallocated amount
 					is automatically recorded as Others.
 				</p>
@@ -981,6 +1047,21 @@ import PageHeader from "../components/PageHeader.vue";
 import ProjectSpending from "../components/ProjectSpending.vue";
 import Avatar from "../components/Avatar.vue";
 import Icon from "../components/Icon.vue";
+import {
+	activePeriods,
+	addMonths,
+	budgetYears,
+	cleanPeriods,
+	convertPeriods,
+	isPeriodic,
+	periodLabel,
+	PERIOD_OPTIONS,
+	periodsTotal,
+	WHOLE_PROJECT,
+	yearLabel,
+	yearStart,
+} from "../lib/budgetPeriods";
+import BudgetPeriodEditor from "../components/BudgetPeriodEditor.vue";
 import { call } from "../lib/frappe";
 import { loadHomePayload } from "../lib/home";
 
@@ -1237,8 +1318,70 @@ const companyCurrency = computed(
 		options.value.companies.find((row) => row.name === form.company)?.default_currency ||
 		"INR",
 );
-const manualAllocatedTotal = computed(() =>
-	(form.account_budgets || []).reduce((sum, row) => sum + Number(row.approved_amount || 0), 0),
+const periodic = computed(() => isPeriodic(form.budget_period));
+const now = new Date();
+const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+const currentYear = yearStart(today);
+const extraYears = ref([]);
+const budgetYearList = computed(() =>
+	[
+		...new Set([
+			...budgetYears(
+				form.account_budgets,
+				form.expected_start_date,
+				form.expected_end_date,
+				today,
+			),
+			...extraYears.value,
+		]),
+	].sort(),
+);
+const periodHelp = computed(
+	() =>
+		({
+			Monthly:
+				"Each expense counts in the month of its date. Unspent money moves to the next month until 31 March.",
+			Quarterly:
+				"Each expense counts in the quarter of its date. Unspent money moves to the next quarter until 31 March.",
+			Yearly: "Each expense counts in the April–March year of its date. A Projects Manager decides what moves to the next year.",
+		})[form.budget_period] || "One budget for the whole project, whatever the date of the expense.",
+);
+const rowAmount = (row) =>
+	periodic.value ? periodsTotal(row.periods) : Number(row.approved_amount || 0);
+function yearAllotted(year) {
+	return (form.account_budgets || []).reduce(
+		(sum, row) =>
+			sum +
+			Object.entries(row.periods || {}).reduce(
+				(total, [start, amount]) =>
+					total + (yearStart(start) === year ? Number(amount || 0) : 0),
+				0,
+			),
+		0,
+	);
+}
+function addYear() {
+	extraYears.value.push(addMonths(budgetYearList.value.at(-1), 12));
+}
+function changePeriod(next) {
+	const starts = isPeriodic(next)
+		? budgetYearList.value.flatMap((year) =>
+				activePeriods(year, next, form.expected_start_date, form.expected_end_date),
+			)
+		: [];
+	for (const row of form.account_budgets) {
+		const amount = rowAmount(row);
+		row.periods = convertPeriods(row.periods, form.budget_period, next, amount, starts);
+		row.approved_amount = amount;
+	}
+	form.budget_period = next;
+}
+// Rounded, because adding many paise amounts leaves tiny fractions behind.
+const manualAllocatedTotal = computed(
+	() =>
+		Math.round(
+			(form.account_budgets || []).reduce((sum, row) => sum + rowAmount(row), 0) * 100,
+		) / 100,
 );
 const breakupRemainder = computed(() =>
 	Math.max(0, Number(form.total_approved_budget || 0) - manualAllocatedTotal.value),
@@ -1269,6 +1412,7 @@ function populate(data = {}) {
 			total_approved_budget: 0,
 			project_budget_control: "No Control",
 			account_budget_control: "No Control",
+			budget_period: WHOLE_PROJECT,
 			project_type: "",
 			priority: "Medium",
 			participants: options.value.current_user ? [options.value.current_user] : [],
@@ -1279,6 +1423,8 @@ function populate(data = {}) {
 		data,
 	);
 	if (!form.company) form.company = options.value.default_company || "";
+	if (!form.budget_period) form.budget_period = WHOLE_PROJECT;
+	extraYears.value = [];
 	form.participants = [...(form.participants || [])];
 	if (form.participants.some((row) => typeof row === "object")) {
 		form.participants = form.participants.map((row) => row.user);
@@ -1300,6 +1446,7 @@ function populate(data = {}) {
 		)
 		.map((row) => ({
 			...row,
+			periods: { ...(row.periods || {}) },
 			is_active: Boolean(row.is_active),
 			key: ++rowKey,
 		}));
@@ -1394,6 +1541,7 @@ function addAccount() {
 		budget_key: "",
 		employee_label: "",
 		approved_amount: 0,
+		periods: {},
 		is_active: true,
 	});
 }
@@ -1469,8 +1617,21 @@ const financeKeys = [
 	"total_approved_budget",
 	"project_budget_control",
 	"account_budget_control",
+	"budget_period",
 	"financial_closed",
 ];
+// Whole-project rows keep the shape they always had.
+function budgetRow(row, period) {
+	return {
+		budget_key: row.budget_key || "",
+		employee_label: row.employee_label || "",
+		approved_amount: isPeriodic(period)
+			? periodsTotal(row.periods)
+			: Number(row.approved_amount || 0),
+		is_active: Number(row.is_active),
+		...(isPeriodic(period) ? { periods: cleanPeriods(row.periods) } : {}),
+	};
+}
 function valueData(value) {
 	const data = Object.fromEntries(
 		[...detailKeys, ...financeKeys]
@@ -1482,12 +1643,11 @@ function valueData(value) {
 		access_level: "Basic",
 	}));
 	if (value.account_budgets)
-		data.account_budgets = value.account_budgets.map((row) => ({
-			budget_key: row.budget_key || "",
-			employee_label: row.employee_label || "",
-			approved_amount: Number(row.approved_amount || 0),
-			is_active: Number(row.is_active),
-		}));
+		data.account_budgets = value.account_budgets.map((row) =>
+			String(row.employee_label || "").toLowerCase() === "others"
+				? { ...budgetRow(row), approved_amount: Number(row.approved_amount || 0) }
+				: budgetRow(row, value.budget_period),
+		);
 	return data;
 }
 function patchData() {
@@ -1500,18 +1660,15 @@ function patchData() {
 		financeKeys.forEach((key) => {
 			data[key] = key === "financial_closed" ? Boolean(form[key]) : form[key];
 		});
-		data.account_budgets = form.account_budgets.map((row) => ({
-			budget_key: row.budget_key || "",
-			employee_label: row.employee_label || "",
-			approved_amount: Number(row.approved_amount || 0),
-			is_active: Number(row.is_active),
-		}));
+		data.account_budgets = form.account_budgets.map((row) =>
+			budgetRow(row, form.budget_period),
+		);
 		if (breakupRemainder.value > 0 || othersBudgetKey.value) {
 			data.account_budgets.push({
 				budget_key: othersBudgetKey.value,
 				employee_label: "Others",
 				approved_amount: breakupRemainder.value,
-				is_active: Number(breakupRemainder.value > 0),
+				is_active: Number(breakupRemainder.value > 0 && !periodic.value),
 			});
 		}
 	}
@@ -1521,6 +1678,10 @@ function patchData() {
 		? Object.fromEntries(
 				Object.entries(data).filter(
 					([key, value]) =>
+						// Always say which period the amounts belong to.
+						key === "budget_period" ||
+						(key === "account_budgets" &&
+							data.budget_period !== baseline.value.budget_period) ||
 						JSON.stringify(value) !== JSON.stringify(baseline.value[key]),
 				),
 			)
@@ -1651,11 +1812,18 @@ function revisionText(value) {
 	return [
 		`Project: ${data.project_budget_control} · ${currency(data.total_approved_budget)}`,
 		`Expense break up: ${data.account_budget_control}`,
+		`Budget period: ${data.budget_period || WHOLE_PROJECT}`,
 		`Cost centre: ${data.cost_center}`,
-		...(data.account_budgets || []).map(
-			(row) =>
-				`${row.employee_label}: ${currency(row.approved_amount)}${row.is_active ? "" : " (inactive)"}`,
-		),
+		...(data.account_budgets || []).flatMap((row) => [
+			`${row.employee_label}: ${currency(row.approved_amount)}${row.is_active ? "" : " (inactive)"}`,
+			...Object.entries(row.periods || {}).map(
+				([start, amount]) =>
+					`  ${periodLabel(start, data.budget_period)}: ${currency(amount)}`,
+			),
+			...Object.entries(row.carried || {}).map(
+				([start, amount]) => `  Carried over into ${yearLabel(start)}: ${currency(amount)}`,
+			),
+		]),
 		`Financially ${data.financial_closed ? "closed" : "open"}`,
 	].join("\n");
 }

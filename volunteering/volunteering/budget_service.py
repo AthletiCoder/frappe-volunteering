@@ -8,6 +8,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt
 
+from volunteering.volunteering import budget_periods
 from volunteering.volunteering.accounting_dashboard.constants import ACCOUNTS_ROLES
 from volunteering.volunteering.approval_routing import get_document_amount as get_document_amount
 from volunteering.volunteering.authority import BOARD_OF_DIRECTORS, user_has_board_of_directors
@@ -28,17 +29,21 @@ UNASSIGNED_ACCOUNT = "__unassigned__"
 def _project_budget_fields(project):
 	if not project:
 		return frappe._dict()
+	fields = [
+		"company",
+		"budget_status",
+		"project_budget_control",
+		"total_approved_budget",
+		"account_budget_control",
+	]
+	# The column arrives at the end of a site update; claims may be saved before that.
+	if frappe.db.has_column("Project", "budget_period"):
+		fields.append("budget_period")
 	return (
 		frappe.db.get_value(
 			"Project",
 			project,
-			[
-				"company",
-				"budget_status",
-				"project_budget_control",
-				"total_approved_budget",
-				"account_budget_control",
-			],
+			fields,
 			as_dict=True,
 		)
 		or frappe._dict()
@@ -345,6 +350,9 @@ def _budget_violations(doc, project_values, exclude):
 				)
 			)
 
+	if budget_periods.is_periodic(project_values):
+		return violations + budget_periods.document_violations(doc, project_values, exclude)
+
 	account_control = project_values.get("account_budget_control") or "No Control"
 	if account_control == "No Control" or doc.get("home_purchase_request_key"):
 		# Home orders reserve the project total. Accounts assigns the ledger
@@ -409,12 +417,15 @@ def _account_budget_violations(project, control, allocations, amounts, exclude=N
 
 def get_supplier_bill_budget_violations(invoice):
 	"""Check the actual allocation of a Home supplier bill before it is posted."""
-	mode = _project_budget_fields(invoice.project).get("account_budget_control")
+	values = _project_budget_fields(invoice.project)
+	mode = values.get("account_budget_control")
 	if mode in (None, "", "No Control"):
 		return []
 	allocations = _account_allocations(invoice.project)
 	if not allocations:
 		return []
+	if budget_periods.is_periodic(values):
+		return budget_periods.supplier_bill_violations(invoice, values, allocations)
 	amounts = defaultdict(float)
 	for row in invoice.items:
 		amounts[row.expense_account] += _purchase_order_row_amount(row)
@@ -561,6 +572,10 @@ def get_budget_snapshot(project, department=None):
 		"utilisation_pct": (consumed / allocated * 100) if allocated else 0,
 		"financial_status": breakdown,
 		"accounts": accounts if can_view_account_details else [],
+		"budget_period": budget_periods.period_of(values),
+		"periods": budget_periods.get_period_summary(project, values)
+		if budget_periods.is_periodic(values)
+		else None,
 	}
 
 
@@ -613,6 +628,7 @@ def validate_project_budgets(doc, method=None):
 		if account_values.root_type != "Expense" or account_values.is_group or account_values.disabled:
 			frappe.throw(_("{0} must be an enabled, non-group Expense Account.").format(account))
 
+	budget_periods.validate_periods(doc)
 	if account_control != "No Control" and not active_seen:
 		frappe.throw(
 			_("Make at least one expense label available when expense category budget control is enabled.")
@@ -647,8 +663,12 @@ def get_budget_health(project=None):
 		fields=[
 			"name",
 			"project_type",
+			"modified",
 		],
 	)
+	from volunteering.volunteering.project_workspace import is_project_manager
+
+	can_carry = is_project_manager()
 	rows = []
 	for project_row in projects:
 		snapshot = get_budget_snapshot(project_row.name)
@@ -667,6 +687,10 @@ def get_budget_health(project=None):
 				"remaining": snapshot.get("remaining"),
 				"utilisation_pct": snapshot.get("utilisation_pct"),
 				"accounts": snapshot.get("accounts"),
+				"budget_period": snapshot.get("budget_period"),
+				"periods": snapshot.get("periods"),
+				"modified": str(project_row.modified),
+				"can_carry": can_carry and snapshot.get("budget_status") != "Closed",
 				"route": f"/desk/project/{project_row.name}",
 			}
 		)

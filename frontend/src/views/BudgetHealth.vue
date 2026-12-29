@@ -76,6 +76,7 @@
 						<div class="text-xs text-muted">Controls</div>
 						<div>Project: {{ row.project_control }}</div>
 						<div>Categories: {{ row.account_control }}</div>
+						<div v-if="row.periods">Budget: {{ row.periods.period }}</div>
 					</div>
 					<div class="text-sm">
 						<div class="text-xs text-muted">Approved</div>
@@ -108,6 +109,12 @@
 						</div>
 					</div>
 				</div>
+
+				<BudgetPeriods
+					v-if="row.periods"
+					:row="row"
+					@changed="(fresh) => replaceRow(row, fresh)"
+				/>
 
 				<details
 					v-if="row.accounts && row.accounts.length"
@@ -175,6 +182,7 @@
 import { computed, onMounted, ref } from "vue";
 import { call } from "../lib/frappe";
 import { formatMoney } from "../lib/money";
+import BudgetPeriods from "../components/BudgetPeriods.vue";
 import PageHeader from "../components/PageHeader.vue";
 
 const rows = ref([]);
@@ -243,6 +251,11 @@ function accountLabel(account) {
 
 function spendRoute(row) {
 	return `/desk/expense-claim?project=${encodeURIComponent(row.project || "")}`;
+}
+
+function replaceRow(row, fresh) {
+	const updated = (fresh || []).find((item) => item.project === row.project);
+	rows.value = rows.value.map((item) => (updated && item === row ? updated : item));
 }
 
 async function load() {

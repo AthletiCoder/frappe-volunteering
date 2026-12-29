@@ -150,6 +150,11 @@ class UnitTestHomeAccess(UnitTestCase):
 		self.assertTrue(flags["show_programs"])
 		self.assertTrue(flags["show_budget_health"])
 
+	def test_projects_manager_can_reach_budget_health_without_accounts(self):
+		flags = classify_home_access(["Employee", "Projects Manager"], has_employee=True, grade="Manager")
+		self.assertTrue(flags["show_budget_health"])
+		self.assertFalse(flags["show_accounts"])
+
 	def test_volunteer_without_employee_is_blocked(self):
 		flags = classify_home_access(["NGO Member"], has_employee=False, grade=None)
 		self.assertFalse(flags["allowed"])

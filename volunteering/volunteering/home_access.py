@@ -84,7 +84,11 @@ def classify_home_access(roles, has_employee, grade=None):
 	show_hr_management = allowed and is_hr
 	show_system_management = allowed and is_admin_user
 	show_budget_health = allowed and (
-		bool(role_set.intersection(BUDGET_HEALTH_ROLES)) or is_admin_user or is_board
+		bool(role_set.intersection(BUDGET_HEALTH_ROLES))
+		# They set project budgets and carry unspent money over, but gain no ledger access here.
+		or "Projects Manager" in role_set
+		or is_admin_user
+		or is_board
 	)
 	show_advances = allowed and (has_employee or is_accounts)
 

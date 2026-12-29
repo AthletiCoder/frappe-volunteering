@@ -210,3 +210,18 @@ test("work logs, leave, work from home and attendance fixes open one My time scr
 	assert.deepEqual(later.find((item) => item.id === "time").children.map((link) => link.href), ["/volunteering/time/future_time_action", "/volunteering/time/future_time_action/history"]);
 	assert.equal(buildSidebarItems({ actions: {} }).some((item) => item.label === "My time"), false);
 });
+
+test("a Projects Manager finds Budget health beside the projects, others under Accounts", () => {
+	const projects = [{ id: "review_project_proposals", label: "Review proposals", route: "/volunteering/project-proposals/review" }];
+	const groups = (payload) =>
+		buildSidebarItems(payload)
+			.filter((item) => item.children?.some((child) => child.href === "/volunteering/budget-health"))
+			.map((item) => item.id);
+	const nav = { projects: true, budget_health: true };
+	assert.deepEqual(groups({ nav, actions: { projects } }), ["projects"]);
+	assert.deepEqual(groups({ nav, actions: {} }), ["accounts"]);
+	assert.deepEqual(
+		groups({ nav, actions: { projects, accounts: [{ id: "x", label: "X", route: "/volunteering/x" }] } }),
+		["accounts"],
+	);
+});

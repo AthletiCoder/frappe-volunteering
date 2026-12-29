@@ -14,6 +14,7 @@ from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.permissions import add_permission, update_permission_property
 from frappe.utils import cint, cstr, flt, getdate, now_datetime
 
+from volunteering.volunteering import budget_periods
 from volunteering.volunteering.budget_service import CONTROL_MODES, get_budget_commitment_breakdown
 
 PROJECT_ROLES = frozenset({"Project Proposer", "Projects User", "Projects Manager", "Project Viewer"})
@@ -28,6 +29,8 @@ FINANCE_FIELDS = frozenset(
 		"project_budget_control",
 		"account_budget_control",
 		"account_budgets",
+		"budget_period",
+		"period_budgets",
 		"department_budgets",
 		"estimated_costing",
 		"total_costing_amount",
@@ -61,6 +64,7 @@ FINANCIAL_FIELDS = (
 	"total_approved_budget",
 	"project_budget_control",
 	"account_budget_control",
+	"budget_period",
 )
 INPUT_FIELDS = set(DETAIL_FIELDS + FINANCIAL_FIELDS) | {
 	"participants",
@@ -364,6 +368,7 @@ def _budget_values(doc):
 			field: (flt(doc.get(field)) if field == "total_approved_budget" else doc.get(field) or "")
 			for field in FINANCIAL_FIELDS
 		},
+		"budget_period": budget_periods.period_of(doc),
 		"account_budgets": sorted(
 			[
 				{
@@ -371,6 +376,7 @@ def _budget_values(doc):
 					"employee_label": row.employee_label or "",
 					"approved_amount": flt(row.approved_amount),
 					"is_active": cint(row.is_active),
+					**budget_periods.row_periods(doc, row.budget_key),
 				}
 				for row in doc.get("account_budgets") or []
 			],
@@ -592,6 +598,7 @@ def _serialize(doc):
 		**(
 			{
 				**{field: doc.get(field) or "" for field in FINANCIAL_FIELDS},
+				"budget_period": budget_periods.period_of(doc),
 				"financial_closed": doc.get("budget_status") == "Closed",
 				"budget_status": doc.get("budget_status"),
 				"committed": financial_status["total_committed"],
@@ -621,6 +628,7 @@ def _serialize(doc):
 						"employee_label": row.employee_label,
 						"is_active": cint(row.is_active),
 						**({"approved_amount": flt(row.approved_amount)} if can_read_finance else {}),
+						**budget_periods.row_periods(doc, row.budget_key),
 					}
 					for row in doc.get("account_budgets") or []
 				]
@@ -839,12 +847,11 @@ def _save_approved_project(data, project=None, proposed_by=None):
 				"employee_label",
 				"approved_amount",
 				"is_active",
+				"periods",
 			}:
 				frappe.throw(_("Invalid expense-label fields."))
 			rows.append(dict(row))
-		from volunteering.volunteering.project_account_mapping import resolve_budget_rows
-
-		doc.set("account_budgets", resolve_budget_rows(doc, rows))
+		budget_periods.apply_budget_rows(doc, rows)
 	doc.project_setup_version = 1
 	doc.project_budget_revision_reason = cstr(data.get("revision_reason")).strip()
 	if "financial_closed" in data:
