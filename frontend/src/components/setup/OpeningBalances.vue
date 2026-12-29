@@ -34,7 +34,7 @@
 						<div class="self-center text-sm text-muted">
 							<template v-if="result(row)">
 								<p>{{ row.added ? "Added" : "Starts with" }} {{ number(result(row).carried) }}{{ firstCredit ? ` + ${number(firstCredit)} new = ` : "" }}<strong v-if="firstCredit" class="text-ink">{{ number(result(row).total) }} earned days</strong></p>
-								<p v-if="result(row).paidOut" :class="{ 'text-warn': !row.rate }">Pay out {{ number(result(row).paidOut) }} days{{ row.rate ? `: ${money(result(row).amount)}. Add it as a one-time earning in Salary setup.` : ". Enter the rate to see the amount." }}</p>
+								<p v-if="result(row).paidOut" :class="{ 'text-warn': !row.rate }">Pay out {{ number(result(row).paidOut) }} days{{ row.rate ? `: ${money(result(row).amount)}. Added to their first salary slip under this policy.` : ". Enter the rate to see the amount." }}</p>
 							</template>
 							<p v-else class="text-warn">Not entered yet</p>
 						</div>

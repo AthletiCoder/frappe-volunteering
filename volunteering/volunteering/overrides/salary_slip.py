@@ -8,6 +8,7 @@ from hrms.payroll.doctype.salary_slip.salary_slip import SalarySlip, get_salary_
 from volunteering.volunteering.hr_policy import policy_on
 from volunteering.volunteering.payroll_attendance import attendance_review, calendar_payroll, reviews_attendance
 from volunteering.volunteering.employee_calendars import calendar_days
+from volunteering.volunteering import leave_payouts
 from volunteering.volunteering.payroll_rows import rows_for_slip
 from volunteering.volunteering.day_off_pay import approved_pay, ensure_component, slip_work
 from volunteering.volunteering.salary_slips_portal import HOME_BASIC, HOME_STRUCTURE
@@ -37,6 +38,7 @@ def _pay_figures(slip):
 class SevamritaSalarySlip(SalarySlip):
     def before_submit(self):
         """Submitting works the salary out again. Stop if that is not the pay the approver was shown."""
+        leave_payouts.hold_salary(self)
         shown = self.get_doc_before_save()
         # Slips in a payroll run are approved together, not one by one.
         if self.payroll_entry or not shown or _pay_figures(shown) == _pay_figures(self):
@@ -48,11 +50,16 @@ class SevamritaSalarySlip(SalarySlip):
             change = _("The payable days, earnings or deductions are different.")
         frappe.throw(_("The pay on this draft is out of date, so it was not submitted. {0} Recalculate the draft, check it and submit it again.").format(change))
 
+    def on_submit(self):
+        super().on_submit()
+        leave_payouts.mark_slip_paid(self)
+
     def on_cancel(self):
         from volunteering.volunteering.salary_accounting import cancel_posting
 
         super().on_cancel()
         cancel_posting(self)
+        leave_payouts.release_slip(self)
 
     def calculate_net_pay(self, skip_tax_breakup_computation=False):
         for field in ("earnings", "deductions"):
@@ -79,6 +86,9 @@ class SevamritaSalarySlip(SalarySlip):
         day_off_pay = approved_pay(slip_work(self))
         if day_off_pay:
             self._profile_salary_rows = [*self._profile_salary_rows, {"kind": "Earning", "component": ensure_component(), "total": day_off_pay}]
+        payout = leave_payouts.payout_pay(self)
+        if payout:
+            self._profile_salary_rows = [*self._profile_salary_rows, {"kind": "Earning", "component": ensure_component(leave_payouts.COMPONENT, "SFLVPO"), "total": payout}]
         return super().calculate_net_pay(skip_tax_breakup_computation)
 
     def add_additional_salary_components(self, component_type):

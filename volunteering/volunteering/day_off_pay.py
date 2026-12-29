@@ -97,17 +97,17 @@ def approved_pay(work):
 	return flt(sum(row["amount"] for row in approved), 2)
 
 
-def ensure_component():
-	"""The earning that carries this pay, in the same expense ledger as Basic pay."""
+def ensure_component(name=COMPONENT, abbreviation="SFDOFF"):
+	"""An earning Home adds to salary slips itself, in the same expense ledger as Basic pay."""
 	from volunteering.volunteering.payroll_rows import COMPANY
 	from volunteering.volunteering.salary_slips_portal import _configured_ledgers
 
-	if frappe.db.exists("Salary Component", COMPONENT):
-		doc = frappe.get_doc("Salary Component", COMPONENT)
+	if frappe.db.exists("Salary Component", name):
+		doc = frappe.get_doc("Salary Component", name)
 		if doc.type != "Earning" or doc.disabled:
-			frappe.throw(_("The salary component {0} must be an active earning.").format(COMPONENT))
+			frappe.throw(_("The salary component {0} must be an active earning.").format(name))
 	else:
-		doc = frappe.get_doc({"doctype": "Salary Component", "salary_component": COMPONENT, "salary_component_abbr": "SFDOFF",
+		doc = frappe.get_doc({"doctype": "Salary Component", "salary_component": name, "salary_component_abbr": abbreviation,
 			"type": "Earning", "depends_on_payment_days": 0, "is_tax_applicable": 1})
 	expense = _configured_ledgers()["expense"]
 	missing = expense and not any(row.company == COMPANY and row.account for row in doc.accounts)

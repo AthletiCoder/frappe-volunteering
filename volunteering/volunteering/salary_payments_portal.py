@@ -60,12 +60,12 @@ def salaries_to_pay():
 	return sum(row.status != "Withheld" for row in _unpaid()[0])
 
 
-def _payments(salaries):
+def _payments(salaries, limit=100):
 	by_entry = {row.journal_entry: row for row in salaries}
 	if not by_entry:
 		return []
 	payment, ref = frappe.qb.DocType("Payment Entry"), frappe.qb.DocType("Payment Entry Reference")
-	rows = (
+	query = (
 		frappe.qb.from_(payment).join(ref).on(ref.parent == payment.name)
 		.select(
 			payment.name, payment.posting_date, payment.paid_from, payment.mode_of_payment, payment.reference_no,
@@ -73,8 +73,8 @@ def _payments(salaries):
 		)
 		.where((payment.docstatus == 1) & (ref.reference_doctype == "Journal Entry") & ref.reference_name.isin(list(by_entry)))
 		.orderby(payment.posting_date, order=frappe.qb.desc).orderby(payment.creation, order=frappe.qb.desc)
-		.limit(100)
-	).run(as_dict=True)
+	)
+	rows = (query.limit(limit) if limit else query).run(as_dict=True)
 	return [{
 		"name": row.name, "posting_date": str(row.posting_date), "amount": row.allocated_amount,
 		"paid_from": frappe.get_cached_value("Account", row.paid_from, "account_name"),

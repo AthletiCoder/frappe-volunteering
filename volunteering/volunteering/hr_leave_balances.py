@@ -148,12 +148,13 @@ def _carry_forward(employee, leave_type, allocation, day):
 	previous = frappe.db.get_value("Leave Allocation", {"employee": employee, "leave_type": leave_type,
 		"docstatus": 1, "to_date": ["<", start]}, ["name", "from_date", "to_date"], as_dict=True, order_by="to_date desc")
 	if not previous: return
-	reason = "Leave year opening carry-forward"
+	reason, excess = "Leave year opening carry-forward", 0
 	if leave_type == PAID:
 		from hrms.hr.doctype.leave_allocation.leave_allocation import get_unused_leaves
 		unused, limit = flt(get_unused_leaves(employee, leave_type, previous.from_date, previous.to_date)), policy_on(start)["carry_forward_days"]
-		amount = min(unused, limit)
-		if unused > limit and fixed_credits(policy_on(start)): reason += f". {unused - limit:g} days above the {limit:g}-day limit are to be paid out."
+		amount, excess = _split_carry(employee, start, unused, limit)
+		if amount > limit: reason += f". {amount - limit:g} refused days are kept above the {limit:g}-day limit."
+		if excess: reason += f". {excess:g} days above the {limit:g}-day limit are to be paid out."
 	else:
 		amount = 0
 		for credit in frappe.get_all("Staff Time Request", filters={"employee": employee, "request_type": "Compensatory Credit",
@@ -164,6 +165,24 @@ def _carry_forward(employee, leave_type, allocation, day):
 		post_leave(employee, leave_type, amount, start, reason, "Carry forward", previous.name, key)
 	else:
 		record_posting(employee, leave_type, start, 0, "No unused leave carried forward", "Carry forward", previous.name, key)
+	if excess: _pay_out_excess(employee, start, excess)
+
+
+def _split_carry(employee, start, unused, limit, paid=0):
+	"""What carries into the year beginning on ``start``, and the days above the limit to pay out.
+
+	Leave that was refused carries on top of the limit, unless those days were already paid out.
+	"""
+	from volunteering.volunteering.refused_leave import refused_kept
+	above = max(0, flt(unused - limit, 3))
+	if not above or not fixed_credits(policy_on(start)): return min(unused, limit), 0
+	refused = min(refused_kept(employee, leave_year(add_days(start, -1))[0], unused), max(0, above - paid))
+	return flt(limit + refused, 3), flt(above - refused, 3)
+
+
+def _pay_out_excess(employee, start, days):
+	from volunteering.volunteering.leave_payouts import YEAR_END, record_excess
+	record_excess(employee, YEAR_END, start, days)
 
 
 def is_policy_start(start):
@@ -173,7 +192,8 @@ def is_policy_start(start):
 
 def scheduled_credits(employee, start):
 	"""Earned and casual leave credited in the leave year beginning on ``start``: (date, leave type, days)."""
-	joined = getdate(frappe.db.get_value("Employee", employee, "date_of_joining"))
+	person = frappe.db.get_value("Employee", employee, ["date_of_joining", "relieving_date"], as_dict=True)
+	joined, last_day = getdate(person.date_of_joining), person.relieving_date and getdate(person.relieving_date)
 	first = (joined.year - start.year) * 12 + joined.month - start.month
 	rows = []
 	if first > 11: return rows
@@ -189,7 +209,7 @@ def scheduled_credits(employee, start):
 		for month in quarters:
 			day = getdate(add_months(start, month))
 			rows.append((day, leave_type, flt(policy_on(day)[field]) / 4))
-	return [row for row in rows if row[2]]
+	return [row for row in rows if row[2] and (not last_day or row[0] <= last_day)]
 
 
 def _credit_key(employee, leave_type, day):
@@ -203,7 +223,7 @@ def _ensure_scheduled_balance(employee, day, start):
 	if is_policy_start(start):
 		# If the site was updated after the policy began, take back what the old rules credited.
 		replaced = sum(flt(row.days) for row in frappe.get_all("HR Leave Posting", filters={"employee": employee, "leave_type": PAID,
-			"source": ["in", ["Monthly accrual", "Carry forward"]], "posting_date": [">=", start]}, fields=["days"]))
+			"source": ["in", ["Monthly accrual", "Carry forward"]], "posting_date": ["between", list(leave_year(start))]}, fields=["days"]))
 		if replaced:
 			post_leave(employee, PAID, -replaced, start, "Replaced by the new leave policy", "Policy start", str(start), f"policy-start:{employee}:{start}")
 		post_opening(employee, start)
@@ -243,7 +263,7 @@ def _movements(employee, leave_type, start, end, exclude=None, include_open=Fals
 		previous, last = leave_year(add_days(start, -1))
 		if fixed_credits(policy_on(previous)) and getdate(frappe.db.get_value("Employee", employee, "date_of_joining")) <= last:
 			unused = sum(days for day, days in _movements(employee, PAID, previous, last, exclude, include_open))
-			rows.append((start, min(unused, policy_on(start)["carry_forward_days"])))
+			rows.append((start, _split_carry(employee, start, unused, policy_on(start)["carry_forward_days"])[0]))
 	filters = {"employee": employee, "leave_type": leave_type, "from_date": ["<=", end], "to_date": [">=", start], "name": ["!=", exclude or ""]}
 	leaves = frappe.get_all("Leave Application", filters={**filters, "docstatus": 1, "status": "Approved"}, fields=["from_date", "to_date", "half_day", "half_day_date"])
 	if include_open:
@@ -270,7 +290,10 @@ def balances_on(employee, day=None):
 	if not fixed_credits(policy_on(leave_year(day)[0])): return []
 	start = leave_year(day)[0]
 	coming = [row for row in scheduled_credits(employee, start) if row[0] > day]
-	return [{"leave_type": leave_type, "label": label, "balance": leave_balance(employee, leave_type, day),
+	from volunteering.volunteering.refused_leave import refused_kept
+	now = {leave_type: leave_balance(employee, leave_type, day) for leave_type in (PAID, CASUAL)}
+	return [{"leave_type": leave_type, "label": label, "balance": now[leave_type],
+		"refused_days": refused_kept(employee, start, now[leave_type]) if leave_type == PAID else 0,
 		"next_credit": next(({"date": str(when), "days": days} for when, credited, days in sorted(coming) if credited == leave_type), None)}
 		for leave_type, label in ((PAID, "Earned Leave"), (CASUAL, "Casual Leave"))]
 
@@ -414,17 +437,27 @@ def reconcile_leave_carry(doc, method=None):
 	"""Late approval/cancellation adjusts the next year's carry with a new entry."""
 	if doc.leave_type != PAID or not doc.get("sf_policy_revision"): return
 	if doc.status != "Approved" and doc.docstatus != 2: return
-	lock_employee(doc.employee)
-	for carry in frappe.get_all("HR Leave Posting", filters={"employee": doc.employee, "leave_type": PAID,
-		"source": "Carry forward", "posting_date": ["between", [add_days(doc.to_date, 1), nowdate()]]},
+	correct_carry(doc.employee, doc.from_date, f"leave {doc.name}: {doc.status}", f"{doc.name}:{doc.modified}:{doc.docstatus}")
+
+
+def correct_carry(employee, day, cause, reference):
+	"""Work out again what was carried forward from the leave year of ``day``, and post the difference today."""
+	from volunteering.volunteering.leave_payouts import DOCTYPE as PAYOUT, YEAR_END
+	lock_employee(employee)
+	for carry in frappe.get_all("HR Leave Posting", filters={"employee": employee, "leave_type": PAID,
+		"source": "Carry forward", "posting_date": ["between", [add_days(day, 1), nowdate()]]},
 		fields=["name", "source_name", "days", "posting_date"]):
 		previous = frappe.db.get_value("Leave Allocation", carry.source_name, ["from_date", "to_date"], as_dict=True)
-		if not previous or not (getdate(previous.from_date) <= getdate(doc.from_date) <= getdate(previous.to_date)): continue
+		if not previous or not (getdate(previous.from_date) <= getdate(day) <= getdate(previous.to_date)): continue
 		from hrms.hr.doctype.leave_allocation.leave_allocation import get_unused_leaves
-		target = min(flt(get_unused_leaves(doc.employee, PAID, previous.from_date, previous.to_date)), policy_on(carry.posting_date)["carry_forward_days"])
+		start = getdate(carry.posting_date)
+		unused, limit = flt(get_unused_leaves(employee, PAID, previous.from_date, previous.to_date)), policy_on(start)["carry_forward_days"]
+		paid = flt(frappe.db.get_value(PAYOUT, {"unique_key": f"{YEAR_END}:{employee}:{start}", "status": "Paid"}, "days"))
+		target, excess = _split_carry(employee, start, unused, limit, paid)
+		if fixed_credits(policy_on(start)): _pay_out_excess(employee, start, excess)
 		already = flt(carry.days) + sum(row.days for row in frappe.get_all("HR Leave Posting", filters={"source": "Carry correction", "source_name": carry.name}, fields=["days"]))
 		difference = flt(target-already)
 		if difference:
 			import hashlib
-			key = hashlib.sha256(f"carry-correction:{carry.name}:{doc.name}:{doc.modified}:{doc.docstatus}".encode()).hexdigest()
-			post_leave(doc.employee, PAID, difference, nowdate(), f"Carry-forward corrected after leave {doc.name}: {doc.status}", "Carry correction", carry.name, key)
+			key = hashlib.sha256(f"carry-correction:{carry.name}:{reference}".encode()).hexdigest()
+			post_leave(employee, PAID, difference, nowdate(), f"Carry-forward corrected after {cause}", "Carry correction", carry.name, key)

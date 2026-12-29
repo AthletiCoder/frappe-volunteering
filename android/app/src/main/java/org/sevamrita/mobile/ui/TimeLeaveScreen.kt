@@ -30,7 +30,7 @@ import java.time.LocalDate
 import java.util.UUID
 
 private fun timeRequestDates(row:JSONObject) = if(row.text("type")=="Weekly Off Swap") "Work: ${row.text("from_date")} · Off: ${row.text("to_date")}" else "${row.text("from_date")} – ${row.text("to_date")}"
-private val timeTypes = listOf("Privilege Leave", "Compensatory Leave", "Leave Without Pay", "Weekly Off Swap", "Compensatory Credit", "WFH", "Attendance Correction")
+private val timeTypes = listOf("Privilege Leave", "Casual Leave", "Compensatory Leave", "Leave Without Pay", "Weekly Off Swap", "Compensatory Credit", "WFH", "Attendance Correction")
 private val weekNames = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 private val monthNames = listOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 private fun JSONObject.edit(key: String, value: Any): String = JSONObject(toString()).put(key,value).toString()
@@ -47,6 +47,11 @@ internal fun leaveBlocked(data: JSONObject, employee: String, type: String): Boo
     return isOwn && !data.optBoolean("leave_applicable", true) && type in leaveTypes
 }
 
+/** The server renames some types, for example Privilege Leave to Earned Leave from January 2027. */
+private fun typeLabel(data: JSONObject, type: String) = data.optJSONObject("type_labels")?.text(type).orEmpty().ifBlank { type }
+
+private fun rowLabel(row: JSONObject) = row.text("type_label").ifBlank { row.text("type") }
+
 private fun leaveOffMessage(data: JSONObject) = data.text("leave_off_message").ifBlank { LEAVE_OFF_MESSAGE }
 
 @Composable
@@ -58,6 +63,34 @@ fun TimeLeaveScreen(state: PortalState, model: PortalViewModel) {
     var leaveOff by remember { mutableStateOf(false) }
     if (leaveOff) AlertDialog(onDismissRequest = { leaveOff = false }, title = { Text("Leave is not enabled") },
         text = { Text(leaveOffMessage(data)) }, confirmButton = { TextButton(onClick = { leaveOff = false }) { Text("OK") } })
+    // Kept as text so a turned phone still shows the question.
+    var split by rememberSaveable { mutableStateOf("") }
+    var longRun by rememberSaveable { mutableStateOf("") }
+    fun send(parts: org.json.JSONArray? = null) {
+        val payload = JSONObject(form)
+        if(payload.text("type") in listOf("Compensatory Credit","Attendance Correction"))payload.put("to_date",payload.text("from_date"))
+        if(parts != null)payload.put("split",parts)
+        model.timeAction("time_leave_portal.submit_time_request",JSONObject().put("details",payload).put("request_key",requestKey)){form="";requestKey=UUID.randomUUID().toString()}
+    }
+    fun checkAndSend() {
+        val details = JSONObject(form)
+        val args = JSONObject().put("details", details)
+        when {
+            timeLeaveUsesBalance(details.text("type")) -> model.timeCheck("time_leave_portal.check_leave_balance", args) {
+                if (it.optJSONArray("split") == null) send() else split = it.toString() }
+            timeRequestAffectsRest(details.text("type")) -> {
+                if (details.text("type") == "Compensatory Credit") details.put("to_date", details.text("from_date"))
+                model.timeCheck("rest_runs.check_working_days", args) {
+                    val run = it.optJSONObject("run")
+                    if (run == null) send() else longRun = run.toString() }
+            }
+            else -> send()
+        }
+    }
+    if (split.isNotBlank()) SplitLeaveDialog(JSONObject(split), JSONObject(form).text("type"), onClose = { split = "" }) { val parts = JSONObject(split).optJSONArray("split"); split = ""; send(parts) }
+    if (longRun.isNotBlank()) AlertDialog(onDismissRequest = { longRun = "" }, title = { Text("No full day off for ${JSONObject(longRun).optInt("days")} days") },
+        text = { Text("${longRunMessage(JSONObject(longRun))} You can still send the request, and plan a rest day before then.") },
+        confirmButton = { TextButton(onClick = { longRun = ""; send() }) { Text("Send request") } }, dismissButton = { TextButton(onClick = { longRun = "" }) { Text("Go back") } })
     BackHandler(enabled = form.isNotBlank() || selected.isNotBlank()) { if (!state.busy) { form=""; selected="" } }
     val tabs = listOf("mine" to "My requests", "resources" to "People centre") + (if(data.optBoolean("can_review")) listOf("team" to "Team review") else emptyList()) +
         (if(data.optBoolean("can_override")) listOf("policy" to "HR policy") else emptyList())
@@ -80,11 +113,7 @@ fun TimeLeaveScreen(state: PortalState, model: PortalViewModel) {
                     }
                     form = next.toString()
                 }
-            },onCancel={form=""},onSubmit={
-                val payload=JSONObject(draft.toString())
-                if(payload.text("type") in listOf("Compensatory Credit","Attendance Correction"))payload.put("to_date",payload.text("from_date"))
-                model.timeAction("time_leave_portal.submit_time_request",JSONObject().put("details",payload).put("request_key",requestKey)){form="";requestKey=UUID.randomUUID().toString()}
-            }); return@Column
+            },onCancel={form=""},onSubmit={checkAndSend()}); return@Column
         }
         if(selected.isNotBlank()) {
             val row=JSONObject(selected)
@@ -100,7 +129,8 @@ fun TimeLeaveScreen(state: PortalState, model: PortalViewModel) {
                     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceVariant) {
                         Text(leaveOffMessage(data), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
                     }
-                } else item { Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                } else if (data.items("leave_balances").isNotEmpty()) item { LeaveBalances(data) }
+                else item { Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     Surface(Modifier.weight(1f),shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.secondaryContainer) { Column(Modifier.padding(16.dp)) {Text("Paid leave remaining",style=MaterialTheme.typography.labelLarge,minLines=2);Text("${data.optDouble("paid_balance",0.0)} days",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)} }
                     Surface(Modifier.weight(1f),shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.tertiaryContainer) { Column(Modifier.padding(16.dp)) {Text("Compensatory leave remaining",style=MaterialTheme.typography.labelLarge,minLines=2);Text("${data.optDouble("comp_balance",0.0)} days",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)} }
                 } }
@@ -122,7 +152,7 @@ fun TimeLeaveScreen(state: PortalState, model: PortalViewModel) {
             items(rows,key={it.text("doctype")+it.text("name")}){row->
                 Surface(Modifier.fillMaxWidth().clickable{selected=row.toString()},shape=MaterialTheme.shapes.large,tonalElevation=1.dp) {
                     Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(row.text("type"),fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));Text(row.text("status"),style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)}
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(rowLabel(row),fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));Text(row.text("status"),style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)}
                         if(state.timeView == "team")Text(row.text("employee_name"),style=MaterialTheme.typography.bodyMedium)
                         Text(timeRequestDates(row),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(row.text("reason"),maxLines=2,style=MaterialTheme.typography.bodyMedium)
@@ -134,6 +164,55 @@ fun TimeLeaveScreen(state: PortalState, model: PortalViewModel) {
             item { Spacer(Modifier.height(16.dp)) }
         }
     }
+}
+
+private fun longRunMessage(run: JSONObject) = longRunText(run.optInt("days"), run.text("from_date"), run.text("to_date"), run.optInt("limit", 10))
+
+/** Earned, casual and compensatory leave, with the next credit. */
+@Composable
+private fun LeaveBalances(data: JSONObject) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Leave balance", style = MaterialTheme.typography.labelLarge)
+            data.items("leave_balances").forEach { row ->
+                val next = row.optJSONObject("next_credit")
+                val refused = row.optDouble("refused_days", 0.0)
+                LeaveBalance(row.text("label"), row.optDouble("balance", 0.0), listOfNotNull(
+                    next?.let { "${leaveDays(it.optDouble("days", 0.0))} more on ${shortDate(it.text("date"))}" },
+                    if (refused > 0) "${leaveDays(refused)} refused, kept above the carry-forward limit" else null))
+            }
+            if (data.optDouble("comp_balance", 0.0) > 0) LeaveBalance("Compensatory Leave", data.optDouble("comp_balance"), emptyList())
+        }
+    }
+}
+
+@Composable
+private fun LeaveBalance(label: String, days: Double, notes: List<String>) {
+    Column {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text(leaveDays(days), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
+        notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+/** Days the balance does not cover can only be unpaid, and only if the person agrees. */
+@Composable
+private fun SplitLeaveDialog(check: JSONObject, type: String, onClose: () -> Unit, onSend: () -> Unit) {
+    val parts = check.items("split")
+    val labels = check.optJSONObject("labels") ?: JSONObject()
+    val nonePaid = parts.none { it.text("type") == type }
+    AlertDialog(onDismissRequest = onClose, title = { Text(if (nonePaid) "No paid leave for these days" else "Not enough paid leave") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(if (nonePaid) "The ${labels.text(type)} balance does not cover these days. The request would be unpaid." else "The ${labels.text(type)} balance covers part of this request. The rest would be unpaid.")
+            parts.forEach { part ->
+                val dates = if (part.text("from_date") == part.text("to_date")) shortDate(part.text("from_date")) else "${shortDate(part.text("from_date"))} – ${shortDate(part.text("to_date"))}"
+                Text("$dates: ${leaveDays(part.optDouble("days", 0.0))} ${if (part.text("type") == type) "paid" else "unpaid"}", fontWeight = FontWeight.SemiBold)
+            }
+            if (check.text("other_covers").isNotBlank()) Text("The ${labels.text(check.text("other_covers"))} balance covers all of these days. Go back and choose it to stay fully paid.")
+        }
+    }, confirmButton = { TextButton(onClick = onSend) { Text(if (nonePaid) "Send as unpaid" else "Send both parts") } }, dismissButton = { TextButton(onClick = onClose) { Text("Go back") } })
 }
 
 @Composable
@@ -168,7 +247,7 @@ private fun TimeRequestForm(
                         (if (data.optJSONObject("employee") == null) "Choose employee" else "Myself")) +
                         data.items("people").map { it.text("name") to it.text("employee_name") }, !busy) { onChange("employee", it) }
             }
-            item { TimeRequestSelect("Request type", type, choices.map { it to it }, !busy) { onChange("type", it) } }
+            item { TimeRequestSelect("Request type", type, choices.map { it to typeLabel(data, it) }, !busy) { onChange("type", it) } }
             if (ordinaryLeave) item {
                 TimeRequestCategory(form.text("category"), data.text("special_effective_from").isNotBlank(), !busy) { onChange("category", it) }
             }
@@ -225,7 +304,9 @@ private fun TimeRequestForm(
                     minLines = 3, maxLines = 6, shape = RoundedCornerShape(10.dp))
             }
             if (type == "Compensatory Credit") item {
-                Text("At least ${data.optJSONObject("policy")?.optDouble("comp_hours", 6.0)} logged hours earns a day. Shorter work requires an HR exception.",
+                val hours = data.optJSONObject("policy")?.optDouble("comp_hours", 6.0) ?: 6.0
+                Text(if (form.text("from_date") >= "2027-01-01") "Working your weekly off, even for a short time, earns one full paid rest day. Take it within 7 days before or after. You can ask up to a week ahead if you know you will work. Work on a paid holiday earns one to use within ${data.optJSONObject("policy")?.optInt("comp_valid_months", 2)} months."
+                    else if (hours == 0.0) "Any submitted hours earn one day." else "At least $hours logged hours earns a day. Shorter work requires an HR exception.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (data.optBoolean("can_override")) item {
@@ -258,8 +339,10 @@ private fun TimeDecisionScreen(row:JSONObject,hr:Boolean,busy:Boolean,model:Port
     var reason by rememberSaveable(row.text("name")){mutableStateOf("")};var override by rememberSaveable(row.text("name")){mutableStateOf("")}
     var days by rememberSaveable(row.text("name")){mutableStateOf(row.optDouble("days",0.0).toString())};var expiry by rememberSaveable(row.text("name")){mutableStateOf(row.text("valid_until"))}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-        item { Text(row.text("type"),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold);Text(row.text("employee_name"));Text("${timeRequestDates(row)} · ${row.text("status")}",style=MaterialTheme.typography.bodySmall) }
+        item { Text(rowLabel(row),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold);Text(row.text("employee_name"));Text("${timeRequestDates(row)} · ${row.text("status")}",style=MaterialTheme.typography.bodySmall) }
         item { SectionCard { Text(row.text("reason"));if(row.text("hr_exception_reason").isNotBlank())Text("HR exception: ${row.text("hr_exception_reason")}");if(row.text("decision_reason").isNotBlank())Text("Decision: ${row.text("decision_reason")}") } }
+        row.optJSONObject("long_run")?.let { run -> item { Text(longRunMessage(run),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.error) } }
+        if(row.optBoolean("keeps_refused_days")&&row.optBoolean("can_decide"))item { Text("If you reject this, the refused earned leave is kept on record. ${row.text("employee_name")} can carry it into the next year on top of the usual limit.",style=MaterialTheme.typography.bodySmall) }
         if(row.text("certificate_url").isNotBlank())item{TextButton(onClick={model.openReceipt(row.text("certificate_url"),Page.TIME_LEAVE)}){Text("Open private certificate")}}
         if(row.optBoolean("can_attach_certificate"))item{OutlinedButton(onClick={picker.launch(arrayOf("application/pdf","image/png","image/jpeg"))},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("Attach supporting certificate")}}
         if(row.text("eligibility_verified_by").isNotBlank())item{Text("Eligibility verified by ${row.text("eligibility_verified_by")}: ${row.text("eligibility_reason")}",style=MaterialTheme.typography.bodySmall)}

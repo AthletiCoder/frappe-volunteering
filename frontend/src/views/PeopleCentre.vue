@@ -41,7 +41,9 @@ const leavePoints=p=>p.earned_leave_days||p.casual_leave_days?[
    {label:'Earned leave',text:`${p.earned_leave_days} days a year, a quarter every three months from 1 January. Up to ${p.carry_forward_days} days carry into the next year.`},
    {label:'Casual leave',text:`${p.casual_leave_days} days a year, a quarter every three months from 1 January. Unused days end with the year.`},
    {label:'Joining during the year',text:'On your joining date you get both for the months left in that quarter, counting the joining month in full. Regular credits start with the next quarter.'},
-   {label:'More than your balance',text:'Extra days can only be taken as unpaid leave.'}]:[
+   {label:'Refused earned leave',text:'Kept on record and carried into the next year on top of that limit.'},
+   {label:'More than your balance',text:'Extra days can only be taken as unpaid leave.'},
+   {label:'Payment for unused leave',text:`Ask in My time to be paid for earned leave above 30 days. Earned leave above ${p.carry_forward_days} days at the year end is paid out. When you leave, earned leave you have not used is paid.`}]:[
    {label:'Leave earned',text:`${p.monthly_leave??2.5} days each month (${Number(p.monthly_leave??2.5)*12} days a year).`},
    {label:'Carry-forward',text:`Up to ${p.carry_forward_days??15} days into the next leave year.`}];
 // Work on a weekly off or paid holiday, from January 2027.
@@ -49,6 +51,7 @@ const dayOffPoints=p=>[
    {label:'Weekly off',text:`Double pay for the hours worked, plus a full paid rest day to take within 7 days before or after.`},
    {label:'Paid holiday',text:`Double pay for a full day, plus a paid day off to take within ${p.comp_valid_months??2} months.`},
    {label:'Approval',text:'Submit a work log for the day. Your manager reviews it, then HR approves the double pay, which is added to that month’s salary.'},
+   {label:'Rest',text:'Nobody should work more than 10 days in a row without a full day off. My time warns you when that is coming.'},
    {label:'Swapped days',text:'After an approved swap, your usual weekly off is a normal working day.'}];
 const guideSections=computed(()=>{
  const p=data.value?.guide_policy||{},settings=data.value?.settings||{};
@@ -65,7 +68,8 @@ const guideSections=computed(()=>{
    {label:'Leave year',text:`Begins in ${monthLabel(p.leave_year_start_month??1)}.`},
    {label:'Short leave',text:`Up to ${p.short_leave_days??3} days: give the same number of days’ notice.`},
    {label:'Longer leave',text:`Give at least ${p.extended_notice_days??14} days’ notice.`},
-   {label:'Approval',text:'Your reporting manager approves leave and weekly-off swaps.'}]},
+   {label:'Approval',text:'Your reporting manager approves leave and weekly-off swaps.'},
+   ...(p.earned_leave_days?[{label:'Leave book',text:'Download your own leave record in My time, under Leave balance.'}]:[])]},
   p.earned_leave_days?{title:'Working on a day off',points:dayOffPoints(p)}:
   {title:'Compensatory leave',points:[
    {label:'Credit',text:p.comp_hours===0?'Any submitted hours on an eligible day earn one day.':`${p.comp_hours??6}+ hours worked on an eligible day earns one day. Shorter work needs HR review.`},

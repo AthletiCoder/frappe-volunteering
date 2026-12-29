@@ -19,6 +19,7 @@
 				<HrPolicyEditor v-else-if="tab === 'payroll'" key="payroll" v-model:workspace="policy" section="payroll" />
 				<HolidaySettings v-else-if="tab === 'holidays'" key="holidays" />
 				<GuideSettings v-else-if="tab === 'guide'" key="guide" :opens-records="opensEmployeeRecords(homePayload)" />
+				<StatutoryForms v-else-if="tab === 'forms'" key="forms" />
 				<!-- Limits are set per grade, so a new or renamed grade reloads them. -->
 				<ApprovalLimits v-else :key="`limits-${gradesVersion}`" />
 			</KeepAlive>
@@ -36,6 +37,7 @@ import GuideSettings from "../components/setup/GuideSettings.vue";
 import HolidaySettings from "../components/setup/HolidaySettings.vue";
 import HrPolicyEditor from "../components/setup/HrPolicyEditor.vue";
 import OpeningBalances from "../components/setup/OpeningBalances.vue";
+import StatutoryForms from "../components/setup/StatutoryForms.vue";
 import { homePayload, loadHomePayload } from "../lib/home";
 import { opensEmployeeRecords, setupTabs } from "../lib/hrSetup.js";
 

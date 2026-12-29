@@ -15,7 +15,9 @@
   "source_name",
   "adjustment",
   "policy_revision",
-  "unique_key"
+  "unique_key",
+  "notice_sent_on",
+  "notice_sent_by"
  ],
  "fields": [
   {
@@ -77,6 +79,19 @@
    "label": "Unique Key",
    "fieldtype": "Data",
    "unique": 1
+  },
+  {
+   "fieldname": "notice_sent_on",
+   "label": "Form P Sent On",
+   "fieldtype": "Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "notice_sent_by",
+   "label": "Form P Sent By",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
   }
  ],
  "permissions": []

@@ -844,6 +844,9 @@ def _approver_inbox(user, employee):
 			items.append({"id": f"Staff Time Request::{row.name}", "kind": _("Time and leave"), "title": row.employee_name,
 				"subtitle": f"{row.request_type} · {_date_label(row.from_date)}", "route": "/volunteering/time-leave?view=team", "modified": str(row.modified)})
 	items.extend(_wfh_inbox(employee))
+	from volunteering.volunteering import leave_payouts, statutory_forms
+	items.extend(leave_payouts.waiting_for_hr(user))
+	items.extend(statutory_forms.waiting_for_hr(user))
 	items.extend(_pending_approver_inbox("Expense Claim", _("Claim"), user))
 	items.extend(_pending_approver_inbox("Employee Advance", _("Advance"), user))
 	items.extend(_pending_approver_inbox("Purchase Order", _("Purchase order"), user))

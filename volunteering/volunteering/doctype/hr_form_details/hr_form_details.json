@@ -1,0 +1,49 @@
+{
+ "doctype": "DocType",
+ "name": "HR Form Details",
+ "module": "Volunteering",
+ "issingle": 1,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "field_order": [
+  "employer_name",
+  "owner_name",
+  "manager_name",
+  "pan_tan",
+  "registration_number",
+  "address"
+ ],
+ "fields": [
+  {
+   "fieldname": "employer_name",
+   "label": "Name of the Employer",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "owner_name",
+   "label": "Name of the Owner",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "manager_name",
+   "label": "Authorised Person or Manager",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "pan_tan",
+   "label": "PAN or TAN of the Employer",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "registration_number",
+   "label": "Registration Number (LIN)",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "address",
+   "label": "Address of the Establishment",
+   "fieldtype": "Small Text"
+  }
+ ],
+ "permissions": []
+}

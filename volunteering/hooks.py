@@ -360,8 +360,8 @@ doc_events = {
 		"before_validate": "volunteering.volunteering.overrides.leave_application.prepare_leave_policy",
 		"validate": "volunteering.volunteering.leave_policy.validate_leave_application",
 		"on_update": ["volunteering.volunteering.time_leave_portal.sync_comp_uses", "volunteering.volunteering.hr_policy.audit_exception"],
-		"on_submit": "volunteering.volunteering.hr_leave_balances.reconcile_leave_carry",
-		"on_cancel": ["volunteering.volunteering.time_leave_portal.sync_comp_uses", "volunteering.volunteering.hr_leave_balances.reconcile_leave_carry"],
+		"on_submit": ["volunteering.volunteering.hr_leave_balances.reconcile_leave_carry", "volunteering.volunteering.refused_leave.on_leave_decided"],
+		"on_cancel": ["volunteering.volunteering.time_leave_portal.sync_comp_uses", "volunteering.volunteering.hr_leave_balances.reconcile_leave_carry", "volunteering.volunteering.refused_leave.on_leave_decided"],
 	},
 	"Salary Slip": {"before_validate": "volunteering.volunteering.employee_calendars.prepare_salary_calendar", "before_submit": "volunteering.volunteering.employee_calendars.validate_salary_policy"},
 	"Attendance Request": {

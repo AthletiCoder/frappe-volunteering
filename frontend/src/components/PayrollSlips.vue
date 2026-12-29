@@ -89,6 +89,15 @@
 						</li>
 					</ul>
 				</section>
+				<section v-if="slip.leave_payouts?.length" class="space-y-2 rounded-xl border border-line p-4" aria-labelledby="leave-payout-heading">
+					<h3 id="leave-payout-heading" class="font-semibold text-ink">Leave paid out</h3>
+					<ul class="divide-y divide-line text-sm">
+						<li v-for="row in slip.leave_payouts" :key="row.name" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
+							<div class="min-w-0"><RouterLink :to="{ path: `/people/${slip.employee}`, query: { tab: 'leave' } }" class="font-medium text-accent hover:underline">{{ payoutDays(row.days) }}</RouterLink><span class="block text-xs text-muted">{{ payoutKind(row.kind) }}</span></div>
+							<span class="tabular-nums" :class="row.rate ? 'text-ink' : 'text-warn'">{{ row.rate ? money(row.amount) : 'Needs a daily rate' }}</span>
+						</li>
+					</ul>
+				</section>
 				<section v-if="slip.calculation" class="space-y-3 rounded-xl border border-line p-4" aria-labelledby="payable-days-heading">
 					<h3 id="payable-days-heading" class="font-semibold text-ink">Payable days calculation</h3>
 					<dl class="space-y-2 text-sm">
@@ -214,6 +223,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import DayPay from './DayPay.vue';
 import { dayEvidence, extraPayText, needsAttention, payText } from '../lib/dayPay.js';
 import { call } from '../lib/frappe';
+import { payoutDays, payoutKind } from '../lib/leavePayouts.js';
 
 defineProps({ canGenerate: Boolean });
 const employee = defineModel('employee', { type: String, required: true });

@@ -1,6 +1,8 @@
 import frappe
 from hrms.hr.doctype.leave_adjustment.leave_adjustment import LeaveAdjustment
 
+from volunteering.volunteering.hr_policy import hr_leave_validation_access
+
 
 class SevamritaLeaveAdjustment(LeaveAdjustment):
 	def validate(self):
@@ -17,7 +19,9 @@ class SevamritaLeaveAdjustment(LeaveAdjustment):
 		# Policy-bound credits are already checked by the service; explicit HR
 		# adjustments may grant or remove days beyond normal annual accrual.
 		if posting.source not in {"HR adjustment", "Year adoption", "Carry forward", "Carry correction", "Opening balance", "Policy start"}:
-			self.validate_leave_balance()
+			# HR's own employee record limits which balances HRMS lets them read.
+			with hr_leave_validation_access():
+				self.validate_leave_balance()
 
 	def before_cancel(self):
 		if self.get("sf_policy_posting"):

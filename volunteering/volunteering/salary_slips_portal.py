@@ -12,6 +12,7 @@ from volunteering.volunteering.expense_claim_requests import _retry_snapshot_con
 from volunteering.volunteering.hr_leave_balances import lock_employee
 from volunteering.volunteering.hr_policy import hr_leave_validation_access, is_policy_manager, reason_text
 from volunteering.volunteering.payroll_attendance import attendance_review, calendar_payroll, reviews_attendance, save_decisions
+from volunteering.volunteering.leave_payouts import COMPONENT as LEAVE_PAYOUT, slip_payouts
 from volunteering.volunteering.payroll_rows import COMPANY, HOME_BASIC, valid_ledger
 from volunteering.volunteering.salary_accounting import accounting_details, post_salary
 from volunteering.volunteering.work_log_portal import _month
@@ -149,7 +150,12 @@ def list_salary_slips(employee, year=None):
 			"Salary Slip", filters=filters, fields=SUMMARY_FIELDS, order_by="end_date desc, creation desc",
 			limit_page_length=0 if year else 24,
 		)
-	return {"slips": slips, "can_generate": person.status == "Active" and can_manage_slips("create")}
+	return {"slips": slips, "can_generate": _on_payroll(person) and can_manage_slips("create")}
+
+
+def _on_payroll(person, first=None):
+	"""Active, or left with a final salary still to make."""
+	return person.status == "Active" or bool(person.status == "Left" and person.relieving_date and (not first or getdate(person.relieving_date) >= first))
 
 
 def _proration_base(slip, row):
@@ -218,14 +224,18 @@ def _slip_details(slip):
 	review = attendance_review(slip) if can_recalculate and reviews_attendance(slip, policy_on(slip.end_date)) else None
 	work = slip_work(slip) if can_recalculate else []
 	day_off_pay = sum(flt(row.amount) for row in slip.get("earnings") or [] if row.salary_component == DAY_OFF_PAY)
+	payouts = slip_payouts(slip)
+	leave_pay = sum(flt(row.amount) for row in slip.get("earnings") or [] if row.salary_component == LEAVE_PAYOUT)
 	details.update(
 		day_off_work=work,
+		leave_payouts=payouts,
 		calculation=_calculation_details(slip),
 		attendance_review=review,
 		# Attendance or a day's pay changed after this draft was worked out.
 		needs_recalculation=bool(
 			(review and abs(sum(row["unpaid_days"] for row in review) - flt(slip.absent_days)) > 0.005)
 			or (can_recalculate and abs(sum(flt(row["amount"]) for row in work if row["state"] == APPROVED) - day_off_pay) > 0.005)
+			or (can_recalculate and abs(sum(flt(row.amount) for row in payouts) - leave_pay) > 0.005)
 		),
 		can_recalculate=can_recalculate,
 		needs_calendar_recalculation=bool(can_recalculate and flt(slip.total_working_days) != _calendar_month_days(slip)),
@@ -380,7 +390,7 @@ def _generate(employee, first, last):
 		"name", for_update=True,
 	):
 		frappe.throw(_("A salary slip already covers part of this month. Open it from the slip history."))
-	if person.status != "Active" or (person.date_of_joining and getdate(person.date_of_joining) > last) or (
+	if not _on_payroll(person, first) or (person.date_of_joining and getdate(person.date_of_joining) > last) or (
 		person.relieving_date and getdate(person.relieving_date) < first
 	):
 		frappe.throw(_("Choose an employee who is active for this payroll month."))

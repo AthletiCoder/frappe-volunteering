@@ -7,6 +7,7 @@ const SETUP_TABS = [
 	{ id: "payroll", label: "Payroll rules", action: "hr_policy" },
 	{ id: "holidays", label: "Holidays", action: "hr_policy" },
 	{ id: "guide", label: "Staff guide", action: "hr_policy" },
+	{ id: "forms", label: "Forms and registers", action: "hr_policy" },
 	{ id: "limits", label: "Expense limits", action: "expense_approval_limits" },
 ];
 

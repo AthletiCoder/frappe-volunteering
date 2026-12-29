@@ -36,6 +36,9 @@
 			</template>
 		</section>
 
+		<PersonPayouts :employee="employee" @changed="balance && loadBalance()" />
+		<PersonRefused :employee="employee" />
+
 		<section v-if="person.status === 'Active'" class="form-card space-y-4" aria-labelledby="leave-balance">
 			<h2 id="leave-balance" class="form-title">Paid leave balance</h2>
 			<p v-if="!person.leave_applies" class="text-sm text-muted">Leave is set to “Not applicable” for this employee. HR can change that in their record.</p>
@@ -74,6 +77,8 @@ import { computed, onMounted, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { call } from "../../lib/frappe";
 import { timeDate } from "../../lib/timeRequests.js";
+import PersonPayouts from "./PersonPayouts.vue";
+import PersonRefused from "./PersonRefused.vue";
 
 const props = defineProps({ person: { type: Object, required: true }, today: { type: String, required: true } });
 const TAKEN = "volunteering.volunteering.leave_taken_report.get_leave_taken";

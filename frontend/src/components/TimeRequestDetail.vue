@@ -4,6 +4,8 @@
     <ProgressTracker class="border-y border-line py-4" :steps="timeRequestSteps(request.status)" label="Request progress" />
     <p class="font-medium">{{ timeRequestDates(request) }} · {{ request.status }}</p><p class="whitespace-pre-wrap">{{ request.reason }}</p>
     <p v-if="request.type === 'Late Work Log' && request.can_decide" class="text-sm text-muted">Approving lets {{ request.employee_name }} fill in the work log for this day. Attendance and pay change only after it is submitted.</p>
+    <p v-if="request.long_run" class="rounded-lg bg-warn-soft p-3 text-sm font-medium text-warn">{{ requestRunText(request.long_run) }}</p>
+    <p v-if="request.keeps_refused_days && request.can_decide" class="text-sm text-muted">If you reject this, the refused earned leave is kept on record. {{ request.employee_name }} can carry it into the next year on top of the usual limit.</p>
     <p v-if="request.hr_exception_reason" class="text-sm rounded-lg bg-amber-50 p-3">HR exception: {{ request.hr_exception_reason }}</p>
     <p v-if="request.decision_reason" class="text-sm text-muted">Decision: {{ request.decision_reason }}</p>
     <div v-if="request.certificate_url" class="text-sm"><a :href="request.certificate_url" target="_blank" class="text-accent underline">Open private supporting certificate</a></div>
@@ -26,6 +28,7 @@ import Icon from "./Icon.vue";
 import ProgressTracker from "./ProgressTracker.vue";
 import { call } from "../lib/frappe";
 import { timeRequestSteps } from "../lib/requestProgress.js";
+import { requestRunText } from "../lib/restRuns.js";
 import { timeDate, timeRequestDates, timeRequestIcon, uploadCertificate } from "../lib/timeRequests.js";
 
 // One request with everything needed to decide, cancel, reverse or verify it.

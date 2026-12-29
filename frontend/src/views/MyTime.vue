@@ -53,7 +53,8 @@
 
 		<template v-else>
 			<p v-if="!month && !error" role="status" class="text-muted">Loading your calendar…</p>
-			<div v-else-if="month" class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+			<p v-if="month?.long_run" role="status" class="rounded-xl bg-warn-soft px-4 py-3 text-sm font-medium text-warn">{{ ownRunText(month.long_run) }}</p>
+			<div v-if="month" class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
 				<section class="kit-panel min-w-0 space-y-4 p-3 sm:p-5" aria-label="My calendar">
 					<div class="flex flex-wrap items-center justify-between gap-3">
 						<div class="flex items-center gap-2">
@@ -93,12 +94,15 @@
 						<template v-else>
 							<dl class="grid grid-cols-2 gap-3">
 								<div v-for="item in paidBalances" :key="item.leave_type"><dt class="text-xs text-muted">{{ item.label }}</dt><dd class="font-display text-2xl font-semibold tabular-nums text-ink">{{ number(item.balance) }} <span class="text-sm font-normal">days</span></dd>
-									<dd v-if="item.next_credit" class="text-xs text-muted">{{ number(item.next_credit.days) }} more on {{ timeDate(item.next_credit.date) }}</dd></div>
+									<dd v-if="item.next_credit" class="text-xs text-muted">{{ number(item.next_credit.days) }} more on {{ timeDate(item.next_credit.date) }}</dd>
+									<dd v-if="item.refused_days" class="text-xs text-muted">{{ number(item.refused_days) }} refused, kept above the carry-forward limit</dd></div>
 								<div v-if="!workspace.leave_balances?.length || workspace.comp_balance"><dt class="text-xs text-muted">Compensatory</dt><dd class="font-display text-2xl font-semibold tabular-nums text-ink">{{ number(workspace.comp_balance) }} <span class="text-sm font-normal">days</span></dd></div>
 							</dl>
 							<p class="text-xs text-muted">Leave year {{ timeDate(workspace.leave_year?.[0]) }} – {{ timeDate(workspace.leave_year?.[1]) }}.{{ workspace.policy?.monthly_leave ? ` You earn ${workspace.policy.monthly_leave} days each month.` : "" }}</p>
 							<p v-if="workspace.legacy_allocation" class="text-xs text-muted">Your existing allocation keeps its original year and accrual schedule until HR adopts the calendar-year policy.</p>
 							<ul v-if="workspace.credits?.length" class="space-y-1 border-t border-line pt-3 text-xs text-muted" aria-label="Compensatory credits"><li v-for="credit in workspace.credits" :key="credit.name">Worked {{ timeDate(credit.from_date) }}: {{ number(credit.available) }} of {{ number(credit.credit_days) }} left, use by {{ timeDate(credit.valid_until) }}</li></ul>
+							<MyLeavePayout v-if="workspace.leave_balances?.length" />
+								<MyLeaveBook v-if="workspace.leave_balances?.length" />
 						</template>
 					</section>
 
@@ -116,6 +120,8 @@
 import { computed, nextTick, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import Icon from "../components/Icon.vue";
+import MyLeaveBook from "../components/MyLeaveBook.vue";
+import MyLeavePayout from "../components/MyLeavePayout.vue";
 import PageHeader from "../components/PageHeader.vue";
 import PersonMonth from "../components/PersonMonth.vue";
 import TimeRequestDetail from "../components/TimeRequestDetail.vue";
@@ -124,6 +130,7 @@ import PeopleCentre from "./PeopleCentre.vue";
 import { extraPayText } from "../lib/dayPay.js";
 import { call } from "../lib/frappe";
 import { MY_DAY_KINDS, dayActions, monthSummary, myDayKind, requestsOn } from "../lib/myTime.js";
+import { ownRunText } from "../lib/restRuns.js";
 import { timeDate, timeRequestDates, timeRequestIcon, timeStatusTone } from "../lib/timeRequests.js";
 import { durationLabel, hoursLabel, offsetMonth } from "../lib/workLogCalendar";
 

@@ -1,0 +1,161 @@
+{
+ "doctype": "DocType",
+ "name": "HR Leave Payout",
+ "module": "Volunteering",
+ "autoname": "hash",
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "field_order": [
+  "employee",
+  "employee_name",
+  "kind",
+  "status",
+  "leave_date",
+  "days",
+  "rate",
+  "amount",
+  "reason",
+  "leaving_reason",
+  "unearned_days",
+  "due_on",
+  "requested_by",
+  "decided_by",
+  "decided_on",
+  "salary_slip",
+  "paid_on",
+  "payment_note",
+  "unique_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "employee",
+   "label": "Employee",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Employee",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "employee_name",
+   "label": "Employee Name",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "kind",
+   "label": "Reason for Payout",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Opening balance\nYear end\nRequested\nLeaving",
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "Status",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Requested\nTo pay\nPaid\nNothing to pay\nDeclined\nCancelled",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "leave_date",
+   "label": "Leave Date",
+   "fieldtype": "Date",
+   "read_only": 1,
+   "reqd": 1,
+   "description": "Paid with the first salary slip that ends on or after this day."
+  },
+  {
+   "fieldname": "days",
+   "label": "Days",
+   "fieldtype": "Float",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rate",
+   "label": "Average Daily Rate",
+   "fieldtype": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "amount",
+   "label": "Amount",
+   "fieldtype": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "Note",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "leaving_reason",
+   "label": "Reason for Leaving",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "\nResignation, discharge or dismissal\nRetirement\nDeath"
+  },
+  {
+   "fieldname": "unearned_days",
+   "label": "Unearned Days Cancelled",
+   "fieldtype": "Float",
+   "read_only": 1
+  },
+  {
+   "fieldname": "due_on",
+   "label": "Payment Due",
+   "fieldtype": "Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "requested_by",
+   "label": "Requested By",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "decided_by",
+   "label": "Decided By",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "decided_on",
+   "label": "Decided On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "salary_slip",
+   "label": "Salary Slip",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Salary Slip"
+  },
+  {
+   "fieldname": "paid_on",
+   "label": "Paid On",
+   "fieldtype": "Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "payment_note",
+   "label": "Payment Note",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "unique_key",
+   "label": "Unique Key",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1
+  }
+ ],
+ "permissions": []
+}

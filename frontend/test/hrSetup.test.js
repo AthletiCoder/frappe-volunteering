@@ -7,9 +7,9 @@ const home = (groups) => ({ actions: Object.fromEntries(Object.entries(groups).m
 const ids = (payload) => setupTabs(payload).map((tab) => tab.id);
 
 test("each role sees only the setup it may change", () => {
-	assert.deepEqual(ids(home({ hr_management: ["manage_employees", "employee_settings", "hr_policy", "expense_approval_limits"] })), ["lists", "leave", "opening", "payroll", "holidays", "guide", "limits"]);
+	assert.deepEqual(ids(home({ hr_management: ["manage_employees", "employee_settings", "hr_policy", "expense_approval_limits"] })), ["lists", "leave", "opening", "payroll", "holidays", "guide", "forms", "limits"]);
 	const system = home({ hr_management: ["payroll", "hr_attendance"], system_management: ["hr_policy", "manage_users"] });
-	assert.deepEqual(ids(system), ["leave", "opening", "payroll", "holidays", "guide"]);
+	assert.deepEqual(ids(system), ["leave", "opening", "payroll", "holidays", "guide", "forms"]);
 	assert.equal(opensEmployeeRecords(system), false);
 	assert.deepEqual(ids(home({ hr_management: ["payroll"], accounts: ["expense_approval_limits"] })), ["limits"]);
 	for (const payload of [home({ hr_management: ["manage_employees"] }), home({ time: ["log_work"] }), {}, null]) assert.deepEqual(ids(payload), []);

@@ -35,9 +35,24 @@ def unposted_opening(employee, start):
 
 
 def post_opening(employee, start):
-	name = frappe.db.get_value(DOCTYPE, {"unique_key": _key(employee, start), "posting": ["is", "not set"]}, "name")
-	if not name or getdate(nowdate()) < getdate(start):
+	if getdate(nowdate()) < getdate(start):
 		return
+	name = frappe.db.get_value(DOCTYPE, {"unique_key": _key(employee, start), "posting": ["is", "not set"]}, "name")
+	if name:
+		_post(employee, start, name)
+	pay_out_excess(employee, start)
+
+
+def pay_out_excess(employee, start):
+	"""Leave above the limit becomes a payout once the policy has started."""
+	from volunteering.volunteering.leave_payouts import OPENING, record_excess
+	row = frappe.db.get_value(DOCTYPE, {"unique_key": _key(employee, start), "posting": ["is", "set"], "paid_out_days": [">", 0]},
+		["paid_out_days", "payout_rate"], as_dict=True)
+	if row:
+		record_excess(employee, OPENING, start, flt(row.paid_out_days), flt(row.payout_rate) or None)
+
+
+def _post(employee, start, name):
 	doc = frappe.get_doc(DOCTYPE, name, for_update=True)
 	posting = balances.post_leave(employee, balances.PAID, flt(doc.days), start, "Earned leave brought forward",
 		"Opening balance", doc.name, f"opening:{employee}:{start}")
@@ -47,9 +62,11 @@ def post_opening(employee, start):
 
 
 def _people(start):
-	return [row for row in frappe.get_all("Employee", filters={"status": "Active", "company": COMPANY, "date_of_joining": ["<", start]},
-		fields=["name", "employee_name", "user_id"], order_by="employee_name, name", limit_page_length=0)
-		if leave_applies(row.name, max(getdate(nowdate()), start))]
+	return [row for row in frappe.get_all("Employee", filters={"company": COMPANY, "date_of_joining": ["<", start]},
+		fields=["name", "employee_name", "user_id", "status", "relieving_date"], order_by="employee_name, name", limit_page_length=0)
+		# Someone who left after the start still needs a balance for their settlement.
+		if (row.status == "Active" or (row.relieving_date and getdate(row.relieving_date) >= getdate(start)))
+		and leave_applies(row.name, max(getdate(nowdate()), start))]
 
 
 def _balance_before(employee, start):

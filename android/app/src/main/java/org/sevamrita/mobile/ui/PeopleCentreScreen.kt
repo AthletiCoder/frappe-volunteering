@@ -86,7 +86,7 @@ fun PeopleCentreScreen(state: PortalState, model: PortalViewModel, requestHolida
                 }
             }
             if(section=="holidays"){
-                item{Text("Holiday calendar",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold);Text("${data.optInt("fixed_count")} / 12 fixed holidays · ${data.optDouble("optional_used",0.0)} / ${data.optInt("optional_limit",2)} optional days reserved or used",style=MaterialTheme.typography.bodySmall)}
+                item{Text("Holiday calendar",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold);Text(if(data.optInt("optional_limit",2)>0)"${data.optInt("fixed_count")} / 12 fixed holidays · ${data.optDouble("optional_used",0.0)} / ${data.optInt("optional_limit",2)} optional days reserved or used" else "${data.optInt("fixed_count")} paid holidays",style=MaterialTheme.typography.bodySmall)}
                 item{Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){OutlinedTextField(year,{year=it},label={Text("Year")},singleLine=true,modifier=Modifier.weight(1f));OutlinedButton(onClick={year.toIntOrNull()?.let(model::loadPeopleCentre)},enabled=!state.busy){Text("Show")}}}
                 if(data.items("holidays").isEmpty())item{SectionCard{Text("HR has not published holiday dates for this year yet. Festival dates require confirmation.")}}
                 items(data.items("holidays")){row->SectionCard{
@@ -186,23 +186,25 @@ private fun peopleGuideSections(data:JSONObject):List<Pair<String,List<GuidePoin
     fun number(key:String,fallback:Double)=java.math.BigDecimal.valueOf(p.optDouble(key,fallback)).stripTrailingZeros().toPlainString()
     val half=number("half_day_hours",3.0);val full=number("full_day_hours",6.0)
     val leaveYear=runCatching{java.time.Month.of(p.optInt("leave_year_start_month",1)).getDisplayName(java.time.format.TextStyle.FULL,java.util.Locale.ENGLISH)}.getOrDefault("January")
-    val approvals=mutableListOf(
-        GuidePoint("Leave earned","${number("monthly_leave",2.5)} days each month (${java.math.BigDecimal.valueOf(p.optDouble("monthly_leave",2.5)*12).stripTrailingZeros().toPlainString()} days a year)."),
-        GuidePoint("Carry-forward","Up to ${number("carry_forward_days",15.0)} days into the next leave year."),
+    fun leavePoints(policy:JSONObject)=leaveRulePoints(policy.optDouble("earned_leave_days",0.0),policy.optDouble("casual_leave_days",0.0),policy.optDouble("monthly_leave",2.5),policy.optDouble("carry_forward_days",15.0)).map{(label,detail)->GuidePoint(label,detail)}
+    val dayOffPoints=dayOffRulePoints(p.optInt("comp_valid_months",2)).map{(label,detail)->GuidePoint(label,detail)}
+    val newRules=p.optDouble("earned_leave_days",0.0)>0
+    val approvals=(leavePoints(p)+listOf(
         GuidePoint("Leave year","Begins in $leaveYear."),
         GuidePoint("Short leave","Up to ${p.optInt("short_leave_days",3)} days: give the same number of days’ notice."),
         GuidePoint("Longer leave","Give at least ${p.optInt("extended_notice_days",14)} days’ notice."),
-        GuidePoint("Approval","Your reporting manager approves leave and weekly-off swaps."))
+        GuidePoint("Approval","Your reporting manager approves leave and weekly-off swaps."))).toMutableList()
     if(p.optInt("director_approval_days",0)>0)approvals.add(GuidePoint("Extended approval","Leave above ${p.optInt("director_approval_days")} days requires Director approval."))
     val sections=mutableListOf(
         "Work logs and attendance" to listOf(
             GuidePoint("Log your work","Within ${p.optInt("work_log_days",4)} calendar days of the work date."),
+            GuidePoint("Missed a day","Open that day in My time on the website and ask to fill it in. Your manager decides and HR is notified. Once approved, you can log the work."),
             GuidePoint("Full day","$full hours or more."),
             GuidePoint("Half day","$half to under $full hours."),
-            GuidePoint("Under $half hours","Unpaid unless approved leave or an HR correction covers the absence.")),
+            GuidePoint("Under $half hours","Paid for the hours worked, unless approved leave covers the day or HR decides otherwise.")),
         "Paid leave and approvals" to approvals,
-        "Compensatory leave" to listOf(
-            GuidePoint("Credit","${number("comp_hours",6.0)}+ hours worked on an eligible day earns one day. Shorter work needs HR review."),
+        if(newRules)"Working on a day off" to dayOffPoints else "Compensatory leave" to listOf(
+            GuidePoint("Credit",if(p.optDouble("comp_hours",6.0)==0.0)"Any submitted hours on an eligible day earn one day." else "${number("comp_hours",6.0)}+ hours worked on an eligible day earns one day. Shorter work needs HR review."),
             GuidePoint("Use within","${p.optInt("comp_valid_months",2)} months of the eligible work date.")),
         "Medical leave" to listOf(
             GuidePoint("Inform your manager",if(p.optInt("medical_notice_days",0)==0)"The same day. Advance notice is waived for sudden illness." else "Within ${p.optInt("medical_notice_days")} days. Advance notice is waived for sudden illness."),
@@ -211,7 +213,7 @@ private fun peopleGuideSections(data:JSONObject):List<Pair<String,List<GuidePoin
             GuidePoint("Maternity","Up to ${p.optInt("maternity_weeks",26)} paid weeks for eligible employees. HR verifies the applicable entitlement."),
             GuidePoint("Paternity","${p.optInt("paternity_days",5)} paid working days within ${p.optInt("paternity_window_months",3)} months of childbirth."),
             GuidePoint("Approval","HR verifies eligibility first; your reporting manager decides the request."),
-            GuidePoint("Separate allowances","Parental leave and optional holidays do not use your annual paid-leave balance.")),
+            GuidePoint("Separate allowances",if(p.optInt("optional_holidays",2)==0)"Parental leave does not use your annual paid-leave balance." else "Parental leave and optional holidays do not use your annual paid-leave balance.")),
         "Salary and deductions" to listOf(
             GuidePoint("Salary calculation",if(p.optInt("calendar_day_payroll",1)==1)"Uses the actual calendar days in the month." else "Uses the configured payroll calendar."),
             GuidePoint("Amount paid","Based on approved attendance, leave and unpaid days."),
@@ -223,6 +225,12 @@ private fun peopleGuideSections(data:JSONObject):List<Pair<String,List<GuidePoin
         "Working arrangements" to listOf(
             GuidePoint("Availability",settings.text("availability")),
             GuidePoint("Notice and exit",settings.text("exit_terms"))))
+    data.optJSONObject("coming_leave_policy")?.let{next->
+        val from=guideDate(next.text("from"))
+        val stops=if(next.optInt("optional_holidays",0)==0)listOf(GuidePoint("Optional holidays","These stop. Fixed holidays continue.")) else emptyList()
+        sections.add(2,"Leave from $from" to leavePoints(next)+stops)
+        sections.add(3,"Working on a day off from $from" to dayOffPoints)
+    }
     data.optJSONObject("payroll_profile")?.let{profile->sections.add("Your payroll profile" to listOf(
         GuidePoint("Effective from",guideDate(profile.text("effective_from"))),
         GuidePoint("PF",if(profile.optInt("pf_enrolled")==1)"Enrolled." else "Not enrolled."),

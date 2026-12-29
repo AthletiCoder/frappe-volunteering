@@ -11,7 +11,7 @@ from frappe.utils import cstr, getdate
 COMPANY = "Sevamrita Foundation"
 HOME_BASIC = "SF Home Basic"
 KINDS = {"Earning": ("Expense",), "Deduction": ("Asset", "Liability")}
-RESERVED = {"SF Employee PF", "SF Employer PF", "SF Professional Tax", HOME_BASIC, "Double pay for days off"}
+RESERVED = {"SF Employee PF", "SF Employer PF", "SF Professional Tax", HOME_BASIC, "Double pay for days off", "Leave payout"}
 CENT = Decimal("0.01")
 MAX_AMOUNT = Decimal("10000000")
 

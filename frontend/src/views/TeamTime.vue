@@ -32,6 +32,14 @@
 
 		<p v-if="loading" role="status" class="text-muted">Loading team time…</p>
 
+		<section v-if="!loading && longRuns.length" class="rounded-xl bg-warn-soft px-4 py-3 text-sm text-warn" aria-labelledby="long-runs">
+			<h2 id="long-runs" class="font-semibold">More than {{ longRuns[0].limit }} days without a day off</h2>
+			<ul class="mt-1 space-y-1">
+				<li v-for="run in longRuns" :key="run.employee + run.from_date"><button type="button" class="text-left hover:underline" :disabled="busy" @click="setQuery({ view: 'month', month: run.from_date.slice(0, 7) > today.slice(0, 7) ? undefined : run.from_date.slice(0, 7), employee: run.employee, date: undefined, of: undefined })"><strong>{{ run.employee_name }}</strong> {{ teamRunText(run, today) }}</button></li>
+			</ul>
+			<p class="mt-1">Agree a rest day with them.</p>
+		</section>
+
 		<TimeRequestForm v-if="view === 'review' && route.query.new && workspace?.can_override" v-model:busy="busy" on-behalf :workspace="workspace"
 			@close="setQuery({ new: undefined })" @saved="requestSaved" @error="error = $event" />
 		<div v-if="!loading && view === 'review'" :class="{ 'leave-triage': selected }">
@@ -167,6 +175,7 @@ import TimeRequestForm from "../components/TimeRequestForm.vue";
 import "../dayKinds.css";
 import { payText } from "../lib/dayPay.js";
 import { call } from "../lib/frappe";
+import { teamRunText } from "../lib/restRuns.js";
 import { DAY_KINDS, dayKind, dayMark, waitingItems } from "../lib/teamTime.js";
 import { timeDate, timeRequestDates, timeStatusTone } from "../lib/timeRequests.js";
 import { durationLabel, hoursLabel, offsetMonth } from "../lib/workLogCalendar";
@@ -210,6 +219,9 @@ const people = computed(() => {
 
 const person = computed(() => month.value?.people.find((row) => row.employee === employee.value));
 const personEntries = computed(() => person.value.days.map((entry) => ({ date: entry.date, kind: dayKind(entry), hours: entry.hours, label: cellLabel(person.value, entry) })));
+const today = computed(() => month.value?.today || queue.value?.today || "");
+const longRuns = computed(() => (view.value === "month" ? (month.value?.people || []).flatMap((row) => row.long_runs.map((run) => ({ ...run, employee: row.employee, employee_name: row.employee_name }))) : queue.value?.long_runs || [])
+	.filter((run) => !employee.value || run.employee === employee.value));
 const rows = computed(() => (month.value?.people || []).filter((row) => !onlyMissing.value || row.missing));
 const legend = computed(() => {
 	// A kind that only appears as hours has no letter to explain.

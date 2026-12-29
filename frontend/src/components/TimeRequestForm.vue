@@ -16,6 +16,11 @@
       </template>
       <div class="mt-4 flex flex-wrap justify-end gap-3"><button type="button" class="btn-secondary" autofocus @click="splitDialog.close()">Go back</button><button type="button" class="btn-primary" :disabled="busy" @click="sendSplit">{{ noneCovered ? 'Send as unpaid' : 'Send both parts' }}</button></div>
     </dialog>
+    <dialog ref="runDialog" class="leave-off-dialog" aria-labelledby="run-title" aria-describedby="run-text">
+      <h2 id="run-title" class="text-base font-semibold text-ink">No full day off for {{ longRun?.days }} days</h2>
+      <p id="run-text" class="mt-2 text-sm text-muted">{{ longRun ? requestRunText(longRun) : '' }} You can still send the request, and plan a rest day before then.</p>
+      <div class="mt-4 flex flex-wrap justify-end gap-3"><button type="button" class="btn-secondary" autofocus @click="runDialog.close()">Go back</button><button type="button" class="btn-primary" :disabled="busy" @click="sendAnyway">Send request</button></div>
+    </dialog>
     <section v-if="open" ref="card" class="form-card request-card space-y-4" aria-labelledby="request-form-title">
       <div class="flex items-center justify-between gap-3"><h2 id="request-form-title" class="form-title">{{ onBehalf ? 'Request for an employee' : 'New request' }}</h2><button type="button" class="request-close" aria-label="Close form" :disabled="busy" @click="emit('close')">×</button></div>
           <form @submit.prevent="submit" class="request-form space-y-4">
@@ -52,6 +57,7 @@
 import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 import { call } from '../lib/frappe';
 import { timeLeaveCategory, timeLeaveHasCategory } from '../lib/timeLeaveForm.js';
+import { requestRunText } from '../lib/restRuns.js';
 import { timeDate, uploadCertificate } from '../lib/timeRequests.js';
 
 // One request for leave, work from home, a day-off swap or an attendance fix.
@@ -64,7 +70,7 @@ const LEAVE = ['Privilege Leave', 'Casual Leave', 'Compensatory Leave', 'Leave W
 const LATE_LOG = 'Late Work Log';
 const SINGLE_DAY = ['Compensatory Credit', 'Attendance Correction', LATE_LOG];
 const form = reactive({}), open = ref(false), card = ref(null), leaveOffDialog = ref(null);
-const splitDialog = ref(null), split = ref(null);
+const splitDialog = ref(null), split = ref(null), runDialog = ref(null), longRun = ref(null);
 const noneCovered = computed(() => !split.value?.split.some((part) => part.type === form.type));
 const splitDates = (part) => part.from_date === part.to_date ? timeDate(part.from_date) : `${timeDate(part.from_date)} – ${timeDate(part.to_date)}`;
 // HR adds a late log for someone directly, so only the person themselves can ask for one.
@@ -111,7 +117,8 @@ async function operation(fn) {
   finally { busy.value = false; }
 }
 const sendSplit = () => { splitDialog.value.close(); return submit(split.value.split); };
-async function submit(parts) {
+const sendAnyway = () => { runDialog.value.close(); return submit(null, true); };
+async function submit(parts, warned = false) {
   let saved;
   await operation(async () => {
     const details = { ...form };
@@ -121,6 +128,10 @@ async function submit(parts) {
       // Days the balance does not cover can only be unpaid, and only if the person agrees.
       split.value = await call('volunteering.volunteering.time_leave_portal.check_leave_balance', { details });
       if (split.value.split) { splitDialog.value.showModal(); return; }
+    }
+    if (!warned && ['Weekly Off Swap', 'Compensatory Credit'].includes(details.type)) {
+      longRun.value = (await call('volunteering.volunteering.rest_runs.check_working_days', { details })).run;
+      if (longRun.value) { runDialog.value.showModal(); return; }
     }
     saved = await call('volunteering.volunteering.time_leave_portal.submit_time_request', { details, request_key: requestKey });
   });

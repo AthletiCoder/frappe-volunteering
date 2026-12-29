@@ -17,6 +17,7 @@ from volunteering.volunteering.hr_leave_balances import (
 )
 from volunteering.volunteering.employee_requirements import LEAVE_OFF_MESSAGE, leave_applies, work_logs_required_during
 from volunteering.volunteering.day_off_pay import can_ask_ahead, rest_window
+from volunteering.volunteering.refused_leave import keeps_days
 from volunteering.volunteering.late_work_logs import LATE_LOG, check_request, decision_subject, hr_managers, request_subject
 
 TYPES = {"Weekly Off Swap", "Compensatory Credit", "WFH", "Attendance Correction", LATE_LOG}
@@ -105,7 +106,11 @@ def _key(employee, key):
 
 def _normal_row(doc):
 	leave = doc.doctype == "Leave Application"
-	return {"name": doc.name, "doctype": doc.doctype, "employee": doc.employee,
+	long_run = None
+	if not leave and doc.status == "Open" and doc.request_type in ("Compensatory Credit", "Weekly Off Swap"):
+		from volunteering.volunteering.rest_runs import run_after
+		long_run = run_after(doc.employee, doc.request_type, doc.from_date, doc.to_date)
+	return {"long_run": long_run, "keeps_refused_days": bool(leave and keeps_days(doc.leave_type, doc.from_date)), "name": doc.name, "doctype": doc.doctype, "employee": doc.employee,
 		"employee_name": doc.employee_name, "type": (doc.leave_type if leave else doc.request_type),
 		"type_label": leave_type_label(doc.leave_type, doc.from_date) if leave else doc.request_type,
 		"from_date": str(doc.from_date), "to_date": str(doc.to_date), "status": doc.status,
@@ -398,7 +403,7 @@ def _decide_request(doctype, name, action, expected_modified, reason="", overrid
 			doc.flags.ignore_permissions = True; doc.cancel()
 			doc.status = "Cancelled"
 		else:
-			doc.flags.hr_exception_reason = override
+			doc.flags.hr_exception_reason = override; doc.flags.decision_reason = reason
 			doc.status = "Approved" if action == "approve" else "Rejected"
 			doc.flags.ignore_permissions = True; doc.save(ignore_permissions=True); doc.submit()
 		if action != "approve":

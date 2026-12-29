@@ -1,0 +1,1 @@
+function a(t){const n=Uint8Array.from(atob(t.content_base64),c=>c.charCodeAt(0)),o=URL.createObjectURL(new Blob([n],{type:t.content_type})),e=document.createElement("a");e.href=o,e.download=t.filename,document.body.appendChild(e),e.click(),e.remove(),setTimeout(()=>URL.revokeObjectURL(o),1e3)}export{a as s};

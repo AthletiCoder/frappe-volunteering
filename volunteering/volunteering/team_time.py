@@ -16,6 +16,7 @@ from volunteering.volunteering.attendance_service import get_holiday_info, is_gr
 from volunteering.volunteering.employee_requirements import requirements_by_employee, work_logs_disabled
 from volunteering.volunteering.hr_policy import is_policy_manager
 from volunteering.volunteering.people_management import SEVAMRITA_COMPANY
+from volunteering.volunteering.rest_runs import long_runs
 from volunteering.volunteering.work_log_portal import REVIEW_FROM, _month, awaits_review, day_status, in_employment, leave_on, work_logging_access
 
 SCOPES = ("everyone", "reports")
@@ -110,12 +111,14 @@ def get_team_month(month: str = "", scope: str = ""):
 	# Managers already see their reports' attendance, and HR Managers everyone's. HR Users see work logs only.
 	shows_attendance = options["scope"] == "reports" or is_policy_manager()
 	days = month_days(people, first, last, shows_attendance)
+	runs = long_runs([person.name for person in people], first, last)
 	return {
 		**options, "month": first.strftime("%Y-%m"), "today": nowdate(), "closed_through": latest_closed_day().isoformat(),
 		"shows_attendance": shows_attendance, "can_correct": is_policy_manager(),
 		"people": [{
 			"employee": person.name, "employee_name": person.employee_name, "designation": person.designation or "",
 			"days": days[person.name], "missing": sum(day["missing"] for day in days[person.name]),
+			"long_runs": runs.get(person.name, []),
 		} for person in people],
 	}
 
@@ -149,4 +152,8 @@ def get_logs_to_review(scope: str = ""):
 			tasks[item.parent].append(item.task_title)
 	for row in rows:
 		row.update(date=str(row.date), modified=str(row.modified), tasks=tasks[row.name], day_off=extra_pay_kind(row.employee, row.date), to_pay=row in to_pay)
-	return {**options, "can_review_requests": can_review_requests, "employees": names, "rows": rows, "total": frappe.db.count("Daily Work Log", waiting) + len(to_pay)}
+	today = getdate(nowdate())
+	coming = long_runs(names, today, today + timedelta(days=14))
+	people = {row.name: row.employee_name for row in frappe.get_all("Employee", filters={"name": ["in", list(coming) or ["__none__"]]}, fields=["name", "employee_name"])}
+	return {**options, "long_runs": [{"employee": name, "employee_name": people[name], **runs[0]} for name, runs in coming.items()],
+		"today": str(today), "can_review_requests": can_review_requests, "employees": names, "rows": rows, "total": frappe.db.count("Daily Work Log", waiting) + len(to_pay)}

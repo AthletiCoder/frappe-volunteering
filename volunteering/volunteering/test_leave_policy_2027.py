@@ -53,7 +53,7 @@ class TestLeavePolicy2027(IntegrationTestCase):
 		for part in getattr(self, "clock", ()):
 			part.stop()
 		modules = ("hr_policy", "hr_leave_balances", "hr_leave_opening", "holiday_calendar", "time_leave_portal", "leave_policy", "hr_resources",
-			"hr_special_leave", "employee_calendars", "employee_requirements", "attendance_service", "my_time")
+			"hr_special_leave", "employee_calendars", "employee_requirements", "attendance_service", "my_time", "refused_leave", "rest_runs", "team_time", "day_off_pay", "statutory_forms")
 		self.clock = [patch(f"volunteering.volunteering.{name}.nowdate", return_value=str(day)) for name in modules
 			if hasattr(frappe.get_module(f"volunteering.volunteering.{name}"), "nowdate")]
 		self.clock.append(patch("hrms.hr.doctype.leave_application.leave_application.nowdate", return_value=str(day)))

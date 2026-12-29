@@ -1,0 +1,111 @@
+{
+ "doctype": "DocType",
+ "name": "HR Refused Leave",
+ "module": "Volunteering",
+ "autoname": "hash",
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "field_order": [
+  "employee",
+  "employee_name",
+  "leave_application",
+  "applied_on",
+  "from_date",
+  "to_date",
+  "days",
+  "refused_on",
+  "refused_by",
+  "reason",
+  "counted",
+  "note",
+  "changed_by",
+  "changed_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "employee",
+   "label": "Employee",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "employee_name",
+   "label": "Employee Name",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "leave_application",
+   "label": "Leave Application",
+   "fieldtype": "Link",
+   "options": "Leave Application",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "applied_on",
+   "label": "Applied On",
+   "fieldtype": "Date"
+  },
+  {
+   "fieldname": "from_date",
+   "label": "From Date",
+   "fieldtype": "Date",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "to_date",
+   "label": "To Date",
+   "fieldtype": "Date",
+   "reqd": 1
+  },
+  {
+   "fieldname": "days",
+   "label": "Days",
+   "fieldtype": "Float"
+  },
+  {
+   "fieldname": "refused_on",
+   "label": "Refused On",
+   "fieldtype": "Date"
+  },
+  {
+   "fieldname": "refused_by",
+   "label": "Refused By",
+   "fieldtype": "Link",
+   "options": "User"
+  },
+  {
+   "fieldname": "reason",
+   "label": "Reason",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "counted",
+   "label": "Carried Forward Without Limit",
+   "fieldtype": "Check",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "note",
+   "label": "Why It Is Not Counted",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "changed_by",
+   "label": "Changed By",
+   "fieldtype": "Link",
+   "options": "User"
+  },
+  {
+   "fieldname": "changed_on",
+   "label": "Changed On",
+   "fieldtype": "Datetime"
+  }
+ ],
+ "permissions": []
+}

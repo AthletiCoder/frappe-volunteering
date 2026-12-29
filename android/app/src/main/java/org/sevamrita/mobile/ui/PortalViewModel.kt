@@ -555,6 +555,14 @@ class PortalViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
     }
+    /** Ask the server something before a request is sent. Nothing is saved. */
+    fun timeCheck(method: String, args: JSONObject, success: (JSONObject) -> Unit) {
+        val generation = sessionGeneration
+        runTask {
+            val result = api.call("volunteering.volunteering." + method, args)
+            withContext(Dispatchers.Main) { if (generation == sessionGeneration) success(result) }
+        }
+    }
     fun resourceAction(method: String, args: JSONObject, success: (JSONObject) -> Unit = {}) {
         val generation = sessionGeneration
         runTask {

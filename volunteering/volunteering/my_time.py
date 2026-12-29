@@ -11,6 +11,7 @@ from volunteering.volunteering.day_off_pay import can_ask_ahead, worked_days
 from volunteering.volunteering.employee_requirements import requirements_by_employee, work_logs_disabled
 from volunteering.volunteering.hr_policy import applies_to_employee, is_policy_manager, policy_on
 from volunteering.volunteering.late_work_logs import approved_days
+from volunteering.volunteering.rest_runs import coming_run
 from volunteering.volunteering.team_time import latest_closed_day, month_days
 from volunteering.volunteering.work_log_portal import _calendar_employee, _month, in_employment, work_logging_access
 
@@ -48,4 +49,5 @@ def get_my_month(month: str = ""):
 	return {
 		"employee": person.name, "employee_name": person.employee_name, "month": first.strftime("%Y-%m"),
 		"today": str(today), "closed_through": latest_closed_day().isoformat(), "days": days,
+		"long_run": coming_run(person.name),
 	}
