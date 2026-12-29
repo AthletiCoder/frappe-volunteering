@@ -19,6 +19,8 @@
 			</div>
 		</div>
 
+		<InstallApp v-if="payload" card />
+
 		<div v-if="error" class="message-error" role="alert">{{ error }}</div>
 		<div v-else-if="!payload" class="space-y-4" aria-busy="true" aria-label="Loading Home">
 			<span class="sr-only">Loading…</span>
@@ -146,6 +148,7 @@ import { buildRecordKinds, homeFocus, projectPurchaseLinks } from "../lib/worksp
 import ActionGrid from "../components/ActionGrid.vue";
 import Avatar from "../components/Avatar.vue";
 import Icon from "../components/Icon.vue";
+import InstallApp from "../components/InstallApp.vue";
 
 const HOME_WAITING_CAP = 5;
 const HOME_RESUME_CAP = 3;

@@ -589,6 +589,7 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import PageHeader from "../components/PageHeader.vue";
 import { call } from "../lib/frappe";
+import { closeOnBack } from "../lib/closeOnBack";
 
 const props = defineProps({
 	embedded: { type: Boolean, default: false },
@@ -661,6 +662,7 @@ const selectedVendorAddress = ref("");
 const savedVolunteerSignature = ref("");
 const volunteerSignatureSource = ref("");
 const signatureOpen = ref(false);
+closeOnBack(() => signatureOpen.value, () => closeSignature());
 const signatureCanvas = ref(null);
 const signatureError = ref("");
 const signatureNotice = ref("");

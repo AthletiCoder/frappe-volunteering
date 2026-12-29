@@ -1,0 +1,20 @@
+{
+  "id": "/volunteering/",
+  "name": "Sevamrita",
+  "short_name": "Sevamrita",
+  "description": "Work logs, leave, expenses and approvals for the Sevamrita team.",
+  "start_url": "/volunteering/home",
+  "scope": "/volunteering/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "My time", "url": "/volunteering/my-time" },
+    { "name": "Waiting", "url": "/volunteering/todos" }
+  ]
+}

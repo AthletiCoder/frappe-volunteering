@@ -61,6 +61,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import Icon from "./Icon.vue";
+import { closeOnBack } from "../lib/closeOnBack";
 import {
 	loadNotificationPreferences,
 	notifyPermission,
@@ -69,6 +70,7 @@ import {
 } from "../lib/notify";
 
 const open = ref(false);
+closeOnBack(() => open.value, () => { open.value = false; });
 const permission = ref(notifyPermission());
 const workLogOptIn = ref(true);
 const orgEnabled = ref(true);

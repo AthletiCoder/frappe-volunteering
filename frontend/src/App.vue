@@ -48,6 +48,7 @@ import { RouterLink, RouterView, useRoute } from "vue-router";
 import { homePayload, loadHomePayload, startHomePoll, stopHomePoll } from "./lib/home";
 import { buildNewActions, buildRecordKinds, buildSidebarItems } from "./lib/workspaceNavigation";
 import { call } from "./lib/frappe";
+import { closeOnBack } from "./lib/closeOnBack";
 import AppNav from "./components/AppNav.vue";
 import Icon from "./components/Icon.vue";
 import NotifyMenu from "./components/NotifyMenu.vue";
@@ -131,7 +132,7 @@ async function logout() {
 		await call("logout");
 		stopHomePoll();
 		homePayload.value = null;
-		window.location.replace("/login?redirect-to=%2Fvolunteering%2Fhome");
+		window.location.replace("/volunteering/login?redirect-to=%2Fvolunteering%2Fhome");
 	} catch (err) {
 		logoutError.value = err.message || "Unable to log out. Please try again.";
 		loggingOut.value = false;
@@ -155,6 +156,7 @@ watch(() => route.path, () => {
 	el.classList.add("page-enter");
 });
 watch(() => route.fullPath, () => { drawerOpen.value = false; searchOpen.value = false; newOpen.value = false; });
+for (const shown of [drawerOpen, searchOpen, newOpen]) closeOnBack(() => shown.value, () => { shown.value = false; });
 onMounted(() => {
 	if (!homePayload.value) loadHomePayload().catch(() => {});
 	startHomePoll();

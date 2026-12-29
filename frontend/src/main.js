@@ -5,6 +5,7 @@ import { initTheme } from "./lib/theme";
 import { movedSetupRoute } from "./lib/hrSetup.js";
 import { movedPeopleRoute } from "./lib/people.js";
 import { movedTimeRoute } from "./lib/timeRoutes.js";
+import { startPortalApp } from "./lib/portalApp.js";
 import App from "./App.vue";
 import Home from "./views/Home.vue";
 const Todos = () => import("./views/Todos.vue");
@@ -124,6 +125,8 @@ const router = createRouter({
 });
 
 router.beforeEach((to) => movedTimeRoute(to) || movedPeopleRoute(to));
+
+startPortalApp(router);
 
 const root = document.querySelector("#app");
 

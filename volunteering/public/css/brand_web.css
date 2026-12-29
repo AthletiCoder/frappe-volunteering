@@ -175,3 +175,18 @@ html body:is([data-path="login"], [data-path="update-password"]) .login-content.
 		animation: none;
 	}
 }
+
+/* Sign-in on a phone: centred, and no zoom when a box is tapped (iPhones zoom below 16px). */
+@media (max-width: 575px) {
+	html body[data-path="login"] main .login-content.page-card {
+		margin-left: 0;
+		margin-right: 0;
+	}
+	html body[data-path="login"] main .login-content .form-control {
+		min-height: 44px;
+		font-size: 16px !important;
+	}
+	html body[data-path="login"] main .login-content .field-icon {
+		top: 14px;
+	}
+}

@@ -55,12 +55,16 @@ export function maybeNotifyNewTodos(payload) {
 	if (!count || notifyPermission() !== "granted") {
 		return;
 	}
-	try {
-		new Notification("Sevamrita", {
-			body: count === 1 ? "1 pending action needs you." : `${count} pending actions need you.`,
-			tag: "sevamrita-todos",
-		});
-	} catch (_) {}
+	const options = {
+		body: count === 1 ? "1 pending action needs you." : `${count} pending actions need you.`,
+		tag: "sevamrita-todos",
+		icon: "/assets/volunteering/brand/icon-192.png",
+	};
+	// Phones only show alerts through the service worker.
+	const worker = navigator.serviceWorker?.controller ? navigator.serviceWorker.ready : Promise.reject();
+	worker.then((registration) => registration.showNotification("Sevamrita", options)).catch(() => {
+		try { new Notification("Sevamrita", options); } catch (_) {}
+	});
 }
 
 /** @returns {Promise<{ work_log_reminder_opt_in: boolean, org_enabled: boolean, reminder_hour: number }>} */

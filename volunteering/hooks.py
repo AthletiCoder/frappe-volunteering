@@ -48,6 +48,8 @@ app_include_js = [
 website_route_rules = [
 	{"from_route": "/sf-tasks", "to_route": "sf_tasks"},
 	{"from_route": "/sf-tasks/<path:app_path>", "to_route": "sf_tasks"},
+	# Signing in stays inside the installed portal.
+	{"from_route": "/volunteering/login", "to_route": "login"},
 	{"from_route": "/volunteering/<path:app_path>", "to_route": "volunteering"},
 	{"from_route": "/volunteering", "to_route": "volunteering"},
 ]

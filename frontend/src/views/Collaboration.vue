@@ -981,6 +981,7 @@
 import { computed, defineComponent, h, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { call } from "../lib/frappe";
+import { closeOnBack } from "../lib/closeOnBack";
 import Icon from "../components/Icon.vue";
 import TrackerFilePicker from "../components/TrackerFilePicker.vue";
 const API = "volunteering.volunteering.collaboration.";
@@ -1603,6 +1604,7 @@ function removeListRow(id) {
 		.filter((r) => r.id !== id)
 		.map((r) => (r.parent_id === id ? { ...r, parent_id: "" } : r));
 }
+closeOnBack(() => Boolean(dialog.value), () => closeDialog());
 function closeDialog() {
 	if (!busy.value) {
 		dialog.value = "";

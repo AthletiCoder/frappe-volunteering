@@ -15,6 +15,7 @@
 					<span class="account__avatar" aria-hidden="true">{{ initials }}</span>
 					<span class="min-w-0"><span class="block truncate text-sm font-semibold text-ink">{{ fullName }}</span><span class="block truncate text-xs text-muted">{{ roleLabel }}</span></span>
 				</div>
+				<InstallApp />
 				<div class="account__actions">
 					<RouterLink to="/profile" class="account__btn" active-class="account__btn--on"><Icon name="user" size="sm" />Profile</RouterLink>
 					<button type="button" class="account__btn" :disabled="loggingOut" @click="$emit('logout')"><Icon name="logout" size="sm" />{{ loggingOut ? "Logging out…" : "Logout" }}</button>
@@ -36,6 +37,7 @@
 						<span class="account__avatar" aria-hidden="true">{{ initials }}</span>
 						<span class="min-w-0"><span class="block truncate text-sm font-semibold text-ink">{{ fullName }}</span><span class="block truncate text-xs text-muted">{{ roleLabel }}</span></span>
 					</div>
+					<InstallApp />
 					<div class="account__actions">
 						<RouterLink to="/profile" class="account__btn" active-class="account__btn--on" @click="$emit('close')"><Icon name="user" size="sm" />Profile</RouterLink>
 						<button type="button" class="account__btn" :disabled="loggingOut" @click="$emit('logout')"><Icon name="logout" size="sm" />{{ loggingOut ? "Logging out…" : "Logout" }}</button>
@@ -50,6 +52,7 @@
 import { RouterLink } from "vue-router";
 import AppNav from "./AppNav.vue";
 import Icon from "./Icon.vue";
+import InstallApp from "./InstallApp.vue";
 
 defineProps({
 	items: { type: Array, default: () => [] },

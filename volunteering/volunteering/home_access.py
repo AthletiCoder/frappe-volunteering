@@ -36,13 +36,13 @@ STAFF_HOME_ROLES = frozenset(
 	}
 )
 HOME_URL = "/volunteering/home"
-LOGIN_URL = "/login"
+LOGIN_URL = "/volunteering/login"
 
 
 def guest_login_redirect_url(path=None):
 	"""Login URL that returns guests to the page they asked for."""
 	target = path or HOME_URL
-	if not target or target in ("/login", "login"):
+	if not target or target in ("/login", "login", LOGIN_URL):
 		target = HOME_URL
 	return f"{LOGIN_URL}?{urlencode({'redirect-to': target})}"
 

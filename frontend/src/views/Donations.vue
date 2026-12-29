@@ -140,6 +140,7 @@ import PageHeader from "../components/PageHeader.vue";
 import Avatar from "../components/Avatar.vue";
 import Icon from "../components/Icon.vue";
 import { call } from "../lib/frappe";
+import { closeOnBack } from "../lib/closeOnBack";
 
 const api = "volunteering.volunteering.donation_portal";
 const methods = ["Online", "Bank Transfer", "UPI", "Cheque", "Cash"];
@@ -155,6 +156,7 @@ const newSignatory = reactive({ name: "", designation: "", signature: "" });
 const form = reactive({ donor: "", donor_name: "", donor_type: "Individual", address: "", pan: "", mobile_number: "", email: "", amount: "", received_on: "", payment_method: "Online", payment_reference: "", received_into_account: "", donation_account: "", donor_signature_data: "", donor_signature_proof: "", cheque_cleared: false });
 const donorChoice = ref("");
 const signatureOpen = ref(false), signatureTarget = ref(""), signatureError = ref(""), canvas = ref(null);
+closeOnBack(() => signatureOpen.value, () => { signatureOpen.value = false; });
 let drawing = false, hasInk = false, requestKey = uid();
 const receivedOptions = computed(() => workspace.value?.accounts?.received_into || []);
 const receivedName = computed(() => receivedOptions.value.find((row) => row.name === form.received_into_account)?.account_name || "");

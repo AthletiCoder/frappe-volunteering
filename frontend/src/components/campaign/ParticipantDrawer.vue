@@ -107,6 +107,7 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import Avatar from "../Avatar.vue";
 import Icon from "../Icon.vue";
 import { call } from "../../lib/frappe";
+import { closeOnBack } from "../../lib/closeOnBack";
 import { callLink, fillTemplate, firstName, nextNoAnswerStatus, parseInput, whatsappLink } from "../../lib/campaignDashboard";
 
 const props = defineProps({
@@ -122,6 +123,7 @@ const props = defineProps({
 	startWithMenu: Boolean,
 });
 const emit = defineEmits(["close", "save", "next", "reassigned"]);
+closeOnBack(() => true, () => emit("close"));
 
 const OUTCOMES = [
 	{ label: "No answer", value: (row) => nextNoAnswerStatus(row.logging_status) },

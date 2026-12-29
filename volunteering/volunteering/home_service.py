@@ -19,6 +19,7 @@ from volunteering.volunteering.expense_claim_portal import can_file_expense_clai
 from volunteering.volunteering.employee_requirements import LEAVE_OFF_MESSAGE, leave_applies
 from volunteering.volunteering.home_access import classify_home_access
 from volunteering.volunteering.home_cutover import home_project_filter, is_home_advance, is_home_project
+from volunteering.volunteering.portal_app import current_build
 from volunteering.volunteering.salary_payments_portal import ROUTE as SALARY_PAYMENTS_ROUTE, salaries_to_pay
 from volunteering.volunteering.legacy_transactions import ROUTE as LEGACY_TRANSACTIONS_ROUTE, can_access as can_open_legacy
 from volunteering.volunteering.workspace_setup import get_latest_ngo_event
@@ -96,6 +97,7 @@ def get_home_payload():
 			"allowed": False,
 			"persona": flags["persona"],
 			"full_name": full_name,
+			"portal_build": current_build(),
 			"greeting": PERSONA_GREETING["volunteer"],
 			"help_url": HELP_URL,
 			"nav": {
@@ -157,6 +159,7 @@ def get_home_payload():
 		"allowed": True,
 		"persona": flags["persona"],
 		"full_name": full_name,
+		"portal_build": current_build(),
 		"employee": employee,
 		"greeting": PERSONA_GREETING.get(flags["persona"], PERSONA_GREETING["employee"]),
 		"help_url": HELP_URL,

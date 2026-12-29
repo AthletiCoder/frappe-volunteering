@@ -168,11 +168,11 @@ class UnitTestHomeAccess(UnitTestCase):
 	def test_guest_login_redirect_url_keeps_requested_path(self):
 		self.assertEqual(
 			guest_login_redirect_url("/volunteering/home"),
-			"/login?redirect-to=%2Fvolunteering%2Fhome",
+			"/volunteering/login?redirect-to=%2Fvolunteering%2Fhome",
 		)
 		self.assertEqual(
 			guest_login_redirect_url("/login"),
-			"/login?redirect-to=%2Fvolunteering%2Fhome",
+			"/volunteering/login?redirect-to=%2Fvolunteering%2Fhome",
 		)
 
 	def test_require_logged_in_or_redirect_sends_guest_to_login(self):
@@ -185,7 +185,7 @@ class UnitTestHomeAccess(UnitTestCase):
 			with self.assertRaises(frappe.Redirect):
 				require_logged_in_or_redirect()
 			location = frappe.flags.redirect_location
-			self.assertTrue(location.startswith("/login?"))
+			self.assertTrue(location.startswith("/volunteering/login?"))
 			self.assertIn("redirect-to", location)
 		finally:
 			frappe.session.user = prev

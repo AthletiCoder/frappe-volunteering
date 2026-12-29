@@ -58,24 +58,17 @@ def _check_workflow_role():
 	)
 
 
-def _load_spa_assets(context):
+def newest_asset(suffix):
+	"""The portal's current entry file, by its built name. Empty when the portal is not built."""
+	folder = frappe.get_app_path("volunteering", "public", "frontend", "assets")
+	if not os.path.isdir(folder):
+		return ""
+	names = [name for name in os.listdir(folder) if name.startswith("index-") and name.endswith(suffix)]
+	return max(names, key=lambda name: os.path.getmtime(os.path.join(folder, name)), default="")
 
-	frontend_dir = frappe.get_app_path("volunteering", "public", "frontend", "assets")
-	entry_js = None
-	entry_css = None
-	if os.path.isdir(frontend_dir):
-		js_names = []
-		css_names = []
-		for name in os.listdir(frontend_dir):
-			if name.startswith("index-") and name.endswith(".js"):
-				js_names.append(name)
-			if name.startswith("index-") and name.endswith(".css"):
-				css_names.append(name)
-		js_names.sort(key=lambda n: os.path.getmtime(os.path.join(frontend_dir, n)), reverse=True)
-		css_names.sort(key=lambda n: os.path.getmtime(os.path.join(frontend_dir, n)), reverse=True)
-		entry_js = js_names[0] if js_names else None
-		entry_css = css_names[0] if css_names else None
-	context.has_spa_build = 1 if entry_js else 0
-	context.spa_entry_js = entry_js or ""
-	context.spa_entry_css = entry_css or ""
+
+def _load_spa_assets(context):
+	context.spa_entry_js = newest_asset(".js")
+	context.spa_entry_css = newest_asset(".css")
+	context.has_spa_build = 1 if context.spa_entry_js else 0
 	return context

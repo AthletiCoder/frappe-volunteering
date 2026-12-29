@@ -34,7 +34,7 @@ test('parallel guest visits retain login protection without route-cache errors',
     const route = ['/volunteering/home', '/volunteering/work-logs', '/volunteering/records'][index % 3];
     const response = await request.get(route);
     expect(response.status(), route).toBe(200);
-    expect(new URL(response.url()).pathname, route).toBe('/login');
+    expect(new URL(response.url()).pathname, route).toBe('/volunteering/login');
     expect(await response.text(), route).toContain('id="login_email"');
   }));
 });
