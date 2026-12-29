@@ -55,3 +55,12 @@ test("older links open the matching screen", () => {
 	assert.equal(go("/time-leave", { view: "policy" }), undefined);
 	assert.equal(go("/my-time", {}), undefined);
 });
+
+test("a missed day can be asked for once, and logged after approval", () => {
+	const missed = day({ date: "2026-12-05", missing: true, can_ask_log: true });
+	const row = (status) => ({ type: "Late Work Log", status, from_date: missed.date, to_date: missed.date });
+	assert.equal(ids(missed, today)[0], "Late Work Log");
+	assert.ok(!ids(missed, today, requestsOn([row("Open")], missed.date)).includes("Late Work Log"));
+	assert.ok(ids(missed, today, requestsOn([row("Rejected")], missed.date)).includes("Late Work Log"));
+	assert.equal(ids({ ...missed, can_ask_log: false, can_log: true }, today, [row("Approved")])[0], "log");
+});

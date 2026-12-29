@@ -24,8 +24,8 @@
               <label class="field-label">Request type<select aria-label="Request type" v-model="form.type" class="field-input" @change="typeChanged"><option v-for="type in requestTypes" :key="type" :value="type">{{ workspace.type_labels?.[type] || type }}</option></select></label>
               <label v-if="timeLeaveHasCategory(form.type)" class="field-label">Leave category<select aria-label="Leave category" v-model="form.category" class="field-input"><option>Normal</option><option>Emergency</option><option v-if="workspace.special_effective_from">Medical</option></select></label>
               <div class="request-date-row">
-                <label class="field-label">{{ form.type === 'Weekly Off Swap' ? 'Usual off to work on' : form.type === 'Compensatory Credit' ? 'Day worked' : 'From date' }}<input v-model="form.from_date" type="date" required class="field-input" /></label>
-                <label v-if="form.type !== 'Compensatory Credit' && form.type !== 'Attendance Correction'" class="field-label">{{ form.type === 'Weekly Off Swap' ? 'Alternative day off' : 'To date' }}<input v-model="form.to_date" type="date" required class="field-input" /></label>
+                <label class="field-label">{{ form.type === 'Weekly Off Swap' ? 'Usual off to work on' : form.type === 'Compensatory Credit' ? 'Day worked' : form.type === LATE_LOG ? 'Day you missed' : 'From date' }}<input v-model="form.from_date" type="date" required class="field-input" /></label>
+                <label v-if="!SINGLE_DAY.includes(form.type)" class="field-label">{{ form.type === 'Weekly Off Swap' ? 'Alternative day off' : 'To date' }}<input v-model="form.to_date" type="date" required class="field-input" /></label>
               </div>
               <label v-if="form.type === 'Attendance Correction'" class="field-label">Correct attendance to<select v-model="form.requested_status" class="field-input"><option v-for="status in attendanceStatuses" :key="status">{{ status }}</option></select></label>
               <label v-if="isLeave && !['Maternity Leave','Paternity Leave','Optional Holiday'].includes(form.type)" class="flex gap-2 items-center text-sm"><input v-model="form.half_day" type="checkbox" /> Include a half day</label>
@@ -34,9 +34,10 @@
               <label v-if="['Maternity Leave','Paternity Leave'].includes(form.type)" class="field-label">Expected or actual childbirth date<input v-model="form.childbirth_date" type="date" required class="field-input" /></label>
               <label v-if="form.type === 'Maternity Leave'" class="field-label">Parental leave case<select aria-label="Parental leave case" v-model="form.parental_case" class="field-input"><option>Birth</option><option>Two or more surviving children</option><option>Adoption or commissioning</option></select></label>
               <div v-if="isLeave && (form.category === 'Medical' || ['Maternity Leave','Paternity Leave'].includes(form.type))" class="sm:col-span-2 space-y-2"><label class="field-label">Private supporting certificate<input type="file" accept=".pdf,.png,.jpg,.jpeg" :disabled="busy" class="field-input" @change="selectCertificate($event,false)" /></label><a v-if="form.certificate_url" :href="form.certificate_url" target="_blank" class="text-sm text-accent underline">View uploaded certificate</a><p class="text-xs text-muted">PDF, PNG or JPEG, up to 5 MB. Medical certificates are required before approval for more than two consecutive days. HR verifies parental eligibility separately.</p></div>
-              <label class="field-label sm:col-span-2">Reason<textarea v-model.trim="form.reason" minlength="10" maxlength="2000" rows="3" required class="field-input" placeholder="Explain the request so your manager can decide."></textarea></label>
+              <label class="field-label sm:col-span-2">Reason<textarea v-model.trim="form.reason" minlength="10" maxlength="2000" rows="3" required class="field-input" :placeholder="form.type === LATE_LOG ? 'Why was this day not logged in time?' : 'Explain the request so your manager can decide.'"></textarea></label>
             </div>
             <p v-if="['Maternity Leave','Paternity Leave','Optional Holiday'].includes(form.type) || form.category === 'Medical'" class="text-sm text-muted">Revised entitlement rules apply to dates from {{workspace.special_effective_from}}.</p>
+            <p v-if="form.type === LATE_LOG" class="text-sm text-muted">Your manager decides and HR is notified. Once it is approved, you can fill in the work log for this day.</p>
             <p v-if="form.type === 'Compensatory Credit'" class="text-sm text-muted">The server checks your submitted work log. {{ workspace.policy?.comp_hours ? `At least ${workspace.policy.comp_hours} hours earns one day; shorter work goes to HR.` : 'Any submitted hours earn one day.' }} Credit expires after {{ workspace.policy?.comp_valid_months }} month(s).</p>
             <label v-if="onBehalf" class="field-label">HR exception reason<textarea v-model.trim="form.hr_exception_reason" rows="2" minlength="10" maxlength="2000" required class="field-input" placeholder="Why you are submitting this for the employee."></textarea></label>
             <details v-else-if="workspace.can_override" class="rounded-xl border border-line p-4"><summary class="font-medium text-ink cursor-pointer">HR exception</summary><label class="field-label mt-3">Exception reason<textarea v-model.trim="form.hr_exception_reason" rows="2" minlength="10" maxlength="2000" class="field-input" placeholder="Required for late requests."></textarea></label></details>
@@ -59,12 +60,18 @@ const busy = defineModel('busy', { type: Boolean, default: false });
 const emit = defineEmits(['close', 'saved', 'error']);
 const attendanceStatuses = ['Present', 'Half Day', 'Absent', 'Holiday', 'Work From Home'];
 const LEAVE = ['Privilege Leave', 'Casual Leave', 'Compensatory Leave', 'Leave Without Pay', 'Maternity Leave', 'Paternity Leave', 'Optional Holiday'];
-const SINGLE_DAY = ['Compensatory Credit', 'Attendance Correction'];
+const LATE_LOG = 'Late Work Log';
+const SINGLE_DAY = ['Compensatory Credit', 'Attendance Correction', LATE_LOG];
 const form = reactive({}), open = ref(false), card = ref(null), leaveOffDialog = ref(null);
 const splitDialog = ref(null), split = ref(null);
 const noneCovered = computed(() => !split.value?.split.some((part) => part.type === form.type));
 const splitDates = (part) => part.from_date === part.to_date ? timeDate(part.from_date) : `${timeDate(part.from_date)} – ${timeDate(part.to_date)}`;
-const requestTypes = computed(() => props.workspace.request_types || []);
+// HR adds a late log for someone directly, so only the person themselves can ask for one.
+const ownLateLog = computed(() => (!props.onBehalf && props.workspace.late_log_type) || '');
+const requestTypes = computed(() => [
+  ...(props.onBehalf || props.workspace.eligible ? props.workspace.request_types || [] : []),
+  ...(ownLateLog.value ? [ownLateLog.value] : []),
+]);
 const others = computed(() => (props.workspace.people || []).filter((person) => person.name !== props.workspace.employee?.name));
 const isLeave = computed(() => LEAVE.includes(form.type));
 const requestKey = Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, '0')).join('');
@@ -79,7 +86,7 @@ onMounted(async () => {
   const { workspace } = props, asked = requestTypes.value.includes(props.type) ? props.type : '';
   const type = asked || requestTypes.value.find((choice) => !leaveBlocked(choice));
   if (!type || leaveBlocked(type)) { showLeaveOff(); return; }
-  if (props.onBehalf ? !workspace.can_override : !workspace.eligible) { emit('close'); return; }
+  if (props.onBehalf ? !workspace.can_override : !workspace.eligible && !ownLateLog.value) { emit('close'); return; }
   const day = props.date || workspace.today;
   lastType = type;
   Object.assign(form, { type, employee: props.onBehalf ? '' : workspace.employee.name, category: 'Normal', from_date: day, to_date: day, half_day: false, half_day_date: day, reason: '', requested_status: 'Present', hr_exception_reason: '', manager_notified_on: workspace.today, childbirth_date: '', parental_case: 'Birth', certificate_url: '' });

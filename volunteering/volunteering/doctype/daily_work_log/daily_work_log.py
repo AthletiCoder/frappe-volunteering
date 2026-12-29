@@ -101,7 +101,8 @@ class DailyWorkLog(Document):
 		exception = override_reason(self)
 		earliest_allowed = add_days(getdate(nowdate()), -limit_days)
 
-		if getdate(self.date) < earliest_allowed and not exception:
+		from volunteering.volunteering.late_work_logs import is_approved
+		if getdate(self.date) < earliest_allowed and not exception and not is_approved(self.employee, self.date):
 			frappe.throw(
 				_("Daily Work Logs cannot be backdated beyond {0} days. Earliest allowed date is {1}.").format(
 					limit_days,

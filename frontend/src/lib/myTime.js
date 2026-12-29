@@ -34,6 +34,7 @@ export function dayActions(day, today, requests = []) {
 	const past = day.date <= today;
 	return [
 		...(day.can_log ? [{ id: "log", label: "Log work" }] : []),
+		...(day.can_ask_log && !asked("Late Work Log") ? [{ id: "Late Work Log", label: "Ask to fill in this day" }] : []),
 		...(free && !requests.some((row) => row.status === "Open" && row.doctype === "Leave Application") ? [{ id: "Privilege Leave", label: "Request leave" }] : []),
 		...(free && day.date >= today && day.attendance_applies && !asked("WFH") ? [{ id: "WFH", label: "Work from home" }] : []),
 		...(past && day.attendance_applies && !asked("Attendance Correction") ? [{ id: "Attendance Correction", label: "Fix attendance" }] : []),

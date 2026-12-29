@@ -56,7 +56,7 @@
    "fieldname": "request_type",
    "label": "Request Type",
    "fieldtype": "Select",
-   "options": "Weekly Off Swap\nCompensatory Credit\nWFH\nAttendance Correction",
+   "options": "Weekly Off Swap\nCompensatory Credit\nWFH\nAttendance Correction\nLate Work Log",
    "reqd": 1
   },
   {

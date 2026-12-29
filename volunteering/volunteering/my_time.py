@@ -9,6 +9,7 @@ from frappe.utils import add_days, getdate, nowdate
 
 from volunteering.volunteering.employee_requirements import requirements_by_employee, work_logs_disabled
 from volunteering.volunteering.hr_policy import applies_to_employee, is_policy_manager, policy_on
+from volunteering.volunteering.late_work_logs import approved_days
 from volunteering.volunteering.team_time import latest_closed_day, month_days
 from volunteering.volunteering.work_log_portal import _calendar_employee, _month, in_employment, work_logging_access
 
@@ -24,13 +25,19 @@ def get_my_month(month: str = ""):
 	# HR Managers may log their own older days, as in the work log editor.
 	earliest = first if is_policy_manager() else getdate(add_days(today, -policy_on()["work_log_days"]))
 	requirements = requirements_by_employee([person.name], last)
+	reopened = approved_days(person.name, first, last)
+	paid = frappe.get_all("Salary Slip", filters={"employee": person.name, "docstatus": 1, "start_date": ["<=", last], "end_date": [">=", first]},
+		fields=["start_date", "end_date"])
 	days = month_days([person], first, last, True, all_days_off=True)[person.name]
 	for row in days:
 		day = getdate(row["date"])
 		disabled = work_logs_disabled(person.name, day, requirements)
 		row.update(
 			# Days stay open while logging is off, so the screen can explain why.
-			can_log=not row["log"] and in_employment(person, day) and earliest <= day <= today,
+			can_log=not row["log"] and in_employment(person, day) and (earliest <= day <= today or day in reopened),
+			# Too late to log without the manager's approval. A draft never submitted counts too.
+			can_ask_log=(not disabled and in_employment(person, day) and day < earliest and day not in reopened
+				and row["status"] in ("Not filled", "Holiday", "Draft") and not any(slip.start_date <= day <= slip.end_date for slip in paid)),
 			logging_off=disabled and not row["log"],
 			attendance_applies=in_employment(person, day) and applies_to_employee(person.name, day),
 		)

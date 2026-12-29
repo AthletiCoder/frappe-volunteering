@@ -80,8 +80,8 @@
 							</div>
 						</dl>
 						<div class="flex flex-col gap-2">
-							<RouterLink v-if="day.log || day.cancelled" :to="logLink({ log: day.log || day.cancelled })" class="btn-secondary">{{ !day.log ? "Open cancelled log" : day.status === "Draft" ? "Finish work log" : "Open work log" }}</RouterLink>
-							<button v-for="action in actions" :key="action.id" type="button" :class="action.id === 'log' ? 'btn-primary' : 'btn-secondary'" :disabled="busy" @click="start(action.id)">{{ action.label }}</button>
+							<RouterLink v-if="day.log || day.cancelled" :to="logLink({ log: day.log || day.cancelled })" class="btn-secondary">{{ !day.log ? "Open cancelled log" : day.status === "Draft" ? (day.can_ask_log ? "Open draft log" : "Finish work log") : "Open work log" }}</RouterLink>
+							<button v-for="action in actions" :key="action.id" type="button" :class="['log', 'Late Work Log'].includes(action.id) ? 'btn-primary' : 'btn-secondary'" :disabled="busy" @click="start(action.id)">{{ action.label }}</button>
 						</div>
 					</section>
 					<p v-else class="kit-panel p-4 text-sm text-muted sm:p-5">Choose a day to log work, request leave or fix attendance.</p>
@@ -158,9 +158,10 @@ const summaryText = computed(() => {
 });
 const day = computed(() => month.value?.days.find((entry) => entry.date === route.query.date && myDayKind(entry) !== "none"));
 const dayRequests = computed(() => (day.value ? requestsOn(requests.value, day.value.date) : []));
+const lateRequest = computed(() => dayRequests.value.find((row) => row.type === "Late Work Log" && row.status === "Open"));
 const actions = computed(() => dayActions(day.value, month.value.today, dayRequests.value));
 const logText = computed(() => day.value.log ? `${day.value.status} · ${durationLabel(day.value.hours)}`
-	: day.value.logging_off ? "Work logging is off" : day.value.can_log ? "Not logged yet" : day.value.missing ? "Missed. Contact HR to add it." : "Not needed");
+	: day.value.logging_off ? "Work logging is off" : day.value.can_log ? "Not logged yet" : day.value.missing ? (lateRequest.value ? "Missed. Waiting for your manager." : day.value.can_ask_log ? "Missed. Ask your manager to reopen this day." : "Missed. Contact HR.") : "Not needed");
 
 function chooseMonth(value) {
 	if (value && value !== month.value.month && value <= lastMonth.value) setQuery({ month: value, date: undefined });

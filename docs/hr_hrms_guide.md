@@ -51,6 +51,12 @@ requests. HR Managers and System Managers can publish dated policy revisions,
 adjust balances and record reasoned exceptions; they cannot approve their own
 leave. Accounts Managers can also maintain payroll profiles and ledger mappings.
 
+After the logging days are over, an employee can open the missed day in **My time**
+and choose **Ask to fill in this day**, with a reason. The reporting manager decides
+in **Team time**, and every HR Manager is notified. Approval reopens only that day
+for the employee, until its salary slip is submitted. Attendance and pay change when
+the log itself is submitted. HR Managers can still add a late log directly.
+
 The migration seeds the December revision once. Earlier policy snapshots and
 attendance are retained. The revised rules allow four days for work logging,
 count 3 to under 6 logged hours as half a day, require 6 hours for a full day,

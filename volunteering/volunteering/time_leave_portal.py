@@ -5,7 +5,7 @@ from datetime import timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, add_months, cint, cstr, flt, getdate, nowdate, now_datetime
+from frappe.utils import add_days, add_months, cint, cstr, flt, get_url, getdate, nowdate, now_datetime
 
 from volunteering.volunteering.hr_policy import (
 	DEFAULTS, applies_to_employee, fixed_credits, is_policy_manager, leave_year, override_reason,
@@ -15,9 +15,10 @@ from volunteering.volunteering.hr_leave_balances import (
 	PAID, CASUAL, COMP, LWP, balances_on, ensure_current_balance, ensure_allocation, leave_type_label, lock_employee,
 	paid_balance, paid_days, post_leave, require_unprocessed_salary,
 )
-from volunteering.volunteering.employee_requirements import LEAVE_OFF_MESSAGE, leave_applies
+from volunteering.volunteering.employee_requirements import LEAVE_OFF_MESSAGE, leave_applies, work_logs_required_during
+from volunteering.volunteering.late_work_logs import LATE_LOG, check_request, decision_subject, hr_managers, request_subject
 
-TYPES = {"Weekly Off Swap", "Compensatory Credit", "WFH", "Attendance Correction"}
+TYPES = {"Weekly Off Swap", "Compensatory Credit", "WFH", "Attendance Correction", LATE_LOG}
 LEAVE_TYPES = (PAID, CASUAL, COMP, LWP, "Maternity Leave", "Paternity Leave", "Optional Holiday")
 # Requests that belong to the leave system, which HR turns on or off per employee.
 PERSONAL_LEAVE_TYPES = (*LEAVE_TYPES, "Compensatory Credit")
@@ -47,10 +48,11 @@ def _paid_leave_name():
 def request_types():
 	"""What a person can ask for. Casual leave appears shortly before its policy starts."""
 	today = getdate(nowdate())
-	hidden = set()
+	# The web offers late logs itself; the installed app's list stays as it was.
+	hidden = {LATE_LOG}
 	if not any(fixed_credits(policy_on(day)) for day in (today, add_days(today, 60))): hidden.add(CASUAL)
 	if not policy_on(today)["optional_holidays"]: hidden.add("Optional Holiday")
-	return [*(name for name in LEAVE_TYPES if name not in hidden), *sorted(TYPES)]
+	return [*(name for name in LEAVE_TYPES if name not in hidden), *sorted(TYPES - hidden)]
 
 
 def _employee(value=None):
@@ -69,7 +71,8 @@ def _check_request_applies(employee, request_type, day):
 		if employee == (access()["employee"] or {}).get("name"):
 			frappe.throw(_(LEAVE_OFF_MESSAGE), frappe.PermissionError)
 		frappe.throw(_("The leave system is not enabled for this employee."), frappe.PermissionError)
-	if request_type in TYPES and not applies_to_employee(employee, day):
+	# Work logging has its own per-employee setting, checked with the late log request.
+	if request_type in TYPES - {LATE_LOG} and not applies_to_employee(employee, day):
 		frappe.throw(_("Automatic attendance does not apply to this employee. Contact HR if this is a mistake."))
 
 
@@ -162,6 +165,7 @@ def _time_workspace(view="mine", employee=""):
 	credits = _credits(own) if leave_on else []
 	return {**data, "view": view, "requests": sorted(rows, key=lambda row: row["modified"], reverse=True),
 		"request_types": request_types(),
+		"late_log_type": LATE_LOG if own and work_logs_required_during(own, add_days(nowdate(), -60), nowdate()) else "",
 		"type_labels": {PAID: _paid_leave_name()}, "leave_balances": balances_on(own) if leave_on else [], "leave_request_types": PERSONAL_LEAVE_TYPES,
 		"leave_applicable": leave_on, "leave_off_message": "" if leave_on else _(LEAVE_OFF_MESSAGE),
 		"special_effective_from":"2026-12-01",
@@ -291,8 +295,8 @@ def _submit_request(details, request_key):
 	if type != "Weekly Off Swap" and (end < start or (end-start).days > 90): frappe.throw(_("Choose a date range of at most 90 days."))
 	if type in {"Weekly Off Swap", "WFH"} and start < getdate(nowdate()) and not exception:
 		frappe.throw(_("Past requests need an HR-authorised exception."))
-	if type in {"Compensatory Credit", "Attendance Correction"} and start > getdate(nowdate()): frappe.throw(_("Choose today or a past working date."))
-	if type in {"Compensatory Credit", "Attendance Correction"} and start != end: frappe.throw(_("Submit one working date per request."))
+	if type in {"Compensatory Credit", "Attendance Correction", LATE_LOG} and start > getdate(nowdate()): frappe.throw(_("Choose today or a past working date."))
+	if type in {"Compensatory Credit", "Attendance Correction", LATE_LOG} and start != end: frappe.throw(_("Submit one working date per request."))
 	values = {"doctype": "Staff Time Request", "employee": employee,
 		"employee_name": frappe.db.get_value("Employee", employee, "employee_name"), "company": frappe.db.get_value("Employee", employee, "company"),
 		"request_type": type, "from_date": start, "to_date": end, "reason": reason, "status": "Open",
@@ -315,7 +319,9 @@ def _submit_request(details, request_key):
 		if raw.get("requested_status") not in {"Present", "Half Day", "Absent", "Holiday", "Work From Home"}:
 			frappe.throw(_("Choose the corrected attendance status."))
 		values["requested_status"] = raw["requested_status"]
-	if type in {"WFH", "Attendance Correction"} and frappe.db.exists("Staff Time Request", {
+	elif type == LATE_LOG:
+		check_request(employee, start)
+	if type in {"WFH", "Attendance Correction", LATE_LOG} and frappe.db.exists("Staff Time Request", {
 		"employee": employee, "request_type": type, "status": ["in", ["Open", "Approved"]],
 		"from_date": ["<=", end], "to_date": [">=", start]}):
 		frappe.throw(_("There is already an open or approved request for these dates."))
@@ -323,7 +329,13 @@ def _submit_request(details, request_key):
 	doc = frappe.get_doc(values); doc.flags.time_service = True; doc.flags.hr_exception_reason = exception
 	override_reason(doc); doc.insert(ignore_permissions=True)
 	doc.add_comment("Info", _("Request submitted to {0}.").format(doc.approver))
-	_notify(doc.approver, doc)
+	if type == LATE_LOG:
+		team = get_url("/volunteering/team-time")
+		_notify(doc.approver, doc, request_subject(doc), team)
+		for user in hr_managers():
+			if user != doc.approver: _notify(user, doc, request_subject(doc, for_hr=True), team)
+	else:
+		_notify(doc.approver, doc)
 	return _normal_row(doc)
 
 
@@ -420,9 +432,12 @@ def _decide_request(doctype, name, action, expected_modified, reason="", overrid
 				_validate_swap(doc.employee, getdate(doc.from_date), getdate(doc.to_date), policy_on(revision=doc.policy_revision), doc.hr_exception_reason, doc.name)
 		doc.decision_reason = reason or override; doc.decision_by = frappe.session.user; doc.decision_on = now_datetime()
 		doc.save(ignore_permissions=True)
-		_refresh_request_attendance(doc)
+		# Reopening a day changes nothing until the log itself is submitted.
+		if doc.request_type != LATE_LOG: _refresh_request_attendance(doc)
 	doc.add_comment("Info", _("{0} by {1}. {2}").format(action.title(), frappe.session.user, frappe.utils.escape_html(reason or override)))
-	_notify(frappe.db.get_value("Employee", doc.employee, "user_id"), doc)
+	late_log = doctype == "Staff Time Request" and doc.request_type == LATE_LOG
+	_notify(frappe.db.get_value("Employee", doc.employee, "user_id"), doc, decision_subject(doc) if late_log else "",
+		get_url(f"/volunteering/my-time?date={getdate(doc.from_date)}") if late_log else "")
 	return _normal_row(doc)
 
 
@@ -449,11 +464,11 @@ def _refresh_request_attendance(doc):
 			if day <= getdate(nowdate()): process_employee_attendance(doc.employee, day)
 
 
-def _notify(user, doc):
+def _notify(user, doc, subject="", link=""):
 	if not user or user == frappe.session.user: return
 	frappe.get_doc({"doctype": "Notification Log", "for_user": user, "from_user": frappe.session.user,
-		"type": "Alert", "subject": f"{doc.doctype} {doc.name}: {doc.status}",
-		"document_type": doc.doctype, "document_name": doc.name}).insert(ignore_permissions=True)
+		"type": "Alert", "subject": subject or f"{doc.doctype} {doc.name}: {doc.status}",
+		"document_type": doc.doctype, "document_name": doc.name, "link": link}).insert(ignore_permissions=True)
 
 
 def _used(credit, exclude=None):

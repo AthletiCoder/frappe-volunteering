@@ -50,6 +50,7 @@ const guideSections=computed(()=>{
  const groups=[
   {title:'Work logs and attendance',points:[
    {label:'Log your work',text:`Within ${p.work_log_days??4} calendar days of the work date.`},
+   {label:'Missed a day',text:'Open that day in My time and ask to fill it in. Your manager decides and HR is notified. Once approved, you can log the work.'},
    {label:'Full day',text:`${full} hours or more.`},
    {label:'Half day',text:`${half} to under ${full} hours.`},
    {label:`Under ${half} hours`,text:'Paid for the hours worked, unless approved leave covers the day or HR decides otherwise.'}]},

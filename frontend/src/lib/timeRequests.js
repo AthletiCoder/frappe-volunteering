@@ -8,7 +8,7 @@ export const timeStatusTone = (value) => ({ Open: "bg-warn-soft text-warn", Appr
 
 export function timeRequestIcon(row) {
 	const type = String(row.type || "").toLowerCase();
-	return type.includes("wfh") || type.includes("home") ? "home" : type.includes("attendance") ? "calendar-check" : type.includes("off") ? "sun" : "calendar-away";
+	return type.includes("log") ? "clock" : type.includes("wfh") || type.includes("home") ? "home" : type.includes("attendance") ? "calendar-check" : type.includes("off") ? "sun" : "calendar-away";
 }
 
 export async function uploadCertificate(file) {

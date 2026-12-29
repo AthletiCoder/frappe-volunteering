@@ -118,7 +118,7 @@ def validate_salary_policy(doc, method=None):
 	from volunteering.volunteering.employee_requirements import requirements_by_employee, work_logs_disabled
 	if not doc.employee or not applies_to_employee(doc.employee, doc.end_date) or not policy_on(doc.end_date).get("attendance_based_payroll"): return
 	if doc.get("salary_slip_based_on_timesheet"): return
-	for doctype, filters in (("Leave Application", {"docstatus": 0}), ("Staff Time Request", {"request_type": ["in", ["Weekly Off Swap", "WFH", "Attendance Correction"]]})):
+	for doctype, filters in (("Leave Application", {"docstatus": 0}), ("Staff Time Request", {"request_type": ["in", ["Weekly Off Swap", "WFH", "Attendance Correction", "Late Work Log"]]})):
 		if frappe.db.exists(doctype, {**filters, "employee": doc.employee, "status": "Open", "from_date": ["<=", doc.end_date], "to_date": [">=", doc.start_date]}):
 			frappe.throw(_("Resolve this employee's open leave or attendance requests before submitting salary."))
 	if policy_on(doc.end_date).get("charter_enabled"):

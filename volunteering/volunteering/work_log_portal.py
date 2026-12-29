@@ -154,6 +154,8 @@ def get_work_log_calendar(month="", employee=""):
 	options = _options(access)
 	earliest = getdate(options["earliest_date"])
 	own = person.name == (access["employee"] or {}).get("name")
+	from volunteering.volunteering.late_work_logs import approved_days
+	reopened = approved_days(person.name, first, last) if own else set()
 	rows = frappe.get_all(
 		"Daily Work Log", filters={"employee": person.name, "date": ["between", [first, last]]},
 		fields=["name", "date", "status", "docstatus", "total_hours"],
@@ -176,7 +178,7 @@ def get_work_log_calendar(month="", employee=""):
 		holiday = get_holiday_info(person.name, day)
 		leave, half = leave_on(leaves, day)
 		# Own days stay clickable so the app can explain logging is off.
-		opens_new = in_employment(person, day) and (not disabled or own) and ((own and day >= earliest) or options["can_override"])
+		opens_new = in_employment(person, day) and (not disabled or own) and ((own and (day >= earliest or day in reopened)) or options["can_override"])
 		if status in summary:
 			summary[status] += 1
 			summary["total_hours"] += hours or 0
