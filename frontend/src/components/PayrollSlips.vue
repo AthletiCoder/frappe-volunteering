@@ -52,7 +52,7 @@
 					<span class="rounded-full bg-soft px-3 py-1 text-sm font-medium text-ink">{{ status(slip) }}</span>
 				</header>
 				<p v-if="slip.needs_calendar_recalculation" class="rounded-xl bg-soft p-3 text-sm text-ink">This draft was saved with an earlier payroll calculation. Recalculate it to include paid weekly offs.</p>
-				<p v-else-if="slip.needs_recalculation" class="rounded-xl bg-soft p-3 text-sm text-ink">Attendance or a day’s pay changed after this draft was worked out. Recalculate it to see the new pay.</p>
+				<p v-else-if="slip.needs_recalculation" class="rounded-xl bg-soft p-3 text-sm text-ink">Attendance, a day’s pay or work on a day off changed after this draft was worked out. Recalculate it to see the new pay.</p>
 				<div class="grid gap-3 rounded-xl bg-soft p-4 sm:grid-cols-3">
 					<dl v-for="[label, amount] in [['Gross pay', slip.gross_pay], ['Total deductions', totalDeductions], ['Take-home pay', slip.net_pay]]" :key="label">
 						<dt class="text-sm text-muted">{{ label }}</dt>
@@ -79,6 +79,15 @@
 						</li>
 					</ul>
 					<p v-else class="text-sm text-muted">Every day so far is paid.</p>
+				</section>
+				<section v-if="slip.day_off_work?.length" class="space-y-2 rounded-xl border border-line p-4" aria-labelledby="day-off-work-heading">
+					<h3 id="day-off-work-heading" class="font-semibold text-ink">Work on days off <span v-if="undecidedWork.length" class="ml-1 text-sm font-normal text-warn">{{ undecidedWork.length }} to decide</span></h3>
+					<ul class="divide-y divide-line text-sm">
+						<li v-for="row in slip.day_off_work" :key="row.log" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
+							<div class="min-w-0"><RouterLink :to="{ path: '/work-logs', query: { log: row.log, view: 'team', employee: slip.employee } }" class="font-medium text-accent hover:underline">{{ day(row.date) }}</RouterLink><span class="block text-xs text-muted">{{ row.kind }} · {{ number(row.hours) }} hours · double pay {{ extraPayText(row.state) }}</span></div>
+							<span class="tabular-nums" :class="row.state === 'Approved' ? 'text-ink' : 'text-muted'">{{ row.state === 'Declined' ? money(0) : row.amount == null ? 'No salary recorded' : money(row.amount) }}</span>
+						</li>
+					</ul>
 				</section>
 				<section v-if="slip.calculation" class="space-y-3 rounded-xl border border-line p-4" aria-labelledby="payable-days-heading">
 					<h3 id="payable-days-heading" class="font-semibold text-ink">Payable days calculation</h3>
@@ -151,7 +160,8 @@
 					<button v-if="slip.can_recalculate" type="button" class="btn-secondary" :disabled="busy" @click="recalculate()">Recalculate draft</button>
 					<p v-if="slip.in_payroll_run" class="text-sm text-muted">This slip is submitted with its payroll run.</p>
 					<template v-else-if="slip.can_submit">
-						<button type="button" class="btn-primary" :disabled="busy || !!pendingDates.length || slip.needs_calendar_recalculation || slip.needs_recalculation || !!slip.accounting?.problems.length" @click="submitDialog.showModal()">Submit salary slip</button>
+						<button type="button" class="btn-primary" :disabled="busy || !!pendingDates.length || !!undecidedWork.length || slip.needs_calendar_recalculation || slip.needs_recalculation || !!slip.accounting?.problems.length" @click="submitDialog.showModal()">Submit salary slip</button>
+						<p v-if="undecidedWork.length" class="basis-full text-sm text-muted">Decide the double pay for work on days off before submitting.</p>
 						<p v-if="pendingDates.length" class="basis-full text-sm text-muted">Decide the days that have no attendance yet before submitting.</p>
 						<dialog ref="submitDialog" role="alertdialog" aria-labelledby="submit-slip-title" aria-describedby="submit-slip-details" class="form-card m-auto w-11/12 max-w-md space-y-4 text-ink backdrop:bg-black/50">
 							<h2 id="submit-slip-title" class="form-title">Submit salary slip?</h2>
@@ -202,7 +212,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue';
 import DayPay from './DayPay.vue';
-import { dayEvidence, needsAttention, payText } from '../lib/dayPay.js';
+import { dayEvidence, extraPayText, needsAttention, payText } from '../lib/dayPay.js';
 import { call } from '../lib/frappe';
 
 defineProps({ canGenerate: Boolean });
@@ -214,6 +224,7 @@ const busy = ref(false), error = ref(''), notice = ref(''), canGenerateEmployee 
 const submitDialog = ref(null);
 const reviewDate = ref(''), showAllDays = ref(false);
 const pendingDates = computed(() => (slip.value?.attendance_review || []).filter(row => row.pending));
+const undecidedWork = computed(() => (slip.value?.day_off_work || []).filter(row => row.state.startsWith('With ')));
 const shownDays = computed(() => slip.value.attendance_review.filter(row => showAllDays.value || needsAttention(row) || row.date === reviewDate.value));
 const ledgers = ref(null), ledgerError = ref(''), ledgerReason = ref(''), savingLedgers = ref(false);
 const existingSlip = computed(() => slips.value.find(row =>

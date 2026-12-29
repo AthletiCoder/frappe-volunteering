@@ -43,7 +43,7 @@ LABELS = {
 	"weekly_off_day": "Weekly off", "swap_off_day": "Alternative weekly off",
 	"swap_notice_weekday": "Swap request deadline", "work_log_days": "Days allowed to log work",
 	"full_day_hours": "Hours for a full working day", "comp_hours": "Hours for a compensatory day",
-	"comp_valid_months": "Compensatory leave validity (months)", "comp_half_day_enabled": "Allow half-day compensatory credit automatically",
+	"comp_valid_months": "Compensatory leave validity for holiday work (months)", "comp_half_day_enabled": "Allow half-day compensatory credit automatically",
 	"earned_leave_days": "Earned leave a year (a quarter every three months)", "casual_leave_days": "Casual leave a year (a quarter every three months)",
 	"monthly_leave": "Paid leave earned each month", "carry_forward_days": "Maximum carry-forward days",
 	"leave_year_start_month": "First month of leave year", "short_leave_days": "Short leave limit (days)",

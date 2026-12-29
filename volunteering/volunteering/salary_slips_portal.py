@@ -7,6 +7,7 @@ from frappe import _
 from frappe.utils import cint, cstr, flt, getdate, nowdate
 from pypika import Order
 
+from volunteering.volunteering.day_off_pay import APPROVED, COMPONENT as DAY_OFF_PAY, slip_work
 from volunteering.volunteering.expense_claim_requests import _retry_snapshot_conflict
 from volunteering.volunteering.hr_leave_balances import lock_employee
 from volunteering.volunteering.hr_policy import hr_leave_validation_access, is_policy_manager, reason_text
@@ -215,11 +216,17 @@ def _slip_details(slip):
 		"posting_date", "payment_days", "gross_pay", "total_deduction", "total_loan_repayment",
 	)})
 	review = attendance_review(slip) if can_recalculate and reviews_attendance(slip, policy_on(slip.end_date)) else None
+	work = slip_work(slip) if can_recalculate else []
+	day_off_pay = sum(flt(row.amount) for row in slip.get("earnings") or [] if row.salary_component == DAY_OFF_PAY)
 	details.update(
+		day_off_work=work,
 		calculation=_calculation_details(slip),
 		attendance_review=review,
 		# Attendance or a day's pay changed after this draft was worked out.
-		needs_recalculation=bool(review and abs(sum(row["unpaid_days"] for row in review) - flt(slip.absent_days)) > 0.005),
+		needs_recalculation=bool(
+			(review and abs(sum(row["unpaid_days"] for row in review) - flt(slip.absent_days)) > 0.005)
+			or (can_recalculate and abs(sum(flt(row["amount"]) for row in work if row["state"] == APPROVED) - day_off_pay) > 0.005)
+		),
 		can_recalculate=can_recalculate,
 		needs_calendar_recalculation=bool(can_recalculate and flt(slip.total_working_days) != _calendar_month_days(slip)),
 		modified=cstr(slip.modified),

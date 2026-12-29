@@ -121,6 +121,8 @@ def validate_salary_policy(doc, method=None):
 	for doctype, filters in (("Leave Application", {"docstatus": 0}), ("Staff Time Request", {"request_type": ["in", ["Weekly Off Swap", "WFH", "Attendance Correction", "Late Work Log"]]})):
 		if frappe.db.exists(doctype, {**filters, "employee": doc.employee, "status": "Open", "from_date": ["<=", doc.end_date], "to_date": [">=", doc.start_date]}):
 			frappe.throw(_("Resolve this employee's open leave or attendance requests before submitting salary."))
+	from volunteering.volunteering.day_off_pay import hold_salary
+	hold_salary(doc)
 	if policy_on(doc.end_date).get("charter_enabled"):
 		for row in doc.get("deductions") or []:
 			if row.salary_component in {"SF Employee PF","SF Professional Tax"} and row.amount:

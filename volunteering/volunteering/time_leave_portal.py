@@ -16,6 +16,7 @@ from volunteering.volunteering.hr_leave_balances import (
 	paid_balance, paid_days, post_leave, require_unprocessed_salary,
 )
 from volunteering.volunteering.employee_requirements import LEAVE_OFF_MESSAGE, leave_applies, work_logs_required_during
+from volunteering.volunteering.day_off_pay import can_ask_ahead, rest_window
 from volunteering.volunteering.late_work_logs import LATE_LOG, check_request, decision_subject, hr_managers, request_subject
 
 TYPES = {"Weekly Off Swap", "Compensatory Credit", "WFH", "Attendance Correction", LATE_LOG}
@@ -166,7 +167,7 @@ def _time_workspace(view="mine", employee=""):
 	return {**data, "view": view, "requests": sorted(rows, key=lambda row: row["modified"], reverse=True),
 		"request_types": request_types(),
 		"late_log_type": LATE_LOG if own and work_logs_required_during(own, add_days(nowdate(), -60), nowdate()) else "",
-		"type_labels": {PAID: _paid_leave_name()}, "leave_balances": balances_on(own) if leave_on else [], "leave_request_types": PERSONAL_LEAVE_TYPES,
+		"type_labels": {PAID: _paid_leave_name(), "Compensatory Credit": _("Compensatory Credit (rest day for a day worked)")}, "leave_balances": balances_on(own) if leave_on else [], "leave_request_types": PERSONAL_LEAVE_TYPES,
 		"leave_applicable": leave_on, "leave_off_message": "" if leave_on else _(LEAVE_OFF_MESSAGE),
 		"special_effective_from":"2026-12-01",
 		"policy": {key: policy[key] for key in DEFAULTS}, "policy_effective_from": policy.get("_effective_from"),
@@ -295,7 +296,10 @@ def _submit_request(details, request_key):
 	if type != "Weekly Off Swap" and (end < start or (end-start).days > 90): frappe.throw(_("Choose a date range of at most 90 days."))
 	if type in {"Weekly Off Swap", "WFH"} and start < getdate(nowdate()) and not exception:
 		frappe.throw(_("Past requests need an HR-authorised exception."))
-	if type in {"Compensatory Credit", "Attendance Correction", LATE_LOG} and start > getdate(nowdate()): frappe.throw(_("Choose today or a past working date."))
+	rest = rest_window(employee, start) if type == "Compensatory Credit" else None
+	ahead = bool(rest and can_ask_ahead(employee, start))
+	if rest and start > getdate(nowdate()) and not ahead: frappe.throw(_("You can ask for a rest day up to a week before the weekly off you will work on."))
+	if type in {"Compensatory Credit", "Attendance Correction", LATE_LOG} and start > getdate(nowdate()) and not ahead: frappe.throw(_("Choose today or a past working date."))
 	if type in {"Compensatory Credit", "Attendance Correction", LATE_LOG} and start != end: frappe.throw(_("Submit one working date per request."))
 	values = {"doctype": "Staff Time Request", "employee": employee,
 		"employee_name": frappe.db.get_value("Employee", employee, "employee_name"), "company": frappe.db.get_value("Employee", employee, "company"),
@@ -308,10 +312,11 @@ def _submit_request(details, request_key):
 		from volunteering.volunteering.employee_calendars import holiday_on
 		hours = get_submitted_work_log_hours(employee, start)
 		if not holiday_on(employee, start) and not exception: frappe.throw(_("This date is not a weekly off or holiday."))
-		if hours <= 0 and not exception: frappe.throw(_("Submit a work log for this day before requesting compensatory leave."))
-		values["credit_days"] = 1 if hours > 0 and hours >= policy["comp_hours"] else (0.5 if hours > 0 and policy["comp_half_day_enabled"] else 0)
+		if hours <= 0 and not exception and not ahead: frappe.throw(_("Submit a work log for this day before requesting compensatory leave."))
+		values["credit_days"] = 1 if ahead or hours > 0 and (rest or hours >= policy["comp_hours"]) else (0.5 if hours > 0 and policy["comp_half_day_enabled"] else 0)
 		values["requires_hr"] = int(values["credit_days"] == 0)
-		values["valid_until"] = getdate(add_months(start, policy["comp_valid_months"]))
+		# A weekly off gives its rest day within a week either side; a paid holiday has longer.
+		values["valid_until"] = rest[1] if rest else getdate(add_months(start, policy["comp_valid_months"]))
 		if values["valid_until"] < getdate(nowdate()) and not exception: frappe.throw(_("The compensatory credit window has expired. Contact HR."))
 		if frappe.db.exists("Staff Time Request", {"employee": employee, "request_type": type, "from_date": start, "status": ["in", ["Open", "Approved"]]}):
 			frappe.throw(_("Compensatory credit was already requested for this workday."))
@@ -417,7 +422,9 @@ def _decide_request(doctype, name, action, expected_modified, reason="", overrid
 				from volunteering.volunteering.employee_calendars import holiday_on
 				policy = policy_on(doc.from_date, revision=doc.policy_revision)
 				hours = get_submitted_work_log_hours(doc.employee, doc.from_date)
-				if not override and (not holiday_on(doc.employee, doc.from_date) or hours < max(0.001, policy["comp_hours"] if doc.credit_days == 1 else 0)):
+				rest = rest_window(doc.employee, doc.from_date)
+				ahead = can_ask_ahead(doc.employee, doc.from_date)
+				if not override and (not holiday_on(doc.employee, doc.from_date) or (not ahead and hours < max(0.001, policy["comp_hours"] if doc.credit_days == 1 and not rest else 0))):
 					frappe.throw(_("The supporting holiday or work log changed. HR must review this exception."))
 				if credit_days is not None and flt(credit_days) != flt(doc.credit_days):
 					if not override: frappe.throw(_("Changing compensatory credit requires an HR exception reason."))
@@ -426,7 +433,9 @@ def _decide_request(doctype, name, action, expected_modified, reason="", overrid
 					if not override: frappe.throw(_("Extending validity requires an HR exception reason."))
 					doc.valid_until = getdate(valid_until)
 				if doc.credit_days not in (0.5, 1) or getdate(doc.valid_until) < getdate(nowdate()): frappe.throw(_("HR must set a half or full compensatory day with valid expiry."))
-				posting = post_leave(doc.employee, COMP, doc.credit_days, nowdate(), doc.reason, "Compensatory credit", doc.name, f"credit:{doc.name}")
+				# The rest day may come before the work, so its credit counts from the start of that week.
+				credit_from = max(rest[0], leave_year(doc.from_date)[0], getdate(frappe.db.get_value("Employee", doc.employee, "date_of_joining"))) if rest else nowdate()
+				posting = post_leave(doc.employee, COMP, doc.credit_days, credit_from, doc.reason, "Compensatory credit", doc.name, f"credit:{doc.name}")
 				doc.leave_adjustment = posting.adjustment
 			elif doc.request_type == "Weekly Off Swap":
 				_validate_swap(doc.employee, getdate(doc.from_date), getdate(doc.to_date), policy_on(revision=doc.policy_revision), doc.hr_exception_reason, doc.name)
@@ -482,8 +491,9 @@ def _credits(employee, day=None, exclude=None):
 	day = getdate(day or nowdate()); rows = []
 	for row in frappe.get_all("Staff Time Request", filters={"employee": employee, "request_type": "Compensatory Credit", "status": "Approved"},
 		fields=["name", "from_date", "credit_days", "expired_days", "valid_until"], order_by="valid_until asc, creation asc"):
-		used = _used(row.name, exclude)
-		rows.append({**row, "used": used, "available": max(0, flt(row.credit_days) - used - flt(row.expired_days)) if getdate(row.from_date) < day <= getdate(row.valid_until) else 0})
+		used = _used(row.name, exclude); rest = rest_window(employee, row.from_date)
+		usable = rest[0] <= day <= getdate(row.valid_until) and day != getdate(row.from_date) if rest else getdate(row.from_date) < day <= getdate(row.valid_until)
+		rows.append({**row, "used": used, "available": max(0, flt(row.credit_days) - used - flt(row.expired_days)) if usable else 0})
 	return rows
 
 

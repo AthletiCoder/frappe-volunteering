@@ -280,6 +280,8 @@ def _payload(doc, access):
 	# Manager remarks retain the existing private visibility.
 	if access["is_hr"] or (doc.employee != own and can_review_work_log(doc)):
 		data["manager_remarks"] = doc.manager_remarks
+	from volunteering.volunteering.day_off_pay import log_details
+	data["day_off"] = log_details(doc, own)
 	for item in data["items"]:
 		item["project_name"] = frappe.db.get_value("Project", item["project"], "project_name") if item["project"] else ""
 	return data

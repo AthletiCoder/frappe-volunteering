@@ -44,6 +44,12 @@ const leavePoints=p=>p.earned_leave_days||p.casual_leave_days?[
    {label:'More than your balance',text:'Extra days can only be taken as unpaid leave.'}]:[
    {label:'Leave earned',text:`${p.monthly_leave??2.5} days each month (${Number(p.monthly_leave??2.5)*12} days a year).`},
    {label:'Carry-forward',text:`Up to ${p.carry_forward_days??15} days into the next leave year.`}];
+// Work on a weekly off or paid holiday, from January 2027.
+const dayOffPoints=p=>[
+   {label:'Weekly off',text:`Double pay for the hours worked, plus a full paid rest day to take within 7 days before or after.`},
+   {label:'Paid holiday',text:`Double pay for a full day, plus a paid day off to take within ${p.comp_valid_months??2} months.`},
+   {label:'Approval',text:'Submit a work log for the day. Your manager reviews it, then HR approves the double pay, which is added to that month’s salary.'},
+   {label:'Swapped days',text:'After an approved swap, your usual weekly off is a normal working day.'}];
 const guideSections=computed(()=>{
  const p=data.value?.guide_policy||{},settings=data.value?.settings||{};
  const half=p.half_day_hours??3,full=p.full_day_hours??6;
@@ -60,6 +66,7 @@ const guideSections=computed(()=>{
    {label:'Short leave',text:`Up to ${p.short_leave_days??3} days: give the same number of days’ notice.`},
    {label:'Longer leave',text:`Give at least ${p.extended_notice_days??14} days’ notice.`},
    {label:'Approval',text:'Your reporting manager approves leave and weekly-off swaps.'}]},
+  p.earned_leave_days?{title:'Working on a day off',points:dayOffPoints(p)}:
   {title:'Compensatory leave',points:[
    {label:'Credit',text:p.comp_hours===0?'Any submitted hours on an eligible day earn one day.':`${p.comp_hours??6}+ hours worked on an eligible day earns one day. Shorter work needs HR review.`},
    {label:'Use within',text:`${p.comp_valid_months??2} months of the eligible work date.`}]},
@@ -77,6 +84,7 @@ const guideSections=computed(()=>{
  ];
  const next=data.value?.coming_leave_policy;
  if(next)groups.splice(2,0,{title:`Leave from ${dateLabel(next.from)}`,points:[...leavePoints(next),...(next.optional_holidays?[]:[{label:'Optional holidays',text:'These stop. Fixed holidays continue.'}])]});
+ if(next)groups.splice(3,0,{title:`Working on a day off from ${dateLabel(next.from)}`,points:dayOffPoints(p)});
  if(p.director_approval_days>0)groups[1].points.push({label:'Extended approval',text:`Leave above ${p.director_approval_days} days requires Director approval.`});
  return groups;
 });

@@ -38,7 +38,8 @@ export function dayActions(day, today, requests = []) {
 		...(free && !requests.some((row) => row.status === "Open" && row.doctype === "Leave Application") ? [{ id: "Privilege Leave", label: "Request leave" }] : []),
 		...(free && day.date >= today && day.attendance_applies && !asked("WFH") ? [{ id: "WFH", label: "Work from home" }] : []),
 		...(past && day.attendance_applies && !asked("Attendance Correction") ? [{ id: "Attendance Correction", label: "Fix attendance" }] : []),
-		...(past && day.holiday && ["Submitted", "Reviewed"].includes(day.status) && !asked("Compensatory Credit") ? [{ id: "Compensatory Credit", label: "Claim a compensatory day" }] : []),
+		...(past && day.holiday && ["Submitted", "Reviewed"].includes(day.status) && !asked("Compensatory Credit") ? [{ id: "Compensatory Credit", label: "Ask for a rest day" }] : []),
+		...(day.can_ask_rest && !asked("Compensatory Credit") ? [{ id: "Compensatory Credit", label: "Working this day? Ask for a rest day" }] : []),
 	];
 }
 

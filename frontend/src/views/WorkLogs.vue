@@ -52,6 +52,19 @@
                         </form>
                         <section v-if="log.can_review" class="activity-card space-y-3"><h2 class="font-semibold text-ink">Manager review</h2><label class="field-label">Private review notes<textarea v-model="remarks" maxlength="4000" rows="2" class="field-input" :disabled="busy" placeholder="Visible to managers and HR" /></label></section>
                         <section v-else-if="log.manager_remarks" class="activity-card"><h2 class="font-semibold text-ink">Private review notes</h2><p class="mt-3 whitespace-pre-wrap text-sm text-muted">{{ log.manager_remarks }}</p></section>
+                        <section v-if="log.day_off" class="activity-card space-y-3" aria-labelledby="day-off-heading">
+                            <h2 id="day-off-heading" class="font-semibold text-ink">Work on a {{ log.day_off.kind.toLowerCase() }}</h2>
+                            <p class="text-sm" :class="log.day_off.state === 'Declined' ? 'text-bad' : 'text-ink'">Double pay: {{ extraPayText(log.day_off.state) }}<template v-if="log.day_off.decided_by"> · {{ log.day_off.decided_by }}</template></p>
+                            <p v-if="log.day_off.reason" class="whitespace-pre-wrap text-sm text-muted">{{ log.day_off.reason }}</p>
+                            <p v-if="log.day_off.amount != null" class="text-sm text-muted">{{ log.day_off.kind === 'Weekly off' ? `Twice the hourly wage for ${durationLabel(log.total_hours)}` : 'Twice a full day’s wage' }}: <strong class="text-ink">{{ rupees(log.day_off.amount) }}</strong></p>
+                            <template v-if="log.day_off.can_decide">
+                                <label class="field-label">Reason <span class="font-normal text-muted">Required if you do not approve</span><textarea v-model.trim="payReason" maxlength="2000" rows="2" class="field-input" :disabled="busy" /></label>
+                                <div class="flex flex-wrap justify-end gap-3">
+                                    <button v-if="log.day_off.state !== 'Declined'" type="button" class="btn-secondary" :disabled="busy || payReason.length < 10" @click="decidePay('Declined')">Don’t approve</button>
+                                    <button v-if="log.day_off.state !== 'Approved'" type="button" class="btn-primary" :disabled="busy" @click="decidePay('Approved')">Approve double pay</button>
+                                </div>
+                            </template>
+                        </section>
                     </div>
                     <!-- Day summary: a side card on wide screens, a sticky action bar on phones. -->
                     <footer class="form-footer">
@@ -79,6 +92,7 @@ import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRoute
 import PageHeader from "../components/PageHeader.vue";
 import Icon from "../components/Icon.vue";
 import { call } from "../lib/frappe";
+import { extraPayText } from "../lib/dayPay.js";
 import { hoursLabel, durationMinutes, durationHours, durationLabel, workLogDetails } from "../lib/workLogCalendar";
 
 const API = "volunteering.volunteering.work_log_portal.";
@@ -158,6 +172,16 @@ function submitForm() {
     if (form.items.some(item => !(Number(item.time_spent_hours) > 0))) { error.value = "Set the time spent on each activity."; return; }
     if (totalHours.value <= 0 || totalHours.value > 24) { error.value = "Total hours must be greater than zero and at most 24."; return; }
     if (window.confirm("Submit this work log? Submitted logs are available for manager review and update attendance.")) save(true);
+}
+const payReason = ref("");
+const rupees = value => Number(value || 0).toLocaleString("en-IN", { style: "currency", currency: "INR" });
+async function decidePay(decision) {
+    busy.value = true; error.value = ""; message.value = "";
+    try {
+        apply(await call("volunteering.volunteering.day_off_pay.decide_day_off_pay", { name: log.value.name, expected_modified: log.value.modified, decision, reason: payReason.value }));
+        payReason.value = ""; message.value = decision === "Approved" ? "Double pay approved. It is added to that month’s salary slip." : "Double pay not approved.";
+    } catch (e) { error.value = e.message; }
+    finally { busy.value = false; }
 }
 async function review() {
     busy.value = true; error.value = "";

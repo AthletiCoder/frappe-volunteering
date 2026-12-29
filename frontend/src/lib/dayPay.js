@@ -35,3 +35,12 @@ export function payChoices(row) {
 }
 
 export const needsAttention = (row) => Boolean(row.pending || row.day_unpaid > 0 || row.decided);
+
+const EXTRA_PAY = {
+	"With manager": "waiting for the manager’s review",
+	"With HR": "waiting for HR",
+	Approved: "approved",
+	Declined: "not approved",
+};
+// Where the extra pay for work on a day off stands.
+export const extraPayText = (state) => EXTRA_PAY[state] || "";

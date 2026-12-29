@@ -61,10 +61,10 @@
 						<RouterLink v-for="log in shownLogs" :key="log.name" :to="logLink(log.employee, log.date, log.name)" class="leave-row leave-row--open">
 							<Avatar :name="log.employee_name" />
 							<span class="min-w-0 flex-1">
-								<span class="flex flex-wrap items-center gap-x-2 gap-y-0.5"><span class="text-sm font-semibold text-ink">{{ log.employee_name }}</span><span class="kind-tag">Work log</span><span class="text-xs text-muted">{{ timeDate(log.date) }} · {{ durationLabel(log.total_hours) }}</span></span>
+								<span class="flex flex-wrap items-center gap-x-2 gap-y-0.5"><span class="text-sm font-semibold text-ink">{{ log.employee_name }}</span><span class="kind-tag">{{ log.day_off ? `Work on a ${log.day_off.toLowerCase()}` : "Work log" }}</span><span class="text-xs text-muted">{{ timeDate(log.date) }} · {{ durationLabel(log.total_hours) }}</span></span>
 								<span class="mt-0.5 block truncate text-[13px] text-muted">{{ log.tasks.join(", ") }}</span>
 							</span>
-							<span class="leave-status bg-warn-soft text-warn">To review</span>
+							<span class="leave-status bg-warn-soft text-warn">{{ log.to_pay ? "Double pay to decide" : "To review" }}</span>
 						</RouterLink>
 					</div>
 					<p v-else class="kit-panel px-6 py-12 text-center text-sm text-muted">{{ filter === "decided" ? "No past decisions to show." : "Nothing is waiting for you." }}</p>

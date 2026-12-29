@@ -68,6 +68,27 @@ Automatic attendance and leave rules apply to salaried staff; work logging
 remains available to volunteers. Annual leave uses January–December. Until
 31 December 2026 it accrues 2.5 days per month.
 
+### Work on days off from 1 January 2027
+
+1. The employee submits a work log for the weekly off or paid holiday.
+2. The reporting manager reviews it as usual. HR Managers are then notified.
+3. An HR Manager opens it from **Team time → To review** and approves the double pay,
+   or declines it with a reason. HR cannot decide pay for their own work.
+4. Approved work is added to that month's draft salary slip as **Double pay for days
+   off**. Recalculate a draft made earlier. A slip cannot be submitted while any of
+   this work is waiting for a decision.
+
+Weekly off: monthly gross ÷ 26 ÷ the hours of a full day (6) × 2 × hours worked.
+Paid holiday: monthly gross ÷ 26 × 2, whatever the hours. This is on top of the normal
+salary. Monthly gross includes regular monthly earnings, not one-time ones. Work on
+the usual weekly off after an approved swap is normal work.
+
+The employee also asks for a paid rest day under **Ask for a rest day**, which the
+manager approves. For a weekly off it can be used within 7 days before or after the
+day worked, and can be asked for up to a week ahead. For a paid holiday it stays two
+months. If a rest day was taken ahead and no work log follows, salary cannot be
+submitted until HR adds the log or reverses the rest day.
+
 ### Leave from 1 January 2027
 
 - **Earned leave:** 20 days a year, 5 on 1 January, 1 April, 1 July and

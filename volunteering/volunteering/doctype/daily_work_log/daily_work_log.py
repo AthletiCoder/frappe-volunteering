@@ -15,6 +15,9 @@ class DailyWorkLog(Document):
 			self.set_onload("can_review", can_review_work_log(self))
 
 	def validate(self):
+		# HR decides the pay for a day off through day_off_pay, after submission.
+		for field in ("day_off_decision", "day_off_reason", "day_off_decided_by", "day_off_decided_on"):
+			self.set(field, None)
 		self.set_total_hours()
 		self.validate_items()
 		self.validate_duplicate_log()
@@ -174,6 +177,9 @@ class DailyWorkLog(Document):
 			updates["manager_remarks"] = manager_remarks
 		self.db_set(updates)
 		self.add_comment("Info", _("Marked as Reviewed by {0}").format(frappe.session.user))
+		from volunteering.volunteering.day_off_pay import tell_hr
+
+		tell_hr(self)
 		return self.name
 
 

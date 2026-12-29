@@ -10,6 +10,7 @@ import frappe
 from frappe import _
 from frappe.utils import getdate, nowdate
 
+from volunteering.volunteering.day_off_pay import extra_pay_kind, logs_for_hr
 from volunteering.volunteering.hr_leave_balances import leave_type_label
 from volunteering.volunteering.attendance_service import get_holiday_info, is_grace_period_open
 from volunteering.volunteering.employee_requirements import requirements_by_employee, work_logs_disabled
@@ -136,6 +137,9 @@ def get_logs_to_review(scope: str = ""):
 		"Daily Work Log", filters=waiting, fields=["name", "employee", "employee_name", "date", "total_hours", "modified"],
 		order_by="date asc, employee_name asc", limit_page_length=QUEUE_LIMIT,
 	)
+	# Work on days off comes back to HR once the manager has reviewed it.
+	to_pay = logs_for_hr(names) if is_policy_manager() else []
+	rows = to_pay + rows
 	tasks = defaultdict(list)
 	if rows:
 		for item in frappe.get_all(
@@ -144,5 +148,5 @@ def get_logs_to_review(scope: str = ""):
 		):
 			tasks[item.parent].append(item.task_title)
 	for row in rows:
-		row.update(date=str(row.date), modified=str(row.modified), tasks=tasks[row.name])
-	return {**options, "can_review_requests": can_review_requests, "employees": names, "rows": rows, "total": frappe.db.count("Daily Work Log", waiting)}
+		row.update(date=str(row.date), modified=str(row.modified), tasks=tasks[row.name], day_off=extra_pay_kind(row.employee, row.date), to_pay=row in to_pay)
+	return {**options, "can_review_requests": can_review_requests, "employees": names, "rows": rows, "total": frappe.db.count("Daily Work Log", waiting) + len(to_pay)}

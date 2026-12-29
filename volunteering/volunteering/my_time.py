@@ -7,6 +7,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, getdate, nowdate
 
+from volunteering.volunteering.day_off_pay import can_ask_ahead, worked_days
 from volunteering.volunteering.employee_requirements import requirements_by_employee, work_logs_disabled
 from volunteering.volunteering.hr_policy import applies_to_employee, is_policy_manager, policy_on
 from volunteering.volunteering.late_work_logs import approved_days
@@ -29,6 +30,7 @@ def get_my_month(month: str = ""):
 	paid = frappe.get_all("Salary Slip", filters={"employee": person.name, "docstatus": 1, "start_date": ["<=", last], "end_date": [">=", first]},
 		fields=["start_date", "end_date"])
 	days = month_days([person], first, last, True, all_days_off=True)[person.name]
+	extra_pay = {row.date: row.state for row in worked_days(person.name, first, last)}
 	for row in days:
 		day = getdate(row["date"])
 		disabled = work_logs_disabled(person.name, day, requirements)
@@ -39,6 +41,8 @@ def get_my_month(month: str = ""):
 			can_ask_log=(not disabled and in_employment(person, day) and day < earliest and day not in reopened
 				and row["status"] in ("Not filled", "Holiday", "Draft") and not any(slip.start_date <= day <= slip.end_date for slip in paid)),
 			logging_off=disabled and not row["log"],
+			extra_pay=extra_pay.get(day, ""),
+			can_ask_rest=in_employment(person, day) and can_ask_ahead(person.name, day),
 			attendance_applies=in_employment(person, day) and applies_to_employee(person.name, day),
 		)
 	return {
