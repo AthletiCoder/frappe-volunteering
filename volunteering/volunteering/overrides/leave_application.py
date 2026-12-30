@@ -1,7 +1,7 @@
 """Keep HRMS leave ledgers while using the employee's dated working calendar."""
 import frappe
 from frappe import _
-from frappe.utils import getdate, add_days
+from frappe.utils import getdate, add_days, nowdate
 from hrms.hr.doctype.leave_application.leave_application import LeaveApplication
 from hrms.hr.doctype.leave_ledger_entry.leave_ledger_entry import create_leave_ledger_entry
 
@@ -13,9 +13,15 @@ class SevamritaLeaveApplication(LeaveApplication):
 			return super().validate()
 
 	def validate_balance_leaves(self):
-		from volunteering.volunteering.hr_leave_balances import CASUAL, PAID, ensure_allocation, leave_type_label, paid_days
+		from volunteering.volunteering.hr_leave_balances import CASUAL, COMP, PAID, ensure_allocation, leave_type_label, paid_days
 		from volunteering.volunteering.hr_policy import fixed_credits, leave_year, policy_on
 		from volunteering.volunteering.time_leave_portal import leave_units
+		if self.leave_type == COMP and self.from_date and self.to_date and leave_year(self.from_date)[0] > getdate(nowdate()):
+			# Credits move into the new year only when it starts. `validate_comp_uses` checks each one until then.
+			self.total_leave_days = sum(units for day, units in leave_units(self.employee, self.from_date, self.to_date, self.half_day, self.half_day_date))
+			if not self.total_leave_days:
+				frappe.throw(_("The day(s) on which you are applying for leave are holidays. You need not apply for leave."))
+			return
 		if self.leave_type not in (PAID, CASUAL) or not self.from_date or not self.to_date or not fixed_credits(policy_on(leave_year(self.from_date)[0])):
 			return super().validate_balance_leaves()
 		days = leave_units(self.employee, self.from_date, self.to_date, self.half_day, self.half_day_date)

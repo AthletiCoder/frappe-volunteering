@@ -168,6 +168,16 @@ def _carry_forward(employee, leave_type, allocation, day):
 	if excess: _pay_out_excess(employee, start, excess)
 
 
+def _carry_comp(employee, day):
+	"""Rest days earned before the new year and still valid move into it."""
+	start = leave_year(day)[0]
+	comp = current_allocation(employee, COMP, day)
+	if not comp and frappe.db.exists("Staff Time Request", {"employee": employee, "request_type": "Compensatory Credit",
+		"status": "Approved", "from_date": ["<", start], "valid_until": [">=", start]}):
+		comp = ensure_allocation(employee, COMP, day)
+	if comp: _carry_forward(employee, COMP, frappe.get_doc("Leave Allocation", comp.name), day)
+
+
 def _split_carry(employee, start, unused, limit, paid=0):
 	"""What carries into the year beginning on ``start``, and the days above the limit to pay out.
 
@@ -234,8 +244,7 @@ def _ensure_scheduled_balance(employee, day, start):
 			# Finish last year first, in case the daily job missed a credit.
 			_ensure_scheduled_balance(employee, before, leave_year(before)[0])
 		_carry_forward(employee, PAID, allocation, day)
-	comp = current_allocation(employee, COMP, day)
-	if comp: _carry_forward(employee, COMP, frappe.get_doc("Leave Allocation", comp.name), day)
+	_carry_comp(employee, day)
 	posted = {row.unique_key: flt(row.days) for row in frappe.get_all("HR Leave Posting", filters={"employee": employee,
 		"source": ["in", ["Scheduled credit", "Policy start"]]}, fields=["unique_key", "days"])}
 	for credit_day, leave_type, days in scheduled_credits(employee, start):
@@ -340,8 +349,7 @@ def ensure_current_balance(employee, day=None):
 	allocation = ensure_allocation(employee, PAID, day)
 	if not allocation.get("sf_managed_policy"): return
 	_carry_forward(employee, PAID, allocation, day)
-	comp = current_allocation(employee, COMP, day)
-	if comp: _carry_forward(employee, COMP, frappe.get_doc("Leave Allocation", comp.name), day)
+	_carry_comp(employee, day)
 	posted_months = set(frappe.get_all("HR Leave Posting", filters={"employee": employee, "source": "Monthly accrual"}, pluck="unique_key"))
 	first = getdate(allocation.from_date)
 	# A mid-month cutover includes that month's entitlement in its verified opening.

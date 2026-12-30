@@ -248,6 +248,35 @@ class TestRestDays(IntegrationTestCase):
 		return logs.save_work_log({"date": str(day), "items": [
 			{"task_title": "Event day", "description": "Ran the food distribution stall.", "time_spent_hours": hours}]}, 1)["log"]
 
+	def december_credit(self):
+		self.work(date(2026, 12, 27), 6)
+		self.approve(self.ask(date(2026, 12, 27)))
+
+	def check_one_credit_was_carried_and_spent(self):
+		frappe.set_user("Administrator")
+		balances.process_employee_leave(self.employee)
+		balances.process_employee_leave(self.employee)
+		carried = frappe.get_all("HR Leave Posting", {"employee": self.employee, "leave_type": balances.COMP, "source": "Carry forward"}, pluck="days")
+		self.assertEqual(carried, [1])
+		self.assertEqual(balances.leave_balance(self.employee, balances.COMP, date(2027, 1, 31)), 0)
+		with self.assertRaisesRegex(frappe.ValidationError, "Insufficient leave balance"):
+			self.ask(date(2027, 1, 15), "Compensatory Leave")
+
+	def test_a_december_credit_can_be_used_in_january(self):
+		with on_date("2026-12-30 10:00:00"):
+			self.december_credit()
+		self.assertEqual(self.approve(self.ask(date(2027, 1, 14), "Compensatory Leave"))["status"], "Approved")
+		self.check_one_credit_was_carried_and_spent()
+
+	def test_a_january_rest_day_can_be_asked_for_in_december(self):
+		with on_date("2026-12-30 10:00:00"):
+			self.december_credit()
+			leave = self.ask(date(2027, 1, 14), "Compensatory Leave")
+			self.assertEqual(self.approve(leave)["status"], "Approved")
+			with self.assertRaisesRegex(frappe.ValidationError, "compensatory credit"):
+				self.ask(date(2027, 1, 15), "Compensatory Leave")
+		self.check_one_credit_was_carried_and_spent()
+
 	def test_a_short_sunday_earns_a_full_rest_day_within_the_next_week(self):
 		with self.assertRaises(frappe.ValidationError):
 			self.ask(SUNDAY)
