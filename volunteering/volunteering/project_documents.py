@@ -211,6 +211,9 @@ class ProjectAwareFile(File):
 		if self.flags.defer_historical_bill_removal:
 			frappe.db.after_commit.add(self._remove_committed_historical_bill)
 			return
+		if self.flags.historical_bill_removed:
+			# Newer Frappe versions call this only after the commit.
+			return self._remove_committed_historical_bill()
 		# Bank proofs saved before they had their own copy keep a hash and may share the stored file.
 		own_bank_proof = scoped_file(self) and not self.content_hash
 		if payroll_profile_proof(self) or historical_bill(self) or own_bank_proof:
@@ -232,7 +235,7 @@ class ProjectAwareFile(File):
 			return super().on_trash()
 		if not (self.flags.historical_transaction_attachment and legacy_transactions.can_access()):
 			frappe.throw(_("Remove bills by editing their historical transaction."), frappe.PermissionError)
-		self.flags.defer_historical_bill_removal = True
+		self.flags.defer_historical_bill_removal = self.flags.historical_bill_removed = True
 		try:
 			return super().on_trash()
 		finally:

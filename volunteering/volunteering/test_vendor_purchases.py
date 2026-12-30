@@ -347,6 +347,19 @@ class IntegrationTestVendorPurchases(IntegrationTestCase):
 		self.assertEqual(invoice.outstanding_amount, 600)
 		self.assertEqual({row["status"] for row in posted["supplier_requests"]}, {"Processed"})
 
+	def test_a_supplier_advance_ledger_set_up_before_the_erpnext_check_keeps_working(self):
+		ledger = frappe.db.get_value("Company", self.company, "default_advance_paid_account")
+		self.assertEqual(frappe.db.get_value("Account", ledger, "account_type"), "Payable")
+		frappe.db.set_value("Account", ledger, "account_type", "Receivable")
+		frappe.clear_cache()
+		self.assertTrue(configure_vendor_advances()["ready"])
+		self.assertEqual(frappe.db.get_value("Account", ledger, "account_type"), "Receivable")
+		order = self.approved_order(100000)
+		frappe.set_user(self.accounts)
+		order = record_vendor_payment(order["name"], self.payment(50000))
+		self.assertEqual(order["advance_paid"], 50000)
+		self.assertAlmostEqual(self.balance(ledger, order["payments"][0].name), 50000)
+
 	def test_full_order_advance_delivery_bill_and_final_payment(self):
 		order = self.approved_order(100000)
 		self.assertEqual(order["workflow_state"], "Approved")

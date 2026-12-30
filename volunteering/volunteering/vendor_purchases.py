@@ -327,11 +327,15 @@ def _audit(doc, action, actor):
 	doc.add_comment("Comment", _("Home purchase: {0}; recorded by {1}.").format(action, actor))
 
 
+# ERPNext expects Payable for supplier advances. Ledgers set up before it checked this are Receivable and still work.
+ADVANCE_TYPES = ("Payable", "Receivable")
+
+
 def _setup():
 	company = frappe.get_cached_doc("Company", SEVAMRITA_COMPANY)
 	advance = company.default_advance_paid_account
 	valid = advance and frappe.db.exists("Account", {
-		"name": advance, "company": company.name, "root_type": "Asset", "account_type": "Receivable",
+		"name": advance, "company": company.name, "root_type": "Asset", "account_type": ["in", ADVANCE_TYPES],
 		"is_group": 0, "disabled": 0, "account_currency": company.default_currency,
 	})
 	return {
@@ -351,19 +355,19 @@ def configure_vendor_advances():
 			doc = frappe.get_doc("Account", account)
 			if doc.root_type != "Asset" or doc.is_group or doc.disabled:
 				frappe.throw(_("Review the Vendor Advances account in Chart of Accounts first."))
-			if doc.account_type != "Receivable":
-				if doc.account_type or frappe.db.exists("GL Entry", {"account": account}):
+			if doc.account_type != "Payable":
+				if doc.account_type not in ("", None, "Receivable") or frappe.db.exists("GL Entry", {"account": account}):
 					frappe.throw(_("The existing Vendor Advances ledger cannot be changed automatically."))
-				doc.account_type = "Receivable"
+				doc.account_type = "Payable"
 				doc.save(ignore_permissions=True)
 		else:
 			parent = frappe.db.get_value("Account", {"company": company.name, "account_name": "Current Assets", "is_group": 1}, "name")
 			parent = parent or frappe.db.get_value("Account", {"company": company.name, "root_type": "Asset", "parent_account": ["is", "not set"]}, "name")
-			account = frappe.get_doc({"doctype": "Account", "company": company.name, "account_name": "Vendor Advances", "parent_account": parent, "account_type": "Receivable", "account_currency": company.default_currency}).insert(ignore_permissions=True).name
+			account = frappe.get_doc({"doctype": "Account", "company": company.name, "account_name": "Vendor Advances", "parent_account": parent, "account_type": "Payable", "account_currency": company.default_currency}).insert(ignore_permissions=True).name
 		company.default_advance_paid_account = account
 	account = frappe.get_doc("Account", company.default_advance_paid_account)
-	if account.root_type != "Asset" or account.account_type != "Receivable" or account.is_group or account.disabled:
-		frappe.throw(_("Configure an active Asset / Receivable supplier advance account first."))
+	if account.root_type != "Asset" or account.account_type not in ADVANCE_TYPES or account.is_group or account.disabled:
+		frappe.throw(_("Configure an active Asset / Payable supplier advance account first."))
 	company.book_advance_payments_in_separate_party_account = 1
 	company.save(ignore_permissions=True)
 	_audit(company, "enabled separate supplier advance accounting", _user())

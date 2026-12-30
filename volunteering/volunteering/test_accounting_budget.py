@@ -82,7 +82,7 @@ class IntegrationTestAccountingBudget(IntegrationTestCase):
 	def setUpClass(cls):
 		super().setUpClass()
 		cls._email_patcher = mute_accounting_test_emails()
-		cls._gs_patcher = patch("frappe.model.document.update_global_search")
+		cls._gs_patcher = patch("frappe.utils.global_search.update_global_search")
 		cls._gs_patcher.start()
 		cls._gs_queue_patcher = patch("frappe.utils.global_search.sync_value_in_queue")
 		cls._gs_queue_patcher.start()
