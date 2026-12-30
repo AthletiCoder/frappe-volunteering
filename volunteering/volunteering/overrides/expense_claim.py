@@ -7,6 +7,7 @@ from volunteering.volunteering.expense_account_classification import (
 	CLASSIFICATION_COMPLETE,
 	validate_account_allocations,
 )
+from volunteering.volunteering.expense_claim_permissions import can_file_for_another_employee
 from volunteering.volunteering.project_expense_accounts import (
 	assign_and_validate_project_expense_accounts,
 )
@@ -21,6 +22,25 @@ class VolunteeringExpenseClaim(ExpenseClaim):
 		matches = duplicate_receipt_matches(self)
 		if matches:
 			self.set_onload("duplicate_receipts", matches)
+
+	def validate_expense_approver(self):
+		"""Ignore HRMS' own mandatory-approver check (added December 2026).
+
+		It runs before our routing and during receipt review, when the approver is
+		empty on purpose. `receipt_review._manager_routing_values` still refuses to
+		pass a verified claim on without a manager.
+		"""
+
+	def can_claim_for_others(self):
+		"""Use our filing rules instead of HRMS' role list (added October 2026).
+
+		HRMS does not know the Expense Claim Filer role. An existing claim is guarded
+		by the has_permission hook, and `validate_expense_claim_employee_self_only`
+		stops it being moved to another employee.
+		"""
+		if not self.is_new():
+			return True
+		return can_file_for_another_employee(home=bool(self.flags.get("home_delegated_claim")))
 
 	def set_expense_account(self, validate=False):
 		# HRMS normally derives this from Expense Claim Type. In Sevamrita the
