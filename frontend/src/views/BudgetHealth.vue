@@ -76,7 +76,7 @@
 						<div class="text-xs text-muted">Controls</div>
 						<div>Project: {{ row.project_control }}</div>
 						<div>Categories: {{ row.account_control }}</div>
-						<div v-if="row.periods">Budget: {{ row.periods.period }}</div>
+						<div v-if="row.periods">Budget: {{ periodName(row.periods.period) }}</div>
 					</div>
 					<div class="text-sm">
 						<div class="text-xs text-muted">Approved</div>
@@ -183,6 +183,7 @@ import { computed, onMounted, ref } from "vue";
 import { call } from "../lib/frappe";
 import { formatMoney } from "../lib/money";
 import BudgetPeriods from "../components/BudgetPeriods.vue";
+import { periodName } from "../lib/budgetPeriods";
 import PageHeader from "../components/PageHeader.vue";
 
 const rows = ref([]);

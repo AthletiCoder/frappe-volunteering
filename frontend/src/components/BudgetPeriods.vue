@@ -57,7 +57,7 @@
 								</template>
 								<template v-else>
 									<td class="hidden sm:table-cell" />
-									<td class="py-2 px-1 sm:px-3 text-right text-muted">No budget yet</td>
+									<td class="py-2 px-1 sm:px-3 text-right text-muted">{{ period.outside ? "No budget" : "No budget yet" }}</td>
 								</template>
 								<td class="hidden sm:table-cell py-2 px-1 sm:px-3 text-right">{{ formatMoney(period.spent) }}</td>
 								<td class="hidden sm:table-cell py-2 px-1 sm:px-3 text-right">
@@ -109,6 +109,10 @@
 				>
 					{{ year.carried_out ? "Change what was carried over" : "Carry over unspent money" }}
 				</button>
+				<p v-if="needsNextPeriod(year)" class="text-xs text-muted">
+					To carry over unspent money, first add a budget period that starts in a later
+					year.
+				</p>
 				<form
 					v-if="editing === year.start"
 					class="rounded-xl border border-line bg-bg p-3 space-y-3"
@@ -188,7 +192,9 @@ const most = (label) =>
 	Math.max(0, Math.round((label.remaining + label.carried_out) * 100) / 100);
 const carryLabels = (year) => year.labels.filter((label) => label.can_carry && most(label) > 0);
 const canCarry = (year) =>
-	props.row.can_carry && year.ended && carryLabels(year).length > 0;
+	props.row.can_carry && year.ended && year.next_label && carryLabels(year).length > 0;
+const needsNextPeriod = (year) =>
+	props.row.can_carry && year.ended && !year.next_label && carryLabels(year).length > 0;
 
 function start(year) {
 	Object.keys(amounts).forEach((key) => delete amounts[key]);

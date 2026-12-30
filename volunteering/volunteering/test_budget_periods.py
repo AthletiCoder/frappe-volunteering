@@ -1,4 +1,4 @@
-"""Monthly, quarterly and yearly project budgets."""
+"""Monthly, quarterly, yearly and custom-date project budgets."""
 
 import json
 from datetime import date
@@ -30,12 +30,44 @@ class UnitTestBudgetPeriods(UnitTestCase):
 			found = periods.period_start(day, period)
 			self.assertEqual((found.isoformat(), periods.period_label(found, period)), (start, label))
 
+	def test_custom_periods_cover_only_the_dates_given(self):
+		calendar = periods.Calendar(
+			"Custom",
+			{
+				date(2028, 2, 10): date(2028, 5, 9),
+				date(2027, 4, 15): date(2027, 6, 30),
+				date(2027, 9, 1): date(2027, 9, 1),
+			},
+		)
+		for day, start, label, outside in (
+			("2027-04-14", "2027-04-01", "1 Apr – 14 Apr 2027", True),
+			("2027-04-15", "2027-04-15", "15 Apr – 30 Jun 2027", False),
+			("2027-06-30", "2027-04-15", "15 Apr – 30 Jun 2027", False),
+			("2027-07-20", "2027-07-01", "1 Jul – 31 Aug 2027", True),
+			("2027-09-01", "2027-09-01", "1 Sep 2027", False),
+			("2027-12-31", "2027-09-02", "2 Sep 2027 – 9 Feb 2028", True),
+			("2028-04-20", "2028-02-10", "10 Feb – 9 May 2028", False),
+			("2028-05-10", "2028-05-10", "10 May 2028 – 31 Mar 2029", True),
+			("2030-01-01", "2029-04-01", "1 Apr 2029 – 31 Mar 2030", True),
+		):
+			with self.subTest(day):
+				found = calendar.start(day)
+				self.assertEqual(
+					(found.isoformat(), calendar.label(found), calendar.outside(found)), (start, label, outside)
+				)
+		# The period that crosses 31 March belongs to the year it starts in.
+		self.assertEqual(len(calendar.year(date(2027, 4, 1))), 3)
+		self.assertEqual(calendar.year_end(date(2027, 4, 1)), date(2028, 5, 9))
+
 	def test_amounts_from_a_browser_are_checked(self):
+		self.assertEqual(
+			periods.clean_periods({"2027-04-15/2027-06-30": 0, "2027-04-01": 0}), {"2027-04-15/2027-06-30": 0}
+		)
 		self.assertEqual(
 			periods.clean_periods({"2027-05-01": "20.014", "2027-04-01": 10, "2027-06-01": 0}),
 			{"2027-04-01": 10, "2027-05-01": 20.01},
 		)
-		for wrong in ([1], {"soon": 1}, {"2027-04-01": -1}, {"2027-04-01": "nan"}, {"2027-04-01": "x"}):
+		for wrong in ([1], {"soon": 1}, {"2027-04-01": -1}, {"2027-04-01": "nan"}, {"2027-04-01": "x"}, {"2027-04-01/": 1}):
 			with self.assertRaises(frappe.ValidationError):
 				periods.clean_periods(wrong)
 
@@ -405,6 +437,111 @@ class TestPeriodBudgets(Governance):
 	def refused(self, message, error, values):
 		with self.subTest(message), self.assertRaisesRegex(error, message):
 			self.carry(**values)
+
+	# --- custom dates -----------------------------------------------------
+
+	FIRST, SECOND, LATER = "2027-04-15/2027-06-30", "2027-08-01/2028-05-31", "2028-06-01/2028-08-31"
+
+	def make_custom(self, materials=None, **changes):
+		materials = materials or {self.FIRST: 1000, self.SECOND: 2000}
+		return self.make_project(
+			budget_period="Custom",
+			account_budgets=[
+				self.label("Materials", materials),
+				self.label("Travel", {**dict.fromkeys(materials, 0), self.SECOND: 500}),
+			],
+			**changes,
+		)
+
+	def test_custom_dates_are_saved_with_every_period(self):
+		self.make_custom()
+		shown = get_project(self.project)
+		self.assertEqual(shown["budget_period"], "Custom")
+		self.assertEqual(shown["account_budgets"][0]["periods"], {self.FIRST: 1000, self.SECOND: 2000})
+		self.assertEqual(shown["account_budgets"][1]["periods"], {self.FIRST: 0, self.SECOND: 500})
+		self.assertEqual(self.health()["periods"]["not_allotted"], 6500)
+		# The phone app does not know about periods, and must not lose them.
+		self.change(self.app_payload(Materials=3000, Travel=500))
+		kept = [row["periods"] for row in get_project(self.project)["account_budgets"][:2]]
+		self.assertEqual(kept, [row["periods"] for row in shown["account_budgets"][:2]])
+
+	def test_wrong_custom_dates_cannot_be_submitted(self):
+		for amounts, message in (
+			({"2027-04-15/2027-06-30": 1, "2027-06-30/2027-08-01": 1}, "overlap"),
+			({"2027-04-15/2027-04-14": 1}, "ends before it starts"),
+			({"2027-04-01": 1}, "do not match the chosen budget period"),
+			({"2027-04-15/2027-06-30": 0}, "greater than zero for Materials"),
+		):
+			frappe.set_user(self.proposer)
+			request = save_proposal(
+				{**self.data, "budget_period": "Custom", "account_budgets": [self.label("Materials", amounts)]},
+				reason="Plan",
+				assigned_approver=self.manager,
+			)
+			with self.subTest(message), self.assertRaisesRegex(frappe.ValidationError, message):
+				submit_proposal(request["name"], request["modified"])
+
+	def test_custom_periods_check_each_expense_by_its_date(self):
+		self.make_custom()
+		self.assertEqual(self.problems("Materials", "2027-06-30", 1000), [])
+		self.assertRegex(self.problems("Materials", "2027-06-30", 1001)[0], "Materials, 15 Apr – 30 Jun 2027")
+		for day, label in (("2027-04-14", "1 Apr – 14 Apr 2027"), ("2027-07-10", "1 Jul – 31 Jul 2027"), ("2028-06-01", "1 Jun 2028")):
+			self.assertRegex(self.problems("Materials", day, 1)[0], f"no budget is allotted for {label}")
+		# Money left in the first period is available in the second, even after 31 March.
+		self.spend("Materials", "2027-05-01", 400)
+		self.assertEqual(self.problems("Materials", "2028-05-31", 2600), [])
+		self.assertRegex(self.problems("Materials", "2028-05-31", 2601)[0], "1 Aug 2027 – 31 May 2028")
+
+	def test_spending_between_custom_periods_is_shown_and_uses_up_what_is_left(self):
+		self.make_custom(account_budget_control="Warn Only")
+		self.spend("Materials", "2027-07-10", 300)
+		year = self.health()["periods"]["years"][0]
+		self.assertEqual(
+			[(row["label"], row["outside"], row["budgeted"], row["committed"]) for row in year["periods"]],
+			[
+				("15 Apr – 30 Jun 2027", False, True, 0),
+				("1 Jul – 31 Jul 2027", True, False, 300),
+				("1 Aug 2027 – 31 May 2028", False, True, 0),
+			],
+		)
+		self.assertEqual((year["periods"][-1]["remaining"], year["remaining"]), (3200, 3200))
+
+	def test_custom_money_is_carried_into_the_next_years_first_period(self):
+		self.make_custom()
+		self.refused("last budget period of 2027–28 ends", frappe.ValidationError, {"Materials": 1})
+		self.refused("Add a budget period", frappe.ValidationError, {"today": "2028-06-01", "Materials": 1})
+		self.assertIsNone(self.health()["periods"]["years"][0]["next_label"])
+		self.change(self.custom_change({self.FIRST: 1000, self.SECOND: 2000, self.LATER: 100}))
+		old, new = self.carry(today="2028-06-01", Materials=700)[0]["periods"]["years"]
+		self.assertEqual((old["carried_out"], old["remaining"], new["carried_in"]), (700, 2300, 700))
+		self.assertEqual(self.problems("Materials", "2028-08-31", 800), [])
+		self.assertEqual(len(self.problems("Materials", "2028-08-31", 801)), 1)
+		# Moving the dates keeps the money in the first period of its year.
+		self.change(self.custom_change({self.FIRST: 1000, self.SECOND: 2000, "2028-07-01/2028-08-31": 100}))
+		self.assertEqual(self.problems("Materials", "2028-07-01", 800), [])
+		request = self.change(self.custom_change({self.FIRST: 1000, self.SECOND: 2000}), approve=False)
+		with self.assertRaisesRegex(frappe.ValidationError, "carried over from 2027–28 into 2028–29"):
+			submit_proposal(request["name"], request["modified"])
+
+	def test_carried_money_survives_a_change_between_monthly_and_custom(self):
+		self.make_project()
+		self.carry(Materials=600)
+		self.change(self.custom_change({self.FIRST: 3000, self.LATER: 0}))
+		self.assertEqual(self.problems("Materials", "2028-06-01", 600), [])
+		self.assertEqual(len(self.problems("Materials", "2028-06-01", 601)), 1)
+		self.change(
+			{
+				"budget_period": "Yearly",
+				"account_budgets": [self.label("Materials", {"2027-04-01": 3000}, self.keys["Materials"])],
+			}
+		)
+		self.assertEqual(self.problems("Materials", "2028-04-01", 600), [])
+
+	def custom_change(self, amounts):
+		return {
+			"budget_period": "Custom",
+			"account_budgets": [self.label("Materials", amounts, self.keys["Materials"])],
+		}
 
 	def test_period_amounts_cannot_be_edited_directly(self):
 		self.make_project()

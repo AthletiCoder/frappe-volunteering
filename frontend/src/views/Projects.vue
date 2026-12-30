@@ -532,11 +532,19 @@
 							class="field-input"
 							@change="changePeriod($event.target.value)"
 						>
-							<option v-for="option in PERIOD_OPTIONS" :key="option">
-								{{ option }}
+							<option v-for="option in PERIOD_OPTIONS" :key="option" :value="option">
+								{{ periodName(option) }}
 							</option></select
 						><span class="field-help">{{ periodHelp }}</span></label
 					>
+					<BudgetDates
+						v-if="customDates"
+						v-model="ranges"
+						class="sm:col-span-2"
+						:problem="rangeProblem(ranges)"
+						:disabled="!budgetEditable"
+						@remove="removeRange"
+					/>
 				</fieldset>
 				<div class="grid sm:grid-cols-3 gap-2 my-4">
 					<div
@@ -620,7 +628,8 @@
 							<BudgetPeriodEditor
 								v-model="row.periods"
 								:period="form.budget_period"
-								:years="budgetYearList"
+								:years="customDates ? [] : budgetYearList"
+								:ranges="ranges"
 								:from="form.expected_start_date || ''"
 								:to="form.expected_end_date || ''"
 								:open-year="currentYear"
@@ -637,12 +646,12 @@
 								class="field-help mt-1"
 							>
 								Plus {{ currency(amount) }} unspent money carried over into
-								{{ yearLabel(start) }}.
+								{{ yearLabel(yearStart(start)) }}.
 							</p>
 						</div>
 					</fieldset>
 					<div
-						v-if="periodic && budgetEditable"
+						v-if="periodic && !customDates && budgetEditable"
 						class="flex flex-wrap items-center gap-3 text-sm"
 					>
 						<button type="button" class="btn-secondary text-sm" @click="addYear">
@@ -653,14 +662,26 @@
 						v-if="periodic"
 						class="rounded-xl border border-line bg-accent-soft p-3 text-sm space-y-1"
 					>
-						<div
-							v-for="year in budgetYearList"
-							:key="year"
-							class="flex justify-between gap-3"
-						>
-							<span>{{ yearLabel(year) }}, all labels</span>
-							<strong>{{ currency(yearAllotted(year)) }}</strong>
-						</div>
+						<template v-if="customDates">
+							<div
+								v-for="range in ranges"
+								:key="range.id"
+								class="flex justify-between gap-3"
+							>
+								<span>{{ rangeLabel(range.from, range.to) }}, all labels</span>
+								<strong>{{ currency(rangeAllotted(range)) }}</strong>
+							</div>
+						</template>
+						<template v-else>
+							<div
+								v-for="year in budgetYearList"
+								:key="year"
+								class="flex justify-between gap-3"
+							>
+								<span>{{ yearLabel(year) }}, all labels</span>
+								<strong>{{ currency(yearAllotted(year)) }}</strong>
+							</div>
+						</template>
 						<div class="flex justify-between gap-3">
 							<span>Not yet allotted to a period</span>
 							<strong>{{ currency(breakupRemainder) }}</strong>
@@ -1053,14 +1074,23 @@ import {
 	budgetYears,
 	cleanPeriods,
 	convertPeriods,
+	CUSTOM,
+	customFrom,
+	customTo,
 	isPeriodic,
 	periodLabel,
+	periodName,
 	PERIOD_OPTIONS,
 	periodsTotal,
+	rangeAmounts,
+	rangeLabel,
+	rangeProblem,
+	rangesOf,
 	WHOLE_PROJECT,
 	yearLabel,
 	yearStart,
 } from "../lib/budgetPeriods";
+import BudgetDates from "../components/BudgetDates.vue";
 import BudgetPeriodEditor from "../components/BudgetPeriodEditor.vue";
 import { call } from "../lib/frappe";
 import { loadHomePayload } from "../lib/home";
@@ -1319,6 +1349,8 @@ const companyCurrency = computed(
 		"INR",
 );
 const periodic = computed(() => isPeriodic(form.budget_period));
+const customDates = computed(() => form.budget_period === CUSTOM);
+const ranges = ref([]);
 const now = new Date();
 const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 const currentYear = yearStart(today);
@@ -1327,7 +1359,7 @@ const budgetYearList = computed(() =>
 	[
 		...new Set([
 			...budgetYears(
-				form.account_budgets,
+				customDates.value ? [] : form.account_budgets,
 				form.expected_start_date,
 				form.expected_end_date,
 				today,
@@ -1344,6 +1376,7 @@ const periodHelp = computed(
 			Quarterly:
 				"Each expense counts in the quarter of its date. Unspent money moves to the next quarter until 31 March.",
 			Yearly: "Each expense counts in the April–March year of its date. A Projects Manager decides what moves to the next year.",
+			Custom: "Each expense counts in the period its date falls in. Dates outside these periods have no budget. Unspent money moves to the next period that starts in the same April–March year.",
 		})[form.budget_period] || "One budget for the whole project, whatever the date of the expense.",
 );
 const rowAmount = (row) =>
@@ -1360,20 +1393,44 @@ function yearAllotted(year) {
 		0,
 	);
 }
+const rangeAllotted = (range) =>
+	form.account_budgets.reduce(
+		(sum, row) => sum + Number(row.periods?.[range.id] || 0),
+		0,
+	);
+function removeRange(id) {
+	ranges.value = ranges.value.filter((range) => range.id !== id);
+	for (const row of form.account_budgets) delete row.periods[id];
+}
 function addYear() {
 	extraYears.value.push(addMonths(budgetYearList.value.at(-1), 12));
 }
 function changePeriod(next) {
-	const starts = isPeriodic(next)
+	const current = form.budget_period;
+	const amounts = form.account_budgets.map(rowAmount);
+	const custom =
+		next === CUSTOM
+			? customFrom(
+					form.account_budgets,
+					current,
+					amounts,
+					form.expected_start_date,
+					form.expected_end_date,
+				)
+			: null;
+	const starts = isPeriodic(next) && !custom
 		? budgetYearList.value.flatMap((year) =>
 				activePeriods(year, next, form.expected_start_date, form.expected_end_date),
 			)
 		: [];
-	for (const row of form.account_budgets) {
-		const amount = rowAmount(row);
-		row.periods = convertPeriods(row.periods, form.budget_period, next, amount, starts);
-		row.approved_amount = amount;
-	}
+	form.account_budgets.forEach((row, index) => {
+		if (custom) row.periods = custom.periods[index];
+		else if (current === CUSTOM && isPeriodic(next))
+			row.periods = customTo(row.periods, ranges.value, next, starts);
+		else row.periods = convertPeriods(row.periods, current, next, amounts[index], starts);
+		row.approved_amount = amounts[index];
+	});
+	ranges.value = custom?.ranges || [];
 	form.budget_period = next;
 }
 // Rounded, because adding many paise amounts leaves tiny fractions behind.
@@ -1425,6 +1482,7 @@ function populate(data = {}) {
 	if (!form.company) form.company = options.value.default_company || "";
 	if (!form.budget_period) form.budget_period = WHOLE_PROJECT;
 	extraYears.value = [];
+	ranges.value = customDates.value ? rangesOf(form.account_budgets) : [];
 	form.participants = [...(form.participants || [])];
 	if (form.participants.some((row) => typeof row === "object")) {
 		form.participants = form.participants.map((row) => row.user);
@@ -1568,6 +1626,9 @@ function back() {
 	router.push({ path: "/projects", query: { view: "approved" } });
 }
 
+// Amounts can only be stored against finished dates.
+const datesProblem = () =>
+	showFinance.value && customDates.value ? rangeProblem(ranges.value, true) : "";
 async function save(options = {}) {
 	if (uploading.value && !options.allowDuringUpload) {
 		error.value = "Wait for the supporting document upload to finish.";
@@ -1575,6 +1636,10 @@ async function save(options = {}) {
 	}
 	if (breakupOverBy.value > 0) {
 		error.value = "Expense break up cannot exceed the total project budget.";
+		return;
+	}
+	if (datesProblem()) {
+		error.value = datesProblem();
 		return;
 	}
 	error.value = "";
@@ -1621,7 +1686,7 @@ const financeKeys = [
 	"financial_closed",
 ];
 // Whole-project rows keep the shape they always had.
-function budgetRow(row, period) {
+function budgetRow(row, period, dates = []) {
 	return {
 		budget_key: row.budget_key || "",
 		employee_label: row.employee_label || "",
@@ -1629,7 +1694,14 @@ function budgetRow(row, period) {
 			? periodsTotal(row.periods)
 			: Number(row.approved_amount || 0),
 		is_active: Number(row.is_active),
-		...(isPeriodic(period) ? { periods: cleanPeriods(row.periods) } : {}),
+		...(isPeriodic(period)
+			? {
+					periods:
+						period === CUSTOM
+							? rangeAmounts(row.periods, dates)
+							: cleanPeriods(row.periods),
+				}
+			: {}),
 	};
 }
 function valueData(value) {
@@ -1646,7 +1718,7 @@ function valueData(value) {
 		data.account_budgets = value.account_budgets.map((row) =>
 			String(row.employee_label || "").toLowerCase() === "others"
 				? { ...budgetRow(row), approved_amount: Number(row.approved_amount || 0) }
-				: budgetRow(row, value.budget_period),
+				: budgetRow(row, value.budget_period, rangesOf(value.account_budgets)),
 		);
 	return data;
 }
@@ -1661,7 +1733,7 @@ function patchData() {
 			data[key] = key === "financial_closed" ? Boolean(form[key]) : form[key];
 		});
 		data.account_budgets = form.account_budgets.map((row) =>
-			budgetRow(row, form.budget_period),
+			budgetRow(row, form.budget_period, ranges.value),
 		);
 		if (breakupRemainder.value > 0 || othersBudgetKey.value) {
 			data.account_budgets.push({
@@ -1707,6 +1779,10 @@ async function decide(action) {
 	error.value = "";
 	if (action !== "approve" && !comments.value) {
 		error.value = "Enter review comments first.";
+		return;
+	}
+	if (datesProblem()) {
+		error.value = datesProblem();
 		return;
 	}
 	saving.value = true;
@@ -1812,7 +1888,7 @@ function revisionText(value) {
 	return [
 		`Project: ${data.project_budget_control} · ${currency(data.total_approved_budget)}`,
 		`Expense break up: ${data.account_budget_control}`,
-		`Budget period: ${data.budget_period || WHOLE_PROJECT}`,
+		`Budget period: ${periodName(data.budget_period)}`,
 		`Cost centre: ${data.cost_center}`,
 		...(data.account_budgets || []).flatMap((row) => [
 			`${row.employee_label}: ${currency(row.approved_amount)}${row.is_active ? "" : " (inactive)"}`,
@@ -1821,7 +1897,7 @@ function revisionText(value) {
 					`  ${periodLabel(start, data.budget_period)}: ${currency(amount)}`,
 			),
 			...Object.entries(row.carried || {}).map(
-				([start, amount]) => `  Carried over into ${yearLabel(start)}: ${currency(amount)}`,
+				([start, amount]) => `  Carried over into ${yearLabel(yearStart(start))}: ${currency(amount)}`,
 			),
 		]),
 		`Financially ${data.financial_closed ? "closed" : "open"}`,

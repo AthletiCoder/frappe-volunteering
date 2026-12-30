@@ -2,7 +2,8 @@
 // "2027-04-01" text so that no time zone can move a period by a day.
 
 export const WHOLE_PROJECT = "Whole project";
-export const PERIOD_OPTIONS = [WHOLE_PROJECT, "Monthly", "Quarterly", "Yearly"];
+export const CUSTOM = "Custom";
+export const PERIOD_OPTIONS = [WHOLE_PROJECT, "Monthly", "Quarterly", "Yearly", CUSTOM];
 const MONTHS = { Monthly: 1, Quarterly: 3, Yearly: 12 };
 const NAMES = [
 	"January",
@@ -19,7 +20,8 @@ const NAMES = [
 	"December",
 ];
 
-export const isPeriodic = (period) => period in MONTHS;
+export const periodName = (period) => (period === CUSTOM ? "Custom dates" : period || WHOLE_PROJECT);
+export const isPeriodic = (period) => period in MONTHS || period === CUSTOM;
 
 function parts(day) {
 	const [year, month] = String(day).split("-").map(Number);
@@ -51,6 +53,7 @@ export function yearLabel(first) {
 	return `${year}–${String(year + 1).slice(-2)}`;
 }
 export function periodLabel(start, period) {
+	if (period === CUSTOM) return rangeLabel(...String(start).split("/"));
 	if (period === "Yearly") return yearLabel(start);
 	const { year, month } = parts(start);
 	if (period === "Quarterly")
@@ -110,6 +113,7 @@ export function budgetYears(rows, from, to, today) {
 export function convertPeriods(periods, from, to, wholeAmount, starts = []) {
 	if (!isPeriodic(to)) return {};
 	if (!isPeriodic(from)) return cleanPeriods(splitEqually(wholeAmount, starts));
+	if (from === to) return cleanPeriods(periods);
 	const result = {};
 	for (const [start, amount] of Object.entries(periods || {})) {
 		const end = addMonths(start, MONTHS[from]);
@@ -120,6 +124,110 @@ export function convertPeriods(periods, from, to, wholeAmount, starts = []) {
 		const targets = during.length ? during : inside.length ? inside : [periodStart(start, to)];
 		for (const [target, share] of Object.entries(splitEqually(amount, targets)))
 			result[target] = rounded((result[target] || 0) + share);
+	}
+	return cleanPeriods(result);
+}
+
+// --- Custom dates ---------------------------------------------------------
+// A saved period is keyed "2027-04-15/2027-06-30". While editing, amounts are
+// kept under the period's id, so changing a date never loses them.
+
+let nextRange = 0;
+export const newRange = (from = "", to = "") => ({ id: `new-${++nextRange}`, from, to });
+
+function moveDay(day, count) {
+	const date = new Date(`${day}T00:00:00Z`);
+	date.setUTCDate(date.getUTCDate() + count);
+	return date.toISOString().slice(0, 10);
+}
+export const nextDay = (day) => moveDay(day, 1);
+
+export function rangeLabel(from, to) {
+	if (!from || !to) return "Dates not chosen";
+	const words = (day, withYear) => {
+		const [year, month, date] = day.split("-").map(Number);
+		return `${date} ${NAMES[month - 1].slice(0, 3)}${withYear ? ` ${year}` : ""}`;
+	};
+	if (from === to) return words(to, true);
+	return `${words(from, from.slice(0, 4) !== to.slice(0, 4))} – ${words(to, true)}`;
+}
+// Every period used by any label, in date order.
+export function rangesOf(rows) {
+	const keys = new Set((rows || []).flatMap((row) => Object.keys(row.periods || {})));
+	return [...keys]
+		.filter((key) => key.includes("/"))
+		.sort()
+		.map((id) => ({ id, from: id.split("/")[0], to: id.split("/")[1] }));
+}
+const byDate = (ranges) =>
+	[...ranges].sort((a, b) => (`${a.from}/${a.to}` < `${b.from}/${b.to}` ? -1 : 1));
+
+// A period without an amount is still sent, so that its dates are kept.
+export function rangeAmounts(periods, ranges) {
+	return Object.fromEntries(
+		byDate(ranges).map((range) => [
+			`${range.from}/${range.to}`,
+			rounded(periods?.[range.id]),
+		]),
+	);
+}
+export function rangeProblem(ranges, finished = false) {
+	if (finished && !ranges.length) return "Add at least one budget period.";
+	if (finished && ranges.some((range) => !range.from || !range.to))
+		return "Choose both dates for each budget period.";
+	const dated = byDate(ranges.filter((range) => range.from && range.to));
+	const backwards = dated.find((range) => range.to < range.from);
+	if (backwards)
+		return `The period starting on ${rangeLabel(backwards.from, backwards.from)} ends before it starts.`;
+	const index = dated.findIndex((range, at) => at && range.from <= dated[at - 1].to);
+	if (index > 0)
+		return `${rangeLabel(dated[index - 1].from, dated[index - 1].to)} and ${rangeLabel(dated[index].from, dated[index].to)} overlap. Give each date to one period only.`;
+	return "";
+}
+// Start custom dates from the periods already in use, or from the project's dates.
+export function customFrom(rows, period, amounts, from, to) {
+	if (!isPeriodic(period)) {
+		const range = newRange(from || "", to || "");
+		return {
+			ranges: [range],
+			periods: amounts.map((amount) => ({ [range.id]: rounded(amount) })),
+		};
+	}
+	const cleaned = rows.map((row) => cleanPeriods(row.periods));
+	const starts = [...new Set(cleaned.flatMap(Object.keys))].sort();
+	const ids = Object.fromEntries(
+		starts.map((start) => [
+			start,
+			newRange(start, moveDay(addMonths(start, MONTHS[period]), -1)),
+		]),
+	);
+	return {
+		ranges: starts.length ? Object.values(ids) : [newRange(from || "", to || "")],
+		periods: cleaned.map((periods) =>
+			Object.fromEntries(
+				Object.entries(periods).map(([start, amount]) => [ids[start].id, amount]),
+			),
+		),
+	};
+}
+// Spread each custom period equally over the months, quarters or years it touches.
+export function customTo(periods, ranges, to, starts) {
+	const result = {};
+	for (const range of ranges) {
+		const amount = Number(periods?.[range.id] || 0);
+		if (!amount) continue;
+		let targets = [];
+		if (range.from && range.to >= range.from) {
+			const step = MONTHS[to];
+			for (
+				let start = periodStart(range.from, to);
+				start <= range.to && targets.length < 240;
+				start = addMonths(start, step)
+			)
+				targets.push(start);
+		} else targets = starts.slice(0, 1);
+		for (const [start, share] of Object.entries(splitEqually(amount, targets)))
+			result[start] = rounded((result[start] || 0) + share);
 	}
 	return cleanPeriods(result);
 }

@@ -670,11 +670,11 @@ ACCOUNTING_CUSTOM_FIELDS = {
 			"fieldname": "budget_period",
 			"label": "Budget Period",
 			"fieldtype": "Select",
-			"options": "Whole project\nMonthly\nQuarterly\nYearly",
+			"options": "Whole project\nMonthly\nQuarterly\nYearly\nCustom",
 			"default": "Whole project",
 			"insert_after": "expense_account_mappings",
 			"read_only": 1,
-			"description": "Chosen in Home → Projects. Periods follow April to March.",
+			"description": "Chosen in Home → Projects. Monthly, quarterly and yearly periods follow April to March.",
 		},
 		{
 			"fieldname": "period_budgets",

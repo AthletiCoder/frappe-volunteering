@@ -1,7 +1,20 @@
 <template>
 	<div class="space-y-2">
 		<p v-if="period === 'Yearly'" class="text-sm font-semibold">Budget for each year</p>
-		<div v-if="period === 'Yearly'" class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+		<div v-if="period === CUSTOM" class="grid sm:grid-cols-2 gap-3">
+			<label v-for="(range, index) in ranges" :key="range.id" class="field-label"
+				>{{ range.from && range.to ? rangeLabel(range.from, range.to) : `Period ${index + 1}`
+				}}<input
+					type="number"
+					min="0"
+					step="0.01"
+					class="field-input"
+					:value="modelValue[range.id] || ''"
+					placeholder="0"
+					@input="setPeriod(range.id, $event.target.value)"
+			/></label>
+		</div>
+		<div v-else-if="period === 'Yearly'" class="grid grid-cols-2 sm:grid-cols-3 gap-3">
 			<label v-for="year in years" :key="year" class="field-label"
 				>{{ yearLabel(year) }}<input
 					type="number"
@@ -63,8 +76,10 @@
 <script setup>
 import {
 	activePeriods,
+	CUSTOM,
 	periodLabel,
 	periodsTotal,
+	rangeLabel,
 	splitEqually,
 	yearLabel,
 	yearPeriods,
@@ -74,7 +89,8 @@ import {
 const props = defineProps({
 	modelValue: { type: Object, default: () => ({}) },
 	period: { type: String, required: true },
-	years: { type: Array, required: true },
+	years: { type: Array, default: () => [] },
+	ranges: { type: Array, default: () => [] },
 	from: { type: String, default: "" },
 	to: { type: String, default: "" },
 	openYear: { type: String, default: "" },
