@@ -137,6 +137,13 @@
 				>
 			</section>
 
+			<AdvanceBudget
+				v-if="selected.access.approval"
+				:advance="selected.name"
+				:employee-name="selected.employee_name"
+				:project-name="selected.project_name || selected.project"
+			/>
+
 			<section v-if="selected.access.approval" class="form-card mb-5">
 				<h2 class="form-title">Approval decision</h2>
 				<p class="form-hint">
@@ -402,6 +409,7 @@ import { computed, defineComponent, h, onMounted, reactive, ref, watch } from "v
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import PageHeader from "../components/PageHeader.vue";
 import Icon from "../components/Icon.vue";
+import AdvanceBudget from "../components/AdvanceBudget.vue";
 import QueueRail from "../components/QueueRail.vue";
 import Avatar from "../components/Avatar.vue";
 import { call } from "../lib/frappe";

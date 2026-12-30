@@ -8,6 +8,7 @@ import frappe
 from frappe.tests import UnitTestCase
 
 from volunteering.volunteering import budget_periods as periods
+from volunteering.volunteering.advance_budget import get_advance_budget
 from volunteering.volunteering.budget_service import (
 	get_budget_health,
 	get_strict_budget_violations,
@@ -557,6 +558,138 @@ class TestPeriodBudgets(Governance):
 		shown = get_project(self.project)
 		self.assertNotIn("budget_period", shown)
 		self.assertNotIn("account_budgets", shown)
+
+	# --- what an advance approver sees ------------------------------------
+
+	def advance(self, amount, day, paid=0, state="Approved", who=None, **values):
+		"""A stored advance. Requesting and paying have their own tests."""
+		doc = frappe.get_doc(
+			{
+				"doctype": "Employee Advance",
+				"employee": frappe.db.get_value("Employee", {"user_id": who or self.basic}),
+				"company": self.company,
+				"intended_project": self.project,
+				"posting_date": day,
+				"required_by_date": day,
+				"advance_amount": amount,
+				"paid_amount": paid,
+				"workflow_state": state,
+				"status": "Paid" if paid else "Unpaid",
+				**values,
+			}
+		)
+		doc.name = "TEST-ADVANCE-" + frappe.generate_hash(length=8)
+		doc.docstatus = 1 if state == "Approved" else 0
+		doc.db_insert()
+		return doc.name
+
+	def ask(self, amount, day, today=None):
+		name = self.advance(amount, day, state="Pending Approval", pending_approver=self.basic)
+		frappe.set_user(self.basic)
+		try:
+			with patch("volunteering.volunteering.advance_budget.nowdate", return_value=today or day):
+				return get_advance_budget(name)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_an_advance_approver_sees_this_month_and_the_completed_ones(self):
+		self.make_project()
+		self.spend("Materials", "2027-04-10", 400)
+		self.spend("Materials", "2027-05-05", 300)
+		self.spend("Travel", "2027-05-06", 200, state="Pending Approval")
+		self.advance(600, "2027-04-02", paid=600, claimed_amount=350, return_amount=50)
+		self.advance(250, "2027-05-02", paid=250, who=self.financial)
+		self.advance(100, "2027-05-03")  # Approved, and Accounts has not paid it yet.
+		self.advance(70, "2027-05-03", state="Pending Approval", pending_approver=self.manager)
+		self.advance(999, "2027-05-03", state="Draft")
+
+		seen = self.ask(500, "2027-05-10")
+		now = seen["now"]
+		self.assertEqual((seen["period"], now["label"], now["has_budget"]), ("Monthly", "May 2027", True))
+		self.assertEqual((now["approved"], now["brought_forward"], now["available"]), (1500, 600, 2100))
+		self.assertEqual((now["spent"], now["pending"], now["left"]), (300, 200, 1600))
+		self.assertEqual((now["given"], now["given_to_person"], now["still_held"]), (250, 0, 250))
+		self.assertEqual((seen["held"], seen["person_held"], seen["to_pay"]), (450, 200, 100))
+		self.assertEqual(seen["waiting"], {"count": 1, "amount": 70})
+		# 1,600 left, less 450 with staff, 100 to pay and this request.
+		self.assertEqual(now["left_after"], 550)
+		(april,) = seen["earlier"]
+		self.assertEqual((april["label"], april["running"]), ("April 2027", False))
+		self.assertEqual((april["approved"], april["spent"], april["left"]), (1000, 400, 600))
+		self.assertEqual((april["given"], april["still_held"]), (600, 200))
+
+	def test_only_the_person_deciding_the_advance_sees_the_budget(self):
+		self.make_project()
+		name = self.advance(500, "2027-05-10", state="Pending Approval", pending_approver=self.basic)
+		for user in (self.outsider, self.financial, self.manager):
+			frappe.set_user(user)
+			with self.subTest(user), self.assertRaises(frappe.PermissionError):
+				get_advance_budget(name)
+		frappe.set_user("Administrator")
+		frappe.db.set_value("Employee Advance", name, {"workflow_state": "Approved", "docstatus": 1})
+		frappe.set_user(self.basic)
+		with self.assertRaises(frappe.PermissionError):
+			get_advance_budget(name)
+
+	def test_bills_waiting_against_an_advance_are_not_counted_twice(self):
+		self.make_project()
+		advance = self.advance(600, "2027-04-02", paid=600)
+		claim = self.spend("Materials", "2027-04-10", 400, state="Pending Approval")
+		row = frappe.get_doc(
+			{
+				"doctype": "Expense Claim Advance", "parent": claim.name, "parenttype": "Expense Claim",
+				"parentfield": "advances", "employee_advance": advance, "allocated_amount": 400,
+			}
+		)
+		row.name = frappe.generate_hash(length=10)
+		row.db_insert()
+		seen = self.ask(100, "2027-04-20")
+		self.assertEqual((seen["now"]["pending"], seen["held"], seen["now"]["left_after"]), (400, 200, 300))
+		# The same bill, paid from a manager's advance instead.
+		frappe.db.delete("Expense Claim Advance", row.name)
+		frappe.db.set_value(
+			"Expense Claim", claim.name, {"manager_float_advance": advance, "total_claimed_amount": 400}
+		)
+		self.assertEqual(self.ask(100, "2027-04-20")["held"], 200)
+
+	def test_the_approver_sees_the_period_in_which_the_money_is_needed(self):
+		self.make_project()
+		# Asked for in April, needed in June: the running month is listed as running.
+		seen = self.ask(100, "2027-06-10", today="2027-04-20")
+		self.assertEqual(seen["now"]["label"], "June 2027")
+		self.assertEqual([(row["label"], row["running"]) for row in seen["earlier"]], [("May 2027", False), ("April 2027", True)])
+		# Needed in April but decided in May: it will be spent in May.
+		self.assertEqual(self.ask(100, "2027-04-20", today="2027-05-02")["now"]["label"], "May 2027")
+		# Nothing is approved for the next financial year yet.
+		now = self.ask(100, "2028-04-10")["now"]
+		self.assertEqual((now["label"], now["has_budget"], now["left_after"]), ("April 2028", False, -100))
+
+	def test_the_approver_sees_custom_dates_and_the_gaps_between_them(self):
+		self.make_project(
+			budget_period="Custom",
+			account_budgets=[self.label("Materials", {"2027-04-15/2027-06-30": 1000, "2027-09-01/2027-10-31": 500})],
+		)
+		self.spend("Materials", "2027-05-10", 400)
+		self.advance(300, "2027-07-20", paid=300)
+		seen = self.ask(100, "2027-09-10")
+		self.assertEqual((seen["now"]["label"], seen["now"]["available"]), ("1 Sep – 31 Oct 2027", 1100))
+		self.assertEqual(
+			[(row["label"], row["has_budget"], row["given"], row["spent"]) for row in seen["earlier"]],
+			[("1 Jul – 31 Aug 2027", False, 300, 0), ("15 Apr – 30 Jun 2027", True, 0, 400)],
+		)
+		gap = self.ask(100, "2027-08-01")["now"]
+		self.assertEqual((gap["label"], gap["has_budget"], gap["available"]), ("1 Jul – 31 Aug 2027", False, 0))
+
+	def test_the_approver_sees_one_total_for_a_whole_project_budget(self):
+		self.make_project(
+			budget_period="Whole project",
+			account_budgets=[{"employee_label": "Materials", "approved_amount": 3000, "is_active": 1}],
+		)
+		self.spend("Materials", "2027-04-10", 2500)
+		self.advance(300, "2027-04-02", paid=300)
+		seen = self.ask(100, "2027-05-10")
+		self.assertEqual((seen["period"], seen["earlier"], seen["now"]["given"]), ("Whole project", [], 300))
+		self.assertEqual((seen["now"]["available"], seen["now"]["spent"], seen["now"]["left_after"]), (10000, 2500, 7100))
 
 
 # The imported base class would otherwise run its own tests again here.

@@ -3,7 +3,7 @@ from unittest.mock import patch
 import frappe
 from frappe.model.workflow import apply_workflow
 from frappe.tests import IntegrationTestCase
-from frappe.utils import add_days, nowdate
+from frappe.utils import add_days, getdate, nowdate
 
 from volunteering.volunteering.accounting_setup import setup_accounting_custom_fields
 from volunteering.volunteering.accounting_test_utils import (
@@ -15,6 +15,7 @@ from volunteering.volunteering.accounting_test_utils import (
 	save_test_project,
 	set_employee_grade,
 )
+from volunteering.volunteering.advance_budget import _payments, get_advance_budget
 from volunteering.volunteering.advance_freeze import freeze_status, set_advance_freeze
 from volunteering.volunteering.advance_portal import (
 	get_advance_detail,
@@ -357,6 +358,14 @@ class IntegrationTestAdvanceHome(IntegrationTestCase):
 		self.assertEqual(frappe.db.get_value("Employee Advance", name, "paid_amount"), 500)
 		with self.assertRaises(frappe.ValidationError):
 			disburse_advance(name, {"amount": 500, "paid_from": cash["value"]})
+		# The next request's approver sees this payment on the date Accounts made it.
+		self.assertEqual(_payments([name]), {name: [(getdate(nowdate()), 500)]})
+		frappe.set_user(self.employee_user)
+		again = save_advance_request(self.payload(), 1)["name"]
+		frappe.set_user(self.manager_user)
+		budget = get_advance_budget(again)
+		self.assertGreaterEqual(budget["person_held"], 500)
+		self.assertGreaterEqual(budget["now"]["given_to_person"], 500)
 
 	@patch("volunteering.volunteering.employee_bank_accounts.get_approved_bank_details")
 	def test_accounts_home_records_partial_and_final_unused_advance_return(self, bank):
@@ -394,6 +403,7 @@ class IntegrationTestAdvanceHome(IntegrationTestCase):
 		self.assertEqual(result["residual_amount"], 200)
 		result = record_advance_return(name, {"amount": 200, "received_into": cash["value"]})
 		self.assertEqual(result["returned_amount"], 500)
+		self.assertEqual(_payments([name]), {name: [(getdate(nowdate()), 500)]})
 		self.assertEqual(result["residual_amount"], 0)
 		self.assertNotIn(name, [row["name"] for row in get_advance_work_queue()["queues"]["return"]])
 
