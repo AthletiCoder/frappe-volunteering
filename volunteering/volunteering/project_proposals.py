@@ -248,6 +248,35 @@ def _normalise_expense_breakup(project):
 	return project
 
 
+def _others_row(rows):
+	for row in rows or []:
+		if " ".join(cstr(row.get("employee_label")).split()).casefold() == OTHERS_LABEL.casefold():
+			return row
+
+
+def _keep_others_label(rows, project):
+	"""SF Tasks leaves Others out of an edit. Its expenses and accounts belong to the label it had."""
+	known = _others_row(project.get("account_budgets"))
+	if not known:
+		return rows
+	sent = _others_row(rows)
+	if not sent:
+		# The amount is worked out from the project total afterwards.
+		return [*rows, {"budget_key": known.budget_key, "employee_label": OTHERS_LABEL, "approved_amount": 0, "is_active": 0}]
+	return [{**row, "budget_key": known.budget_key} if row is sent else row for row in rows]
+
+
+def _keep_inactive_labels(patch, before, project):
+	"""SF Tasks sends every label as active and has no switch for it, so its edits keep what was set."""
+	if "account_budgets" not in patch or "budget_period" in patch:
+		return patch
+	rows = before.get("account_budgets") or (project.get("account_budgets") if project else None) or []
+	active = {row.get("budget_key"): cint(row.get("is_active")) for row in rows if row.get("budget_key")}
+	for row in patch["account_budgets"]:
+		row["is_active"] = active.get(row["budget_key"], row.get("is_active", 1))
+	return patch
+
+
 def _event(doc, action, comment="", before=None, after=None):
 	doc.append(
 		"events",
@@ -331,7 +360,11 @@ def _serialize(doc):
 		"data": data,
 		"current": current,
 		"stale": bool(
-			project and doc.request_kind == "Project Change" and str(project.modified) != doc.base_modified
+			project
+			and doc.request_kind == "Project Change"
+			# Approving a change updates the project itself, and a closed request has nothing left to decide.
+			and doc.proposal_status in EDITABLE | {"Pending Approval"}
+			and str(project.modified) != doc.base_modified
 		),
 		"decided_by": doc.decided_by,
 		"decided_on": doc.decided_on,
@@ -425,6 +458,7 @@ def save_proposal(data, proposal=None, project=None, modified=None, reason="", a
 			},
 			**patch,
 		}
+	patch = _keep_inactive_labels(patch, before, project_doc)
 	patch = budget_periods.keep_unseen_periods(patch, before, project_doc)
 	if not doc:
 		doc = frappe.new_doc("Project Proposal")
@@ -514,7 +548,7 @@ def _candidate(doc):
 	if "participants" in data:
 		project.set("project_participants", data["participants"])
 	if "account_budgets" in data:
-		budget_periods.apply_budget_rows(project, data["account_budgets"])
+		budget_periods.apply_budget_rows(project, _keep_others_label(data["account_budgets"], project))
 	if "financial_closed" in data:
 		project.budget_status = "Closed" if cint(data["financial_closed"]) else "Active"
 	project.project_setup_version = 1
@@ -552,13 +586,11 @@ def review_proposal(proposal, action, modified, comments="", data=None):
 	if action != "approve" and not comments:
 		frappe.throw(_("Comments are required when returning, rejecting or refreshing a request."))
 	if data is not None:
-		patch = _data(
-			data, frappe.get_doc("Project", doc.project) if doc.request_kind == "Project Change" else None
-		)
+		project = frappe.get_doc("Project", doc.project) if doc.request_kind == "Project Change" else None
+		patch = _data(data, project)
 		before = json.loads(doc.proposal_data or "{}")
-		patch = budget_periods.keep_unseen_periods(
-			patch, before, frappe.get_doc("Project", doc.project) if doc.request_kind == "Project Change" else None
-		)
+		patch = _keep_inactive_labels(patch, before, project)
+		patch = budget_periods.keep_unseen_periods(patch, before, project)
 		doc.proposal_data = json.dumps(patch, sort_keys=True)
 		doc.title = patch.get("project_name") or doc.title
 		if before != patch:

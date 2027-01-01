@@ -460,6 +460,14 @@ def ensure_project_types():
 
 def remove_obsolete_accounting_custom_fields():
 	"""Drop fields superseded by native Project Type / HRMS department / EA cleanup."""
+	# ERPNext now has this field itself, and a second copy stops later changes to the Purchase Order
+	# form. The saved values stay: both use the same column.
+	if frappe.db.exists("DocField", {"parent": "Purchase Order", "fieldname": "party_account_currency"}) and frappe.db.exists(
+		"Custom Field", "Purchase Order-party_account_currency"
+	):
+		frappe.delete_doc(
+			"Custom Field", "Purchase Order-party_account_currency", ignore_permissions=True, force=True
+		)
 	for fieldname in (
 		"Project-fund_project_type",
 		"Expense Claim-department",

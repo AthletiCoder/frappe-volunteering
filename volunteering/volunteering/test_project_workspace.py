@@ -314,6 +314,59 @@ class IntegrationTestProjectGovernance(IntegrationTestCase):
 		with self.assertRaises(frappe.TimestampMismatchError):
 			review_proposal(change["name"], "approve", change["modified"], comments="Stale")
 
+	def test_phone_edits_keep_others_and_inactive_labels(self):
+		"""SF Tasks leaves out Others and the budget period, and sends every label as active."""
+		self.data["account_budgets"] = [
+			{"employee_label": "Materials", "approved_amount": 5000, "is_active": 1},
+			{"employee_label": "Travel", "approved_amount": 1000, "is_active": 0},
+		]
+		self.request = save_proposal(
+			self.data, proposal=self.request["name"], modified=self.request["modified"], assigned_approver=self.manager
+		)
+		name = self.approve()["project"]
+		rows = lambda: {
+			row.employee_label: (row.budget_key, row.approved_amount, row.is_active)
+			for row in frappe.get_doc("Project", name).account_budgets
+		}
+		before = rows()
+		phone = lambda materials: [
+			{"budget_key": before["Materials"][0], "employee_label": "Materials", "approved_amount": materials, "is_active": 1},
+			{"budget_key": before["Travel"][0], "employee_label": "Travel", "approved_amount": 1000, "is_active": 1},
+		]
+
+		def change(data):
+			frappe.set_user(self.proposer)
+			self.request = save_proposal(data, project=name, reason="Change", assigned_approver=self.manager)
+			self.approve()
+			return rows()
+
+		after = change({"account_budgets": phone(6000)})
+		self.assertEqual(after["Others"], (before["Others"][0], 3000, 1))
+		self.assertEqual(after["Travel"], (before["Travel"][0], 1000, 0))
+		# Nothing is left over, then something is again: still the same label.
+		self.assertEqual(change({"account_budgets": phone(9000)})["Others"], (before["Others"][0], 0, 0))
+		self.assertEqual(change({"account_budgets": phone(7000)})["Others"], (before["Others"][0], 2000, 1))
+		# The website says which budget period it means, and can switch a label on.
+		self.assertEqual(change({"budget_period": "Whole project", "account_budgets": phone(7000)})["Travel"][2], 1)
+
+	def test_only_an_open_request_warns_that_the_project_changed(self):
+		approved = self.approve()
+		frappe.set_user(self.proposer)
+		change = save_proposal(
+			{"project_purpose": "Updated"}, project=approved["project"], reason="Reason", assigned_approver=self.manager
+		)
+		change = submit_proposal(change["name"], change["modified"])
+		self.assertFalse(change["stale"])
+		frappe.set_user(self.manager)
+		done = review_proposal(change["name"], "approve", change["modified"], comments="Reviewed")
+		self.assertFalse(done["stale"])
+		frappe.set_user(self.proposer)
+		change = save_proposal(
+			{"project_purpose": "Later"}, project=approved["project"], reason="Reason", assigned_approver=self.manager
+		)
+		frappe.db.set_value("Project", approved["project"], "project_name", "Concurrent", update_modified=True)
+		self.assertTrue(get_proposal(change["name"])["stale"])
+
 	def test_proposer_viewer_and_manager_scopes(self):
 		approved = self.approve()
 		frappe.set_user(self.outsider)

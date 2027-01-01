@@ -453,13 +453,6 @@ ACCOUNTING_CUSTOM_FIELDS = {
 			"hidden": 1, "read_only": 1, "no_copy": 1,
 		},
 		{
-			"fieldname": "party_account_currency",
-			"label": "Supplier account currency",
-			"fieldtype": "Link", "options": "Currency",
-			"read_only": 1, "hidden": 1, "insert_after": "currency",
-			"description": "Resolved by Home purchasing so employees do not need ledger read permission.",
-		},
-		{
 			"fieldname": "home_purchase_request_key",
 			"label": "Home purchase request key",
 			"fieldtype": "Data",

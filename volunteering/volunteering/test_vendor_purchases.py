@@ -9,7 +9,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, nowdate
 
-from volunteering.volunteering.accounting_setup import setup_accounting_custom_fields
+from volunteering.volunteering.accounting_setup import remove_obsolete_accounting_custom_fields, setup_accounting_custom_fields
 from volunteering.volunteering.accounting_test_utils import (
 	get_or_create_user, get_or_create_employee, get_or_create_department,
 	get_or_create_project_with_cost_center, get_or_create_expense_account,
@@ -791,3 +791,25 @@ class IntegrationTestVendorPurchases(IntegrationTestCase):
 		self.assertFalse(personal["actions"]["review"])
 		self.assertTrue(personal["actions"]["receive"])
 		self.assertTrue(get_purchase(order["name"], "accounts")["actions"]["pay"])
+
+
+class IntegrationTestSupplierCurrencyField(IntegrationTestCase):
+	def test_the_copy_of_a_standard_field_is_removed(self):
+		"""ERPNext has this field itself. A second one stops any later change to the Purchase Order form."""
+		from frappe.core.doctype.doctype.doctype import validate_fields_for_doctype
+
+		name = "Purchase Order-party_account_currency"
+		frappe.db.delete("Custom Field", {"name": name})
+		frappe.get_doc({
+			"doctype": "Custom Field", "name": name, "dt": "Purchase Order", "fieldname": "party_account_currency",
+			"label": "Supplier account currency", "fieldtype": "Link", "options": "Currency", "hidden": 1,
+		}).db_insert()
+		for _again in range(2):
+			setup_accounting_custom_fields()
+			remove_obsolete_accounting_custom_fields()
+			self.assertFalse(frappe.db.exists("Custom Field", name))
+		self.assertEqual(
+			len([field for field in frappe.get_meta("Purchase Order", cached=False).fields if field.fieldname == "party_account_currency"]), 1
+		)
+		self.assertTrue(frappe.db.has_column("Purchase Order", "party_account_currency"))
+		validate_fields_for_doctype("Purchase Order")
