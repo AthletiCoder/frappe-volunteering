@@ -148,9 +148,11 @@ def _earned_rows(person, first, last, leaves, payouts):
 
 def _paid_text(row):
 	amount = f"Rs. {flt(row.amount):,.2f}"
+	if row.status == "In salary slip":
+		return _("{0}, with salary slip {1}, not yet paid").format(amount, row.salary_slip)
 	if row.status != "Paid":
 		return _("{0}, not yet paid").format(amount) if row.amount else _("Not yet paid")
-	return f"{_day(row.paid_on) or _('With salary slip {0}').format(row.salary_slip)}, {amount}"
+	return ", ".join([_day(row.paid_on), amount, *([_("with salary slip {0}").format(row.salary_slip)] if row.salary_slip else [])])
 
 
 def _festival_rows(person, first, last):
@@ -210,7 +212,7 @@ def _other_rows(person, first, last, leaves, payouts):
 		elif leave.status == "Approved" and leave.leave_type not in (EARNED, CASUAL):
 			rows.append((getdate(leave.from_date), [_("{0} taken").format(_label(leave)), _day(leave.from_date), _day(leave.to_date), _units(leave, first, last), ""]))
 	for row in payouts:
-		if row.kind != "Leaving" and row.status in ("To pay", "Paid"):
+		if row.kind != "Leaving" and row.status in ("To pay", "In salary slip", "Paid"):
 			rows.append((getdate(row.leave_date), [_("Earned leave paid out"), _day(row.leave_date), "", flt(row.days), _paid_text(row)]))
 	return [row for _date, row in sorted(rows, key=lambda item: item[0])]
 
@@ -220,13 +222,15 @@ def _label(leave):
 
 
 def leave_book(employee, year):
+	from volunteering.volunteering.leave_payouts import with_payment
+
 	first, last = _year(year)
 	person = frappe.get_all("Employee", filters={"name": employee}, fields=["name", "employee_name", "department", "date_of_joining", "relieving_date", "status"])[0]
 	today = getdate(nowdate())
 	leaves = frappe.get_all("Leave Application", filters={"employee": employee, "docstatus": 1, "from_date": ["<=", last], "to_date": [">=", first]},
 		fields=["name", "employee", "leave_type", "status", "from_date", "to_date", "half_day", "half_day_date", "total_leave_days"], order_by="from_date asc", limit_page_length=0)
-	payouts = frappe.get_all("HR Leave Payout", filters={"employee": employee, "leave_date": ["between", [first, last]], "status": ["!=", "Cancelled"]},
-		fields=["kind", "status", "leave_date", "days", "amount", "paid_on", "salary_slip"], order_by="leave_date asc")
+	payouts = with_payment(frappe.get_all("HR Leave Payout", filters={"employee": employee, "leave_date": ["between", [first, last]], "status": ["!=", "Cancelled"]},
+		fields=["kind", "status", "leave_date", "days", "amount", "paid_on", "salary_slip"], order_by="leave_date asc"))
 	details, notes = _details(), []
 	if first <= today <= last and (person.status == "Active"):
 		now = {row["leave_type"]: row for row in balances.balances_on(employee)}

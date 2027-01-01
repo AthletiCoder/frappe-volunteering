@@ -450,7 +450,7 @@ def reconcile_leave_carry(doc, method=None):
 
 def correct_carry(employee, day, cause, reference):
 	"""Work out again what was carried forward from the leave year of ``day``, and post the difference today."""
-	from volunteering.volunteering.leave_payouts import DOCTYPE as PAYOUT, YEAR_END
+	from volunteering.volunteering.leave_payouts import DOCTYPE as PAYOUT, GIVEN, YEAR_END
 	lock_employee(employee)
 	for carry in frappe.get_all("HR Leave Posting", filters={"employee": employee, "leave_type": PAID,
 		"source": "Carry forward", "posting_date": ["between", [add_days(day, 1), nowdate()]]},
@@ -460,7 +460,7 @@ def correct_carry(employee, day, cause, reference):
 		from hrms.hr.doctype.leave_allocation.leave_allocation import get_unused_leaves
 		start = getdate(carry.posting_date)
 		unused, limit = flt(get_unused_leaves(employee, PAID, previous.from_date, previous.to_date)), policy_on(start)["carry_forward_days"]
-		paid = flt(frappe.db.get_value(PAYOUT, {"unique_key": f"{YEAR_END}:{employee}:{start}", "status": "Paid"}, "days"))
+		paid = flt(frappe.db.get_value(PAYOUT, {"unique_key": f"{YEAR_END}:{employee}:{start}", "status": ["in", GIVEN]}, "days"))
 		target, excess = _split_carry(employee, start, unused, limit, paid)
 		if fixed_credits(policy_on(start)): _pay_out_excess(employee, start, excess)
 		already = flt(carry.days) + sum(row.days for row in frappe.get_all("HR Leave Posting", filters={"source": "Carry correction", "source_name": carry.name}, fields=["days"]))

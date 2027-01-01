@@ -51,6 +51,7 @@ const dayOffPoints=p=>[
    {label:'Weekly off',text:`Double pay for the hours worked, plus a full paid rest day to take within 7 days before or after.`},
    {label:'Paid holiday',text:`Double pay for a full day, plus a paid day off to take within ${p.comp_valid_months??2} months.`},
    {label:'Approval',text:'Submit a work log for the day. Your manager reviews it, then HR approves the double pay, which is added to that month’s salary.'},
+   {label:'Paid by the hour',text:'You get your usual hourly rate on any day, without double pay.'},
    {label:'Rest',text:'Nobody should work more than 10 days in a row without a full day off. My time warns you when that is coming.'},
    {label:'Swapped days',text:'After an approved swap, your usual weekly off is a normal working day.'}];
 const guideSections=computed(()=>{

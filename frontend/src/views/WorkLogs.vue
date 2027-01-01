@@ -54,7 +54,8 @@
                         <section v-else-if="log.manager_remarks" class="activity-card"><h2 class="font-semibold text-ink">Private review notes</h2><p class="mt-3 whitespace-pre-wrap text-sm text-muted">{{ log.manager_remarks }}</p></section>
                         <section v-if="log.day_off" class="activity-card space-y-3" aria-labelledby="day-off-heading">
                             <h2 id="day-off-heading" class="font-semibold text-ink">Work on a {{ log.day_off.kind.toLowerCase() }}</h2>
-                            <p class="text-sm" :class="log.day_off.state === 'Declined' ? 'text-bad' : 'text-ink'">Double pay: {{ extraPayText(log.day_off.state) }}<template v-if="log.day_off.decided_by"> · {{ log.day_off.decided_by }}</template></p>
+                            <p v-if="paidByHour(log.day_off.state)" class="text-sm text-ink">Paid at the usual hourly rate, like any other day.</p>
+                            <p v-else class="text-sm" :class="log.day_off.state === 'Declined' ? 'text-bad' : 'text-ink'">Double pay: {{ extraPayText(log.day_off.state) }}<template v-if="log.day_off.decided_by"> · {{ log.day_off.decided_by }}</template></p>
                             <p v-if="log.day_off.reason" class="whitespace-pre-wrap text-sm text-muted">{{ log.day_off.reason }}</p>
                             <p v-if="log.day_off.amount != null" class="text-sm text-muted">{{ log.day_off.kind === 'Weekly off' ? `Twice the hourly wage for ${durationLabel(log.total_hours)}` : 'Twice a full day’s wage' }}: <strong class="text-ink">{{ rupees(log.day_off.amount) }}</strong></p>
                             <template v-if="log.day_off.can_decide">
@@ -92,7 +93,7 @@ import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRoute
 import PageHeader from "../components/PageHeader.vue";
 import Icon from "../components/Icon.vue";
 import { call } from "../lib/frappe";
-import { extraPayText } from "../lib/dayPay.js";
+import { extraPayText, paidByHour } from "../lib/dayPay.js";
 import { hoursLabel, durationMinutes, durationHours, durationLabel, workLogDetails } from "../lib/workLogCalendar";
 
 const API = "volunteering.volunteering.work_log_portal.";

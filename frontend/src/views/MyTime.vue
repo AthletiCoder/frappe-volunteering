@@ -74,7 +74,7 @@
 						<dl class="space-y-3 text-sm">
 							<div v-if="day.date <= month.today && (day.attendance || day.attendance_applies)"><dt class="text-xs text-muted">Attendance</dt><dd class="font-semibold text-ink">{{ day.attendance || "Not recorded" }}</dd></div>
 							<div v-if="day.date <= month.today"><dt class="text-xs text-muted">Work log</dt><dd class="font-semibold" :class="day.missing && !day.can_log ? 'text-bad' : 'text-ink'">{{ logText }}</dd></div>
-							<div v-if="day.extra_pay"><dt class="text-xs text-muted">Double pay</dt><dd class="font-semibold first-letter:uppercase" :class="day.extra_pay === 'Declined' ? 'text-bad' : 'text-ink'">{{ extraPayText(day.extra_pay) }}</dd></div>
+							<div v-if="day.extra_pay"><dt class="text-xs text-muted">{{ paidByHour(day.extra_pay) ? "Pay" : "Double pay" }}</dt><dd class="font-semibold first-letter:uppercase" :class="day.extra_pay === 'Declined' ? 'text-bad' : 'text-ink'">{{ extraPayText(day.extra_pay) }}</dd></div>
 							<div v-if="day.leave"><dt class="text-xs text-muted">Approved leave</dt><dd class="font-semibold text-ink">{{ day.leave }}{{ day.half_day ? " · half day" : "" }}</dd></div>
 							<div v-if="day.holiday"><dt class="text-xs text-muted">Day off</dt><dd class="font-semibold text-ink">{{ day.holiday }}</dd></div>
 							<div v-if="dayRequests.length"><dt class="text-xs text-muted">Requests</dt>
@@ -127,7 +127,7 @@ import PersonMonth from "../components/PersonMonth.vue";
 import TimeRequestDetail from "../components/TimeRequestDetail.vue";
 import TimeRequestForm from "../components/TimeRequestForm.vue";
 import PeopleCentre from "./PeopleCentre.vue";
-import { extraPayText } from "../lib/dayPay.js";
+import { extraPayText, paidByHour } from "../lib/dayPay.js";
 import { call } from "../lib/frappe";
 import { MY_DAY_KINDS, dayActions, monthSummary, myDayKind, requestsOn } from "../lib/myTime.js";
 import { ownRunText } from "../lib/restRuns.js";

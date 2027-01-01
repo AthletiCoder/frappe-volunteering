@@ -84,8 +84,8 @@
 					<h3 id="day-off-work-heading" class="font-semibold text-ink">Work on days off <span v-if="undecidedWork.length" class="ml-1 text-sm font-normal text-warn">{{ undecidedWork.length }} to decide</span></h3>
 					<ul class="divide-y divide-line text-sm">
 						<li v-for="row in slip.day_off_work" :key="row.log" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
-							<div class="min-w-0"><RouterLink :to="{ path: '/work-logs', query: { log: row.log, view: 'team', employee: slip.employee } }" class="font-medium text-accent hover:underline">{{ day(row.date) }}</RouterLink><span class="block text-xs text-muted">{{ row.kind }} · {{ number(row.hours) }} hours · double pay {{ extraPayText(row.state) }}</span></div>
-							<span class="tabular-nums" :class="row.state === 'Approved' ? 'text-ink' : 'text-muted'">{{ row.state === 'Declined' ? money(0) : row.amount == null ? 'No salary recorded' : money(row.amount) }}</span>
+							<div class="min-w-0"><RouterLink :to="{ path: '/work-logs', query: { log: row.log, view: 'team', employee: slip.employee } }" class="font-medium text-accent hover:underline">{{ day(row.date) }}</RouterLink><span class="block text-xs text-muted">{{ row.kind }} · {{ number(row.hours) }} hours · {{ paidByHour(row.state) ? 'count these in the payable hours' : `double pay ${extraPayText(row.state)}` }}</span></div>
+							<span class="tabular-nums" :class="row.state === 'Approved' ? 'text-ink' : 'text-muted'">{{ paidByHour(row.state) ? 'Usual hourly rate' : row.state === 'Declined' ? money(0) : row.amount == null ? 'No salary recorded' : money(row.amount) }}</span>
 						</li>
 					</ul>
 				</section>
@@ -221,7 +221,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue';
 import DayPay from './DayPay.vue';
-import { dayEvidence, extraPayText, needsAttention, payText } from '../lib/dayPay.js';
+import { dayEvidence, extraPayText, paidByHour, needsAttention, payText } from '../lib/dayPay.js';
 import { call } from '../lib/frappe';
 import { payoutDays, payoutKind } from '../lib/leavePayouts.js';
 

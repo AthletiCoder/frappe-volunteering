@@ -169,6 +169,39 @@ class TestDayOffPay(SalaryCase):
 			{"component": earning, "schedule": "One-time", "amount": 5000, "month": self.month}])
 		self.assertEqual(self.double_pay(slip), [2000])
 
+	def hourly_draft(self, basic, hours):
+		frappe.set_user(self.hr)
+		earning = resources.create_payroll_component(f"Hourly {uuid.uuid4().hex[:8]}", "Earning", self.expense)["name"]
+		slips.save_home_payroll_ledgers(self.expense, self.payable, "Set ledgers for the hourly pay test")
+		resources.save_payroll_profile({"employee": self.employee, "effective_from": "2027-01-01", "monthly_basic": basic, "payroll_state": "Maharashtra",
+			"basic_component": "Basic", "payroll_rows": [{"component": earning, "schedule": "Hourly", "amount": 150, "hours": hours, "month": self.month}]},
+			"Enter hourly pay for the test")
+		return slips.generate_salary_slip(self.employee, self.month)["slip"]
+
+	def test_hourly_staff_get_their_usual_rate_on_any_day(self):
+		add_holiday(HOLIDAY)
+		slip = self.hourly_draft(0, 20)
+		off, holiday = self.log(SUNDAY, 3), self.log(HOLIDAY, 2)
+		self.assertEqual((off["day_off"]["kind"], off["day_off"]["state"]), ("Weekly off", extra.HOURLY))
+		self.assertTrue(self.queue(self.manager), "The manager still reviews the log.")
+		for row in (off, holiday):
+			row = self.review(row)
+			self.assertFalse(frappe.db.exists("Notification Log", {"for_user": self.hr, "document_name": row["name"]}))
+		self.assertEqual(self.queue(self.hr), [])
+		with self.assertRaisesRegex(frappe.ValidationError, "usual rate on any day"):
+			self.decide(row)
+		frappe.set_user(self.staff)
+		self.assertEqual(next(day for day in my_time.get_my_month("2027-01")["days"] if day["date"] == str(SUNDAY))["extra_pay"], extra.HOURLY)
+		frappe.set_user(self.hr)
+		slip = slips.get_salary_slip(self.employee, slip["name"])
+		self.assertEqual([(row["state"], row["amount"]) for row in slip["day_off_work"]], [(extra.HOURLY, None)] * 2)
+		self.assertEqual((self.double_pay(slip), slip["needs_recalculation"]), ([], False))
+		self.assertEqual(self.submit(slip)["net_pay"], 3000, "150 an hour for the 20 hours HR entered, on any day.")
+
+	def test_a_monthly_salary_with_hourly_pay_doubles_only_the_salary(self):
+		self.hourly_draft(20000, 10)
+		self.assertEqual(self.approved(SUNDAY, 3)["day_off"]["amount"], flt(20000 / 26 / 6 * 2 * 3, 2))
+
 	def test_ordinary_days_and_earlier_days_off_earn_nothing(self):
 		self.assertIsNone(self.log(SUNDAY + timedelta(days=1), 6)["day_off"])
 		self.assertEqual(extra.day_off(self.employee, date(2026, 12, 27)), "")

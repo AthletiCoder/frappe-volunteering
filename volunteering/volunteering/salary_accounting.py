@@ -153,6 +153,25 @@ def owed_by_entry(entries, for_update=False):
 	return {entry: flt(amount, 2) for entry, amount in owed.items()}
 
 
+def paid_in_full(slips):
+	"""{slip: date} for the salaries Accounts has paid completely, with the day of the last payment."""
+	if not slips:
+		return {}
+	entries = {row.journal_entry: row for row in frappe.get_all("Salary Slip", filters={"name": ["in", list(slips)], "docstatus": 1, "journal_entry": ["is", "set"]},
+		fields=["name", "journal_entry", "net_pay", "posting_date"], limit_page_length=0)}
+	# A Payroll Entry shares one entry between its slips, so nothing is known about each of them.
+	owed = owed_by_entry(list(entries))
+	cleared = [entry for entry, amount in owed.items() if amount <= 0]
+	last = {row.entry: row.paid_on for row in frappe.db.sql(
+		"""select against_voucher_no entry, max(posting_date) paid_on from `tabPayment Ledger Entry`
+		where against_voucher_type='Journal Entry' and against_voucher_no in %s and voucher_no!=against_voucher_no
+			and delinked=0 and party_type='Employee' group by against_voucher_no""", (cleared,), as_dict=True)} if cleared else {}
+	result = {entries[entry].name: getdate(paid_on) for entry, paid_on in last.items()}
+	# Deductions took the whole salary, so there was nothing to transfer.
+	result.update({row.name: getdate(row.posting_date) for entry, row in entries.items() if entry not in owed and not flt(row.net_pay, 2)})
+	return result
+
+
 def is_salary_owed_to(entry, employee):
 	"""Whether a journal entry records this employee's own submitted salary."""
 	return bool(

@@ -74,6 +74,7 @@
 							</label>
 							<label v-if="row.schedule === 'Hourly'" class="field-label">Payable hours
 								<input v-model.number="row.hours" type="number" class="field-input" min="0.01" max="744" step="0.01" required />
+								<span class="text-xs font-normal text-muted">All hours worked in the month. Weekly offs and holidays are paid at the same rate.</span>
 							</label>
 						</div>
 						<div class="flex items-center justify-between gap-3">

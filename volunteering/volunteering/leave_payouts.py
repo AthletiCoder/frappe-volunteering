@@ -3,7 +3,7 @@
 There are four kinds: days above the carry-forward limit when the policy starts or a year ends, days an
 employee asks to be paid for, and the settlement when someone leaves. HR enters the average daily rate.
 A payout is added to the first monthly salary slip that ends on or after its date, or HR records that it
-was paid separately.
+was paid separately. In a slip it counts as paid once Accounts has paid that salary in full.
 """
 
 import math
@@ -20,7 +20,8 @@ from volunteering.volunteering.payroll_rows import COMPANY
 DOCTYPE = "HR Leave Payout"
 COMPONENT = "Leave payout"
 OPENING, YEAR_END, ASKED, LEAVING = "Opening balance", "Year end", "Requested", "Leaving"
-REQUESTED, TO_PAY, PAID, NOTHING, DECLINED, CANCELLED = "Requested", "To pay", "Paid", "Nothing to pay", "Declined", "Cancelled"
+REQUESTED, TO_PAY, IN_SLIP, PAID, NOTHING, DECLINED, CANCELLED = "Requested", "To pay", "In salary slip", "Paid", "Nothing to pay", "Declined", "Cancelled"
+GIVEN = (IN_SLIP, PAID)  # No longer HR's to change without cancelling the slip or the payment.
 KEEP_DAYS = 30  # An employee can ask to be paid for earned leave above this balance.
 LEAVING_REASONS = ("Resignation, discharge or dismissal", "Retirement", "Death")
 FIELDS = ("name", "employee", "employee_name", "kind", "status", "leave_date", "days", "rate", "amount", "reason", "leaving_reason",
@@ -62,10 +63,10 @@ def record_excess(employee, kind, start, days, rate=None):
 	doc = frappe.get_doc(DOCTYPE, name, for_update=True)
 	if doc.days == days and (rate is None or flt(rate) == flt(doc.rate)):
 		return doc
-	if doc.status == PAID:
+	if doc.status in GIVEN:
 		if kind == OPENING:
-			frappe.throw(_("The payout for {0} is already paid.").format(doc.employee_name))
-		doc.add_comment("Info", _("The days above the limit changed from {0:g} to {1:g} after this was paid. Correct the difference by hand.").format(flt(doc.days), flt(days)))
+			frappe.throw(_("The payout for {0} is already paid or in a salary slip.").format(doc.employee_name))
+		doc.add_comment("Info", _("The days above the limit changed from {0:g} to {1:g} after this was paid or added to a salary slip. Correct the difference by hand.").format(flt(doc.days), flt(days)))
 		return doc
 	doc.update({"days": days, "rate": doc.rate if rate is None else flt(rate), "status": TO_PAY if days > 0 else CANCELLED})
 	return _save(doc)
@@ -140,7 +141,7 @@ def _settlement(employee):
 		result["problem"] = _("Decide their open leave requests first.")
 	elif frappe.db.exists("Leave Application", {"employee": employee, "docstatus": 1, "status": "Approved", "to_date": [">", day]}):
 		result["problem"] = _("Cancel their approved leave after {0} first.").format(_day(day))
-	elif frappe.db.exists(DOCTYPE, {"employee": employee, "kind": ASKED, "status": ["in", [TO_PAY, PAID]], "leave_date": [">", day]}):
+	elif frappe.db.exists(DOCTYPE, {"employee": employee, "kind": ASKED, "status": ["in", [TO_PAY, *GIVEN]], "leave_date": [">", day]}):
 		result["problem"] = _("Cancel the leave payout approved after {0} first.").format(_day(day))
 	balance = _balance_at(employee, balances.PAID, day)
 	unearned = min(_unearned(employee, day), max(0, balance))
@@ -194,7 +195,7 @@ def _settle(employee, leaving_on, payable, leaving_reason, rate):
 	for name in frappe.get_all(DOCTYPE, filters={"employee": employee, "kind": YEAR_END, "leave_date": [">", now["leaving_on"]], "status": ["!=", CANCELLED]}, pluck="name"):
 		# A new leave year began after they left; those days are part of this settlement.
 		excess = frappe.get_doc(DOCTYPE, name, for_update=True)
-		if excess.status == PAID:
+		if excess.status in GIVEN:
 			frappe.throw(_("Leave from the year they left was already paid out at the year end. Undo that payout first."))
 		excess.status = CANCELLED
 		_save(excess)
@@ -228,7 +229,7 @@ def _own_employee():
 
 def _rows(employee):
 	return [{**row, "leave_date": str(row.leave_date), "modified": str(row.modified), "needs_rate": row.status == TO_PAY and not row.rate}
-		for row in frappe.get_all(DOCTYPE, filters={"employee": employee}, fields=list(FIELDS), order_by="creation desc", limit_page_length=0)]
+		for row in with_payment(frappe.get_all(DOCTYPE, filters={"employee": employee}, fields=list(FIELDS), order_by="creation desc", limit_page_length=0))]
 
 
 def _mine(employee):
@@ -397,7 +398,7 @@ def undo_leave_payout(name: str, expected_modified: str, reason: str):
 def _undo(name, expected_modified, reason):
 	doc, reason = _open(name, expected_modified), reason_text(reason)
 	if doc.salary_slip:
-		frappe.throw(_("This was paid in salary slip {0}. Cancel that slip first.").format(doc.salary_slip))
+		frappe.throw(_("This is in salary slip {0}. Cancel that slip first.").format(doc.salary_slip))
 	if doc.status == PAID:
 		doc.update({"status": TO_PAY, "paid_on": None, "payment_note": ""})
 	elif doc.status in (TO_PAY, NOTHING) and doc.kind in (ASKED, LEAVING):
@@ -473,10 +474,10 @@ def hold_salary(slip):
 		frappe.throw(_("Enter the daily rate for this employee's leave payout in People, under Leave, before submitting salary."))
 
 
-def mark_slip_paid(slip):
+def add_to_slip(slip):
 	for name in _on_slip(slip):
 		doc = frappe.get_doc(DOCTYPE, name, for_update=True)
-		doc.update({"status": PAID, "salary_slip": slip.name, "paid_on": None, "payment_note": ""})
+		doc.update({"status": IN_SLIP, "salary_slip": slip.name, "paid_on": None, "payment_note": ""})
 		_save(doc)
 
 
@@ -490,6 +491,18 @@ def _on_slip(slip):
 	if flt(sum(row.amount for row in names), 2) != paid:
 		frappe.throw(_("The leave payout changed. Recalculate the draft, check it and submit it again."))
 	return [row.name for row in names]
+
+
+def with_payment(rows):
+	"""Payouts in a salary slip are paid on the day Accounts finished paying that salary, as the ledger shows."""
+	from volunteering.volunteering.salary_accounting import paid_in_full
+
+	paid = paid_in_full({row.salary_slip for row in rows if row.salary_slip})
+	for row in rows:
+		if row.salary_slip:
+			row.paid_on = paid.get(row.salary_slip)
+			row.status = PAID if row.paid_on else IN_SLIP
+	return rows
 
 
 def release_slip(slip):

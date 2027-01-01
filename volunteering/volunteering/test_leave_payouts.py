@@ -10,7 +10,8 @@ from volunteering.volunteering import home_service
 from volunteering.volunteering import hr_leave_balances as balances
 from volunteering.volunteering import hr_policy as policy
 from volunteering.volunteering import leave_payouts as payouts
-from volunteering.volunteering import salary_slips_portal as slips
+from volunteering.volunteering import salary_payments_portal as payments
+from volunteering.volunteering import salary_slips_portal as slips, statutory_forms
 from volunteering.volunteering.employee_calendars import sync_employee_calendar
 from volunteering.volunteering.test_day_off_pay import on_date
 from volunteering.volunteering import test_leave_policy_2027 as policy_tests
@@ -328,7 +329,7 @@ class TestLeavePayoutSalary(SalaryCase):
 		self.assertEqual((self.paid(slip), slip["net_pay"], slip["needs_recalculation"]), ([2250], 22250, False))
 		done = self.submit(slip)
 		self.assertEqual(self.ledger(done["accounting"]["journal_entry"])[self.expense].debit, 22250)
-		self.assertEqual((self.state(one), self.state(later)), (("Paid", slip["name"]), ("To pay", None)))
+		self.assertEqual((self.state(one), self.state(later)), (("In salary slip", slip["name"]), ("To pay", None)))
 		self.assertEqual([row["days"] for row in done["leave_payouts"]], [2.5])
 		frappe.set_user(self.hr)
 		with self.assertRaisesRegex(frappe.ValidationError, "Cancel that slip first"):
@@ -336,6 +337,30 @@ class TestLeavePayoutSalary(SalaryCase):
 		frappe.set_user("Administrator")
 		frappe.get_doc("Salary Slip", slip["name"]).cancel()
 		self.assertEqual(self.state(one), ("To pay", None))
+
+	def test_it_is_paid_only_once_accounts_has_paid_the_whole_salary(self):
+		name, cash = self.owe(2.5, 900), self.account("Asset", "Cash")
+		slip = self.submit(self.draft())
+
+		def shown():
+			frappe.set_user(self.hr)
+			row = next(row for row in payouts.get_leave_payouts(self.employee)["payouts"] if row["name"] == name)
+			book = str(statutory_forms.leave_book(self.employee, 2027))
+			self.assertEqual("not yet paid" in book, row["status"] != "Paid")
+			return row["status"], row["paid_on"] and str(row["paid_on"])
+
+		def pay(owed, amount, day):
+			frappe.set_user(self.accounts)
+			return payments.pay_salary(slip["name"], owed, {"amount": amount, "paid_from": cash, "posting_date": day})["payment_entry"]
+
+		self.assertEqual(shown(), ("In salary slip", None))
+		pay(22250, 22000, "2027-02-01")
+		self.assertEqual(shown(), ("In salary slip", None), "Part of the salary is still owed.")
+		last = pay(250, 250, "2027-02-02")
+		self.assertEqual(shown(), ("Paid", "2027-02-02"))
+		frappe.set_user("Administrator")
+		frappe.get_doc("Payment Entry", last).cancel()
+		self.assertEqual(shown(), ("In salary slip", None), "A cancelled payment is owed again.")
 
 	def test_a_missing_rate_stops_the_salary(self):
 		self.owe(2.5, 0)

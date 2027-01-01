@@ -52,7 +52,7 @@ class SevamritaSalarySlip(SalarySlip):
 
     def on_submit(self):
         super().on_submit()
-        leave_payouts.mark_slip_paid(self)
+        leave_payouts.add_to_slip(self)
 
     def on_cancel(self):
         from volunteering.volunteering.salary_accounting import cancel_posting

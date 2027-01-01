@@ -55,7 +55,7 @@
    "label": "Status",
    "fieldtype": "Select",
    "read_only": 1,
-   "options": "Requested\nTo pay\nPaid\nNothing to pay\nDeclined\nCancelled",
+   "options": "Requested\nTo pay\nIn salary slip\nPaid\nNothing to pay\nDeclined\nCancelled",
    "reqd": 1,
    "search_index": 1
   },

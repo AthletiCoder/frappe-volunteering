@@ -3,6 +3,9 @@
 The manager reviews the work log as usual, then an HR Manager decides the extra pay. Approved
 work is added to that month's salary slip: twice the hourly wage for each hour on a weekly off,
 or twice a day's wage for a paid holiday. The rest day itself is a compensatory credit.
+
+Staff paid only by the hour get their usual hourly rate on any day. HR counts these hours in their
+payable hours for the month, so nothing is decided or added here.
 """
 
 from datetime import date, timedelta
@@ -21,6 +24,7 @@ WEEKLY_OFF, HOLIDAY = "Weekly off", "Paid holiday"
 COMPONENT = "Double pay for days off"
 APPROVED, DECLINED = "Approved", "Declined"
 WITH_MANAGER, WITH_HR = "With manager", "With HR"
+HOURLY = "Usual hourly rate"
 DECISION_FIELDS = ("day_off_decision", "day_off_reason", "day_off_decided_by", "day_off_decided_on")
 
 
@@ -38,6 +42,8 @@ def extra_pay_kind(employee, day):
 
 
 def _state(log):
+	if paid_by_hour(log.employee, log.date):
+		return HOURLY
 	if log.status == "Submitted":
 		return WITH_MANAGER
 	return log.day_off_decision or WITH_HR
@@ -50,7 +56,7 @@ def worked_days(employee, first, last):
 	if first > getdate(last):
 		return rows
 	for log in frappe.get_all("Daily Work Log", filters={"employee": employee, "docstatus": 1, "date": ["between", [first, last]]},
-		fields=["name", "date", "status", "total_hours", "day_off_decision"], order_by="date asc", limit_page_length=0):
+		fields=["name", "employee", "date", "status", "total_hours", "day_off_decision"], order_by="date asc", limit_page_length=0):
 		kind = extra_pay_kind(employee, log.date)
 		if kind:
 			rows.append(frappe._dict(log=log.name, date=log.date, kind=kind, hours=flt(log.total_hours), state=_state(log)))
@@ -67,6 +73,11 @@ def _monthly_gross(employee, day):
 		return None
 	return flt(profile["monthly_gross"]) + sum(
 		flt(row["amount"]) for row in profile.get("payroll_rows") or [] if row["schedule"] == "Monthly" and row["kind"] == "Earning")
+
+
+def paid_by_hour(employee, day):
+	"""A recorded salary with no monthly pay to double."""
+	return _monthly_gross(employee, day) == 0
 
 
 def extra_pay(employee, day, kind, hours):
@@ -86,7 +97,7 @@ def slip_work(slip):
 
 	if not slip.employee or not calendar_payroll(slip):
 		return []
-	return [{**row, "amount": extra_pay(slip.employee, row.date, row.kind, row.hours)}
+	return [{**row, "amount": None if row.state == HOURLY else extra_pay(slip.employee, row.date, row.kind, row.hours)}
 		for row in worked_days(slip.employee, slip.start_date, slip.end_date)]
 
 
@@ -145,8 +156,8 @@ def log_details(doc, own):
 	return {
 		"kind": kind, "state": state, "reason": doc.day_off_reason or "",
 		"decided_by": frappe.db.get_value("User", doc.day_off_decided_by, "full_name") if doc.day_off_decided_by else "",
-		"can_decide": bool(manages and state != WITH_MANAGER and not salary_processed(doc.employee, doc.date, doc.date)),
-		"amount": extra_pay(doc.employee, doc.date, kind, doc.total_hours) if manages else None,
+		"can_decide": bool(manages and state not in (WITH_MANAGER, HOURLY) and not salary_processed(doc.employee, doc.date, doc.date)),
+		"amount": extra_pay(doc.employee, doc.date, kind, doc.total_hours) if manages and state != HOURLY else None,
 	}
 
 
@@ -159,7 +170,7 @@ def tell_hr(doc):
 	from volunteering.volunteering.late_work_logs import hr_managers
 	from volunteering.volunteering.time_leave_portal import _notify
 
-	if not extra_pay_kind(doc.employee, doc.date):
+	if not extra_pay_kind(doc.employee, doc.date) or paid_by_hour(doc.employee, doc.date):
 		return
 	own = frappe.db.get_value("Employee", doc.employee, "user_id")
 	for user in hr_managers():
@@ -174,7 +185,7 @@ def logs_for_hr(employees):
 	rows = frappe.get_all("Daily Work Log", filters={"employee": ["in", employees or ["__none__"]], "docstatus": 1, "status": "Reviewed",
 		"day_off_decision": ["is", "not set"], "date": [">=", first]},
 		fields=["name", "employee", "employee_name", "date", "total_hours", "modified"], order_by="date asc, employee_name asc", limit_page_length=0)
-	return [row for row in rows if extra_pay_kind(row.employee, row.date)]
+	return [row for row in rows if extra_pay_kind(row.employee, row.date) and not paid_by_hour(row.employee, row.date)]
 
 
 @frappe.whitelist(methods=["POST"])
@@ -202,6 +213,8 @@ def _decide(name, expected_modified, decision, reason):
 		frappe.throw(_("Choose whether to approve the double pay."))
 	if doc.docstatus != 1 or not extra_pay_kind(employee, doc.date):
 		frappe.throw(_("This work log is not for a weekly off or paid holiday."))
+	if paid_by_hour(employee, doc.date):
+		frappe.throw(_("This employee is paid by the hour, at the usual rate on any day. Count these hours in their payable hours in Salary setup."))
 	if doc.status != "Reviewed":
 		frappe.throw(_("The manager must review this work log first."))
 	_check_version(doc, expected_modified)

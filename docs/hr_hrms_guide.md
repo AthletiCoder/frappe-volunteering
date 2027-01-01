@@ -53,7 +53,7 @@ leave. Accounts Managers can also maintain payroll profiles and ledger mappings.
 
 After the logging days are over, an employee can open the missed day in **My time**
 and choose **Ask to fill in this day**, with a reason. The reporting manager decides
-in **Team time**, and every HR Manager is notified. Approval reopens only that day
+in **Team time**. Every HR Manager is notified and can decide it too. Approval reopens only that day
 for the employee, until its salary slip is submitted. Attendance and pay change when
 the log itself is submitted. HR Managers can still add a late log directly.
 
@@ -83,6 +83,12 @@ Paid holiday: monthly gross ÷ 26 × 2, whatever the hours. This is on top of th
 salary. Monthly gross includes regular monthly earnings, not one-time ones. Work on
 the usual weekly off after an approved swap is normal work.
 
+**Staff paid only by the hour** get their usual hourly rate on any day, without double
+pay. The manager reviews the log and HR decides nothing more. Count those hours in the
+month's **Payable hours** in Salary setup; the draft slip lists them as a reminder.
+Someone with both a monthly salary and an hourly row gets double pay worked out from the
+monthly salary only, so leave those hours out of Payable hours.
+
 The employee also asks for a paid rest day under **Ask for a rest day**, which the
 manager approves. For a weekly off it can be used within 7 days before or after the
 day worked, and can be asked for up to a week ahead. For a paid holiday it stays two
@@ -106,12 +112,17 @@ submitted until HR adds the log or reverses the rest day.
   separate requests. Credits due by the date of the leave are counted.
 - **Optional holidays** stop.
 
-**Before 1 January**, open **HR setup → Opening balances** and enter the leave
-each person has left. It can be changed until 1 January and is then added once.
-Days above 45 are paid out at the average daily rate HR enters; add that amount
-as a one-time earning in the person's Salary setup. Someone without an entry
-starts with only the new credits; HR can still enter the balance later.
+Open **HR setup → Opening balances** and enter the leave each person had left on
+31 December. An entry can be changed until 1 January and is then added once. HR can
+still enter a balance after 1 January: it is added at once, and later corrections are
+made in the **Leave** tab in People. Someone without an entry has only the new credits.
 Another HR Manager or a System Manager enters an HR Manager's own balance.
+
+**Leave payouts.** Days above 45 are paid out at the average daily rate HR enters. Home
+adds the payout to the person's next monthly salary slip, or HR marks it **Paid
+separately** in the **Leave** tab. Never add it as a salary row by hand, or it is paid
+twice. Submitting the slip shows the payout as **In salary slip**. It shows as **Paid**
+once Accounts has recorded the payment of that salary in full.
 
 All revised leave and weekly-off swaps route to the direct reporting manager.
 Medical requests waive advance notice and record when the manager was informed.

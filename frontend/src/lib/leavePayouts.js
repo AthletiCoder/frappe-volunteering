@@ -15,7 +15,8 @@ export const payoutKind = (kind) => KINDS[kind] || kind;
 export function payoutState(row) {
 	if (row.status === "Requested") return "Waiting for HR";
 	if (row.status === "To pay") return row.needs_rate ? "Needs a daily rate" : row.kind === "Leaving" ? "To be paid with the final salary slip or separately" : "To be paid with the next salary slip";
-	if (row.status === "Paid") return row.salary_slip ? `Paid in salary slip ${row.salary_slip}` : row.paid_on ? `Paid on ${date(row.paid_on)}` : "Paid with salary";
+	if (row.status === "In salary slip") return "In the salary slip, waiting for Accounts to pay";
+	if (row.status === "Paid") return [row.paid_on ? `Paid on ${date(row.paid_on)}` : "Paid", row.salary_slip && "with salary"].filter(Boolean).join(" ");
 	return { "Nothing to pay": "Settled, nothing to pay", Declined: "Not approved" }[row.status] || row.status;
 }
 export const payoutTone = (row) => (row.status === "Requested" || row.needs_rate ? "text-warn" : row.status === "Paid" ? "text-ok" : "text-muted");

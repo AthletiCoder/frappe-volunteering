@@ -41,6 +41,9 @@ const EXTRA_PAY = {
 	"With HR": "waiting for HR",
 	Approved: "approved",
 	Declined: "not approved",
+	"Usual hourly rate": "usual hourly rate",
 };
+// Staff paid by the hour get the same rate on any day, so there is no double pay to approve.
+export const paidByHour = (state) => state === "Usual hourly rate";
 // Where the extra pay for work on a day off stands.
 export const extraPayText = (state) => EXTRA_PAY[state] || "";

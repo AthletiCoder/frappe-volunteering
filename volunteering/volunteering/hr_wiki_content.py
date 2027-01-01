@@ -75,7 +75,7 @@ After 4 days the day is closed. Open it in [My time](/volunteering/my-time) and 
 
 ## Working on a day off
 
-Submit a work log for the day as usual. From 1 January 2027 your manager reviews it, then HR approves **double pay**, which is added to that month's salary. See [Leave](/help/hr/leave) for the rest day you also get.
+Submit a work log for the day as usual. From 1 January 2027 your manager reviews it, then HR approves **double pay**, which is added to that month's salary. If you are paid by the hour, you get your usual hourly rate on any day instead. See [Leave](/help/hr/leave) for the rest day you also get.
 
 ## The stages of a log
 
@@ -217,6 +217,8 @@ Earned leave that you applied for and was refused is not lost. HR keeps it on re
 | Your weekly off | Double pay for the hours worked, and one full paid rest day within 7 days before or after |
 | A paid holiday | Double pay for a full day, and one paid day off within 2 months |
 
+If you are paid by the hour, you get your usual hourly rate for these days, not double pay.
+
 Submit a work log for the day. Ask for the rest day as a **Compensatory Credit** in My time.
 
 ## No more than 10 days in a row
@@ -248,7 +250,7 @@ You approve requests for the people who report to you. This follows the **Report
 You cannot approve your own work-from-home or leave.
 
 - **Refusing earned leave:** write the reason. The refused days are kept on record and the employee can carry them forward without limit.
-- **Work on a day off:** review the work log first. HR then decides the double pay.
+- **Work on a day off:** review the work log first. HR then decides the double pay, except for staff paid by the hour, who get their usual rate.
 - **10 days in a row:** Team time warns you when someone would work more than 10 days without a full day off. Agree a rest day with them.
 
 ## Manager notes
