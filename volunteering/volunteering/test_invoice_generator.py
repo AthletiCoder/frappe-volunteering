@@ -18,11 +18,11 @@ from volunteering.volunteering.invoice_generator import (
 )
 
 
-def _payload(invoice_type="GST", employee="Test Employee"):
+def _payload(invoice_type="GST", employee="Test Employee", invoice_date="2026-09-16"):
 	payload = {
 		"invoice_type": invoice_type,
 		"invoice_number": "INV/2026/001",
-		"invoice_date": "2026-09-16",
+		"invoice_date": invoice_date,
 		"supplier": {
 			"name": "Example Kitchen Supplies",
 			"address": "12 Market Road, Mumbai",
@@ -424,7 +424,7 @@ class IntegrationTestGeneratedInvoiceNumbers(IntegrationTestCase):
 		super().setUp()
 		frappe.db.savepoint("generated_invoice_test")
 		# Use future years under a rollback-only test transaction; existing counters
-		# (if any) are restored, and the live generation year's counter is untouched.
+		# (if any) are restored, and the live year's counter is untouched.
 		for year in (2098, 2099):
 			frappe.db.sql(
 				"UPDATE `tabSeries` SET `current`=0 WHERE `name`=%s",
@@ -435,11 +435,14 @@ class IntegrationTestGeneratedInvoiceNumbers(IntegrationTestCase):
 		frappe.db.rollback(save_point="generated_invoice_test")
 		super().tearDown()
 
+	def payload(self, *args, invoice_date="2098-12-31", **kwargs):
+		return _payload(*args, invoice_date=invoice_date, **kwargs)
+
 	def generation_context(self, pdf=None):
 		from contextlib import ExitStack
 
 		stack = ExitStack()
-		stack.enter_context(patch.object(invoices, "nowdate", return_value="2098-12-31"))
+		stack.enter_context(patch.object(invoices, "nowdate", return_value="2099-01-02"))
 		stack.enter_context(patch.object(invoices, "_require_employee", return_value="Test Employee"))
 		stack.enter_context(patch.object(invoices, "_remember_vendor_address", return_value={}))
 		stack.enter_context(patch.object(invoices, "_save_employee_signature"))
@@ -462,24 +465,43 @@ class IntegrationTestGeneratedInvoiceNumbers(IntegrationTestCase):
 		)
 		return stack
 
-	def test_sequence_is_shared_by_employee_and_invoice_type_and_generation_year(self):
+	def test_sequence_is_shared_by_employee_and_invoice_type_and_invoice_year(self):
 		with self.generation_context():
-			first = invoices.generate_invoice_documents(_payload("NON_GST"))
+			first = invoices.generate_invoice_documents(self.payload("NON_GST"))
 			with patch.object(invoices, "_require_employee", return_value="Another Employee"):
-				second = invoices.generate_invoice_documents(_payload("GST", "Another Employee"))
+				second = invoices.generate_invoice_documents(self.payload("GST", "Another Employee"))
 		self.assertEqual(first["invoice_number"], "INV-2098-000001")
 		self.assertEqual(second["invoice_number"], "INV-2098-000002")
 
-	def test_new_calendar_generation_year_starts_new_sequence(self):
-		with patch.object(invoices, "nowdate", return_value="2098-12-31"):
-			self.assertEqual(invoices._next_invoice_number(), "INV-2098-000001")
-		with patch.object(invoices, "nowdate", return_value="2099-01-01"):
-			self.assertEqual(invoices._next_invoice_number(), "INV-2099-000001")
-		with patch.object(invoices, "nowdate", return_value="2098-12-31"):
-			self.assertEqual(invoices._next_invoice_number(), "INV-2098-000002")
+	def test_number_uses_the_invoice_date_year_not_the_day_it_is_generated(self):
+		# generation_context() sets today to 2 January 2099.
+		def generate(invoice_date):
+			return invoices.generate_invoice_documents(
+				self.payload(invoice_date=invoice_date), output_format="pdf"
+			)["invoice_number"]
+
+		with self.generation_context():
+			self.assertEqual(generate("2098-12-31"), "INV-2098-000001")
+			self.assertEqual(generate("2099-01-01"), "INV-2099-000001")
+			# A late entry carries on from last year's numbers.
+			self.assertEqual(generate("2098-03-05"), "INV-2098-000002")
+			self.assertEqual(generate("2099-01-02"), "INV-2099-000002")
+
+	def test_moving_the_invoice_date_to_another_year_gets_a_number_from_that_year(self):
+		with self.generation_context():
+			first = invoices.generate_invoice_documents(
+				self.payload(invoice_date="2099-01-02"), output_format="pdf"
+			)
+			second = invoices.generate_invoice_documents(
+				self.payload(invoice_date="2098-12-30"),
+				output_format="pdf",
+				generation_reference=first["generation_reference"],
+			)
+		self.assertEqual(first["invoice_number"], "INV-2099-000001")
+		self.assertEqual(second["invoice_number"], "INV-2098-000001")
 
 	def test_pdf_only_does_not_generate_word_and_word_reuses_number(self):
-		payload = _payload("NON_GST")
+		payload = self.payload("NON_GST")
 		payload["supplier"].pop("pan")
 		_bind_payload_signatures(payload)
 		with self.generation_context(), patch.object(invoices, "_build_docx") as word:
@@ -496,17 +518,17 @@ class IntegrationTestGeneratedInvoiceNumbers(IntegrationTestCase):
 		self.assertNotIn("pdf", word)
 		self.assertEqual(pdf["invoice_number"], word["invoice_number"])
 		with self.generation_context():
-			self.assertEqual(invoices._next_invoice_number(), "INV-2098-000002")
+			self.assertEqual(invoices._next_invoice_number(2098), "INV-2098-000002")
 
 	def test_word_can_be_generated_first_without_pdf(self):
 		with self.generation_context(), patch.object(invoices, "_build_pdf") as pdf:
-			word = invoices.generate_invoice_documents(_payload(), output_format="docx")
+			word = invoices.generate_invoice_documents(self.payload(), output_format="docx")
 			pdf.assert_not_called()
 		self.assertIn("docx", word)
 		self.assertNotIn("pdf", word)
 
 	def test_volunteer_identity_is_server_assigned_and_adding_vendor_signature_gets_new_number(self):
-		payload = _payload("NON_GST")
+		payload = self.payload("NON_GST")
 		with self.generation_context():
 			volunteer_only = invoices.generate_invoice_documents(payload, output_format="pdf")
 			payload["volunteer"] = {"name": "Forged Volunteer", "employee": "Forged Employee"}
@@ -532,7 +554,7 @@ class IntegrationTestGeneratedInvoiceNumbers(IntegrationTestCase):
 		self.assertEqual(with_vendor["notice"], "")
 
 	def test_changed_content_gets_new_number_not_reference_number(self):
-		payload = _payload()
+		payload = self.payload()
 		with self.generation_context():
 			first = invoices.generate_invoice_documents(payload, output_format="pdf")
 			payload["items"][0]["rate"] = 200
@@ -548,15 +570,15 @@ class IntegrationTestGeneratedInvoiceNumbers(IntegrationTestCase):
 
 	def test_reference_cannot_be_forged_or_used_by_another_employee(self):
 		with self.generation_context():
-			first = invoices.generate_invoice_documents(_payload(), output_format="pdf")
+			first = invoices.generate_invoice_documents(self.payload(), output_format="pdf")
 			with self.assertRaises(frappe.ValidationError):
 				invoices.generate_invoice_documents(
-					_payload(), output_format="docx", generation_reference="FORGED"
+					self.payload(), output_format="docx", generation_reference="FORGED"
 				)
 			with patch.object(invoices, "_require_employee", return_value="Another Employee"):
 				with self.assertRaises(frappe.PermissionError):
 					invoices.generate_invoice_documents(
-						_payload(employee="Another Employee"),
+						self.payload(employee="Another Employee"),
 						output_format="docx",
 						generation_reference=first["generation_reference"],
 					)
@@ -564,13 +586,13 @@ class IntegrationTestGeneratedInvoiceNumbers(IntegrationTestCase):
 	def test_invalid_format_does_not_consume_number(self):
 		with self.generation_context():
 			with self.assertRaises(frappe.ValidationError):
-				invoices.generate_invoice_documents(_payload(), output_format="invalid")
-			self.assertEqual(invoices._next_invoice_number(), "INV-2098-000001")
+				invoices.generate_invoice_documents(self.payload(), output_format="invalid")
+			self.assertEqual(invoices._next_invoice_number(2098), "INV-2098-000001")
 
 	def test_number_is_server_assigned_and_identical_in_both_documents_and_filenames(self):
 		from docx import Document
 
-		payload = _payload()
+		payload = self.payload()
 		payload["invoice_number"] = "FORGED-NUMBER-THAT-IS-TOO-LONG-FOR-GST"
 		with self.generation_context():
 			result = invoices.generate_invoice_documents(payload)
@@ -585,14 +607,14 @@ class IntegrationTestGeneratedInvoiceNumbers(IntegrationTestCase):
 		self.assertEqual(result["docx"]["filename"], "invoice-INV-2098-000001.docx")
 
 	def test_invalid_payload_does_not_allocate_a_number(self):
-		payload = _payload()
+		payload = self.payload()
 		payload.pop("invoice_number")
 		payload["items"] = []
 		with self.generation_context():
 			with self.assertRaises(frappe.ValidationError):
 				invoices.generate_invoice_documents(payload)
 			self.assertEqual(
-				invoices.generate_invoice_documents(_payload())["invoice_number"], "INV-2098-000001"
+				invoices.generate_invoice_documents(self.payload())["invoice_number"], "INV-2098-000001"
 			)
 
 	def test_failed_document_generation_rolls_back_number_with_request_transaction(self):
@@ -602,10 +624,10 @@ class IntegrationTestGeneratedInvoiceNumbers(IntegrationTestCase):
 			patch.object(invoices, "_build_docx", side_effect=RuntimeError("Render failed")),
 		):
 			with self.assertRaisesRegex(RuntimeError, "Render failed"):
-				invoices.generate_invoice_documents(_payload())
+				invoices.generate_invoice_documents(self.payload())
 		# Frappe rolls back unsuccessful POST requests, including the Series write.
 		frappe.db.rollback(save_point="failed_generation_request")
 		with self.generation_context():
 			self.assertEqual(
-				invoices.generate_invoice_documents(_payload())["invoice_number"], "INV-2098-000001"
+				invoices.generate_invoice_documents(self.payload())["invoice_number"], "INV-2098-000001"
 			)

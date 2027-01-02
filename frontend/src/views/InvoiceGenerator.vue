@@ -50,7 +50,7 @@
 							class="field-input"
 						/><span id="invoice-number-help" class="block text-xs text-muted mt-1"
 							>Format: INV-YYYY-000001. Shared across all employees and invoice
-							types, using the generation year.</span
+							types. The year comes from the invoice date.</span
 						></label
 					>
 					<label class="field-label"

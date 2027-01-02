@@ -374,7 +374,11 @@ def _generate_invoice_documents(payload, output_format="both", generation_refere
 	fingerprint = hashlib.sha256(
 		json.dumps(fingerprint_data, sort_keys=True, default=str, separators=(",", ":")).encode()
 	).hexdigest()
-	data["invoice_number"] = _number_for_generation(employee, fingerprint, generation_reference)
+	# _date() has already validated this as dd-MM-yyyy.
+	invoice_year = int(data["invoice_date"][-4:])
+	data["invoice_number"] = _number_for_generation(
+		employee, fingerprint, generation_reference, invoice_year
+	)
 	stem = _safe_filename(data["invoice_number"])
 	result = {
 		"invoice_number": data["invoice_number"],
@@ -637,7 +641,7 @@ def _remember_vendor_address(
 	return _vendor_address_row(doc)
 
 
-def _number_for_generation(employee, fingerprint, reference):
+def _number_for_generation(employee, fingerprint, reference, year):
 	if reference:
 		try:
 			identity = json.loads(decrypt(reference))
@@ -649,12 +653,11 @@ def _number_for_generation(employee, fingerprint, reference):
 			frappe.throw(_("This invoice belongs to another employee."), frappe.PermissionError)
 		if identity.get("fingerprint") == fingerprint:
 			return identity["invoice_number"]
-	return _next_invoice_number()
+	return _next_invoice_number(year)
 
 
-def _next_invoice_number():
-	"""Allocate one shared annual number inside the generation transaction."""
-	year = getdate(nowdate()).year
+def _next_invoice_number(year):
+	"""Allocate the next shared number for the invoice date's calendar year."""
 	key = f"SEVAMRITA-FORM-INVOICE-{year}-"
 	series = frappe.qb.DocType("Series")
 	if not frappe.qb.from_(series).select(series.name).where(series.name == key).run():
